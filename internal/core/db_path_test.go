@@ -61,7 +61,7 @@ func TestDatabaseLiteralSpecialCharacterPaths(t *testing.T) {
 	}
 }
 
-func TestPrepareMigrationLiteralSpecialCharacterPaths(t *testing.T) {
+func TestMigrateLiteralSpecialCharacterPaths(t *testing.T) {
 	for _, queryDestination := range []bool{false, true} {
 		name := "special source and destination"
 		if queryDestination {
@@ -80,16 +80,18 @@ func TestPrepareMigrationLiteralSpecialCharacterPaths(t *testing.T) {
 			must(t, err)
 			var firstDigest string
 			for attempt := 0; attempt < 2; attempt++ {
-				db, digest, copied, err := prepareMigration(from, destination)
+				result, err := Migrate(from, destination, nil)
 				must(t, err)
-				if copied != (attempt == 0) {
-					t.Fatalf("attempt %d copied=%v", attempt, copied)
+				if result.CopyPerformed != (attempt == 0) {
+					t.Fatalf("attempt %d copied=%v", attempt, result.CopyPerformed)
 				}
 				if attempt == 0 {
-					firstDigest = digest
-				} else if digest != firstDigest {
+					firstDigest = result.SnapshotSHA256
+				} else if result.SnapshotSHA256 != firstDigest {
 					t.Fatal("retry digest changed")
 				}
+				db, err := OpenDBRead(destination)
+				must(t, err)
 				var content string
 				must(t, db.db.QueryRow("SELECT content FROM legacy_messages").Scan(&content))
 				if content != "saved" {

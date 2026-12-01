@@ -8,6 +8,7 @@ import (
 
 type migrationStore interface {
 	copyReceipt() (digest string, exists bool, err error)
+	checkSnapshot(digest string) error
 	beginCopy() (migrationCopyTx, error)
 	beginGroup(Input, codex.Group) (migrationGroupTx, error)
 }
@@ -58,6 +59,9 @@ func startMigration(store migrationStore, digest string) (*migrationRun, error) 
 		if saved != digest {
 			return nil, fmt.Errorf("snapshot digest mismatch")
 		}
+		if err = store.checkSnapshot(digest); err != nil {
+			return nil, err
+		}
 		phase = migrationReadyForGroups
 	}
 	return &migrationRun{store: store, digest: digest, phase: phase}, nil
@@ -80,6 +84,9 @@ func (run *migrationRun) commitCopy() error {
 		return err
 	}
 	if err = tx.writeCopyReceipt(run.digest); err != nil {
+		return err
+	}
+	if err = run.store.checkSnapshot(run.digest); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {

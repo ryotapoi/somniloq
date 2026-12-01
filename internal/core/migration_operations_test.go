@@ -235,6 +235,10 @@ func (store *operationsStore) copyReceipt() (string, bool, error) {
 	return store.receipt, store.receipt != "", nil
 }
 
+func (store *operationsStore) checkSnapshot(string) error {
+	return nil
+}
+
 func (store *operationsStore) beginCopy() (migrationCopyTx, error) {
 	return store.begin(Input{})
 }

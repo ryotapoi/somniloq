@@ -27,7 +27,7 @@ func makeLegacySnapshot(t *testing.T, script string) string {
 	return path
 }
 
-func TestPrepareMigrationCopyAndRetry(t *testing.T) {
+func TestMigrateSnapshotCopyAndRetry(t *testing.T) {
 	script, err := os.ReadFile("../ingest/testdata/v0.14.0-migration/legacy.sql")
 	if err != nil {
 		t.Fatal(err)
@@ -35,13 +35,15 @@ func TestPrepareMigrationCopyAndRetry(t *testing.T) {
 	from := makeLegacySnapshot(t, string(script))
 	before, _ := os.ReadFile(from)
 	destination := filepath.Join(t.TempDir(), "new.db")
-	db, digest, copied, err := prepareMigration(from, destination)
+	result, err := Migrate(from, destination, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !copied || len(digest) != 64 {
-		t.Fatalf("copy=%v digest=%q", copied, digest)
+	if !result.CopyPerformed || len(result.SnapshotSHA256) != 64 {
+		t.Fatalf("initial copy: %+v", result)
 	}
+	db, err := OpenDBRead(destination)
+	must(t, err)
 	var sessions, messages, cursors int
 	db.db.QueryRow("SELECT COUNT(*) FROM legacy_sessions").Scan(&sessions)
 	db.db.QueryRow("SELECT COUNT(*) FROM legacy_messages").Scan(&messages)
@@ -61,12 +63,11 @@ func TestPrepareMigrationCopyAndRetry(t *testing.T) {
 	db.Close()
 	copiedPath := filepath.Join(t.TempDir(), "same.db")
 	os.WriteFile(copiedPath, before, 0600)
-	db, again, copied, err := prepareMigration(copiedPath, destination)
+	again, err := Migrate(copiedPath, destination, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	db.Close()
-	if copied || again != digest {
+	if again.CopyPerformed || again.SnapshotSHA256 != result.SnapshotSHA256 {
 		t.Fatal("retry copied")
 	}
 	after, _ := os.ReadFile(from)
@@ -74,13 +75,13 @@ func TestPrepareMigrationCopyAndRetry(t *testing.T) {
 		t.Fatal("snapshot changed")
 	}
 	other := makeLegacySnapshot(t, legacySnapshotSchema+`INSERT INTO sessions(source,session_id,imported_at) VALUES('codex','new','');`)
-	if _, _, _, err = prepareMigration(other, destination); err == nil || !strings.Contains(err.Error(), "digest mismatch") {
+	if _, err = Migrate(other, destination, nil); err == nil || !strings.Contains(err.Error(), "digest mismatch") {
 		t.Fatalf("other snapshot: %v", err)
 	}
 }
 
-func TestPrepareMigrationSafetyBoundaries(t *testing.T) {
-	for _, kind := range []string{"same", "symlink", "hardlink", "wal", "journal", "shm", "shape", "fk", "identity", "ordinary", "receipt"} {
+func TestMigrateSnapshotSafetyBoundaries(t *testing.T) {
+	for _, kind := range []string{"same", "symlink", "hardlink", "wal", "journal", "shm", "shape", "fk", "identity", "ordinary", "receipt", "invalid_receipt"} {
 		t.Run(kind, func(t *testing.T) {
 			from := makeLegacySnapshot(t, legacySnapshotSchema)
 			destination := filepath.Join(t.TempDir(), "target.db")
@@ -116,21 +117,26 @@ func TestPrepareMigrationSafetyBoundaries(t *testing.T) {
 					t.Fatal(err)
 				}
 				db.Close()
-			case "receipt":
-				db, _, _, err := prepareMigration(from, destination)
-				if err != nil {
-					t.Fatal(err)
+			case "receipt", "invalid_receipt":
+				_, err := Migrate(from, destination, nil)
+				must(t, err)
+				db, err := OpenDB(destination)
+				must(t, err)
+				statement := "DELETE FROM migration_origin"
+				if kind == "invalid_receipt" {
+					statement = "UPDATE migration_origin SET snapshot_sha256=upper(snapshot_sha256)"
 				}
-				db.db.Exec("DELETE FROM migration_origin")
-				db.Close()
+				_, err = db.db.Exec(statement)
+				must(t, err)
+				must(t, db.Close())
 			}
 			before, _ := os.ReadFile(from)
-			db, _, _, err := prepareMigration(from, destination)
-			if db != nil {
-				db.Close()
-			}
-			if err == nil {
+			result, err := Migrate(from, destination, nil)
+			if err == nil || result != nil {
 				t.Fatal("accepted unsafe migration")
+			}
+			if kind == "invalid_receipt" && !strings.Contains(err.Error(), "invalid copy receipt") {
+				t.Fatalf("invalid receipt: %v", err)
 			}
 			var schemaErr *SchemaError
 			if errors.As(err, &schemaErr) != (kind == "shape") {
@@ -146,13 +152,10 @@ func TestPrepareMigrationSafetyBoundaries(t *testing.T) {
 
 func TestLegacySnapshotSQLSpellingAndConstraint(t *testing.T) {
 	from := makeLegacySnapshot(t, strings.ToLower(legacySnapshotSchema))
-	db, _, _, err := prepareMigration(from, filepath.Join(t.TempDir(), "target.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
+	_, err := Migrate(from, filepath.Join(t.TempDir(), "target.db"), nil)
+	must(t, err)
 	from = makeLegacySnapshot(t, strings.Replace(legacySnapshotSchema, "CHECK(source <> '')", "CHECK(source != '')", 1))
-	_, _, _, err = prepareMigration(from, filepath.Join(t.TempDir(), "target.db"))
+	_, err = Migrate(from, filepath.Join(t.TempDir(), "target.db"), nil)
 	var schemaErr *SchemaError
 	if !errors.As(err, &schemaErr) {
 		t.Fatalf("constraint change: %v", err)
@@ -161,28 +164,32 @@ func TestLegacySnapshotSQLSpellingAndConstraint(t *testing.T) {
 
 func TestSnapshotCopyRollbackAndRetry(t *testing.T) {
 	sourcePath := makeLegacySnapshot(t, legacySnapshotSchema+`INSERT INTO sessions(source,session_id,imported_at) VALUES('codex','s',''); INSERT INTO messages(uuid,source,session_id,role,content,timestamp) VALUES('u','codex','s','user','saved','');`)
-	source, _ := sql.Open("sqlite", sourcePath)
-	defer source.Close()
 	destination := filepath.Join(t.TempDir(), "target.db")
-	target, _ := sql.Open("sqlite", destination)
-	tx, _ := target.Begin()
-	if _, err := tx.Exec(schema + `CREATE TRIGGER fail_copy BEFORE INSERT ON legacy_messages BEGIN SELECT RAISE(ABORT,'copy interrupted'); END;`); err != nil {
-		t.Fatal(err)
+	source, digest, err := openMigrationSnapshot(sourcePath, destination)
+	must(t, err)
+	defer source.Close()
+	target, err := openMigrationTarget(destination)
+	must(t, err)
+	run, err := startMigration(sqliteMigrationStore{target: target, source: source, snapshotPath: sourcePath}, digest)
+	must(t, err)
+	defer run.stopMigration()
+
+	sidecar := sourcePath + "-wal"
+	must(t, os.WriteFile(sidecar, nil, 0600))
+	if err := run.commitCopy(); err == nil || !strings.Contains(err.Error(), "snapshot has sidecar -wal") {
+		t.Fatalf("copy with newly created sidecar: %v", err)
 	}
-	if err := copySnapshotRows(source, tx, strings.Repeat("a", 64)); err == nil {
-		t.Fatal("copy did not fail")
-	}
-	tx.Rollback()
-	empty, err := inspectSchema(target)
+	empty, err := inspectSchema(target.db)
 	if err != nil || !empty {
 		t.Fatalf("rollback left schema: %v %v", empty, err)
 	}
-	target.Close()
-	db, _, copied, err := prepareMigration(sourcePath, destination)
-	if err != nil || !copied {
-		t.Fatalf("retry %v %v", copied, err)
+	must(t, target.Close())
+	must(t, os.Remove(sidecar))
+	result, err := Migrate(sourcePath, destination, nil)
+	must(t, err)
+	if !result.CopyPerformed || result.LegacyMessagesRetained != 1 {
+		t.Fatalf("retry: %+v", result)
 	}
-	db.Close()
 }
 
 func TestSnapshotFixtureRejections(t *testing.T) {
@@ -219,11 +226,8 @@ func TestSnapshotFixtureRejections(t *testing.T) {
 			destination := filepath.Join(t.TempDir(), "target.db")
 			switch item.Name {
 			case "different_snapshot_retry":
-				db, _, _, err := prepareMigration(from, destination)
-				if err != nil {
-					t.Fatal(err)
-				}
-				db.Close()
+				_, err := Migrate(from, destination, nil)
+				must(t, err)
 				source, _ := sql.Open("sqlite", from)
 				_, err = source.Exec("INSERT INTO sessions(source,session_id,imported_at) VALUES('codex',?,'')", item.Mutation.Session)
 				source.Close()
@@ -245,7 +249,7 @@ func TestSnapshotFixtureRejections(t *testing.T) {
 				}
 			}
 			before, _ := os.ReadFile(destination)
-			_, _, _, err := prepareMigration(from, destination)
+			_, err := Migrate(from, destination, nil)
 			if err == nil {
 				t.Fatal("accepted rejected fixture")
 			}

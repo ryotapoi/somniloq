@@ -156,7 +156,7 @@ func validateLegacySnapshot(db *sql.DB) error {
 	return nil
 }
 
-func copySnapshotRows(source *sql.DB, tx *sql.Tx, digest string) error {
+func (tx sqliteMigrationCopyTx) copySnapshotRows(digest string) error {
 	for _, item := range []struct {
 		query, insert string
 		columns       int
@@ -164,7 +164,7 @@ func copySnapshotRows(source *sql.DB, tx *sql.Tx, digest string) error {
 		{`SELECT source,session_id,cwd,repo_path,git_branch,custom_title,agent_name,version,started_at,ended_at,imported_at FROM sessions`, `INSERT INTO legacy_sessions(snapshot_sha256,source,session_id,cwd,repo_path,git_branch,custom_title,agent_name,version,started_at,ended_at,imported_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, 11},
 		{`SELECT rowid,uuid,source,session_id,parent_uuid,role,content,NULLIF(timestamp,''),is_sidechain,ROW_NUMBER() OVER (PARTITION BY source,session_id ORDER BY rowid) FROM messages ORDER BY rowid`, `INSERT INTO legacy_messages(snapshot_sha256,legacy_rowid,uuid,source,session_id,parent_uuid,role,content,timestamp,is_sidechain,number) VALUES (?,?,?,?,?,?,?,?,?,?,?)`, 10},
 	} {
-		rows, err := source.Query(item.query)
+		rows, err := tx.source.Query(item.query)
 		if err != nil {
 			return err
 		}
@@ -192,140 +192,144 @@ func copySnapshotRows(source *sql.DB, tx *sql.Tx, digest string) error {
 	return nil
 }
 
-// prepareMigration validates a fixed legacy snapshot before touching the destination.
-func prepareMigration(from, destination string) (*DB, string, bool, error) {
-	from, err := migrationPath(from, true)
-	if err != nil {
-		return nil, "", false, err
-	}
-	destination, err = migrationPath(destination, false)
-	if err != nil {
-		return nil, "", false, err
-	}
+func openMigrationSnapshot(from, destination string) (*sql.DB, string, error) {
 	sourceInfo, err := os.Stat(from)
 	if err != nil {
-		return nil, "", false, err
+		return nil, "", err
 	}
 	if !sourceInfo.Mode().IsRegular() {
-		return nil, "", false, fmt.Errorf("snapshot is not a regular file")
+		return nil, "", fmt.Errorf("snapshot is not a regular file")
 	}
 	if from == destination {
-		return nil, "", false, fmt.Errorf("snapshot and destination are the same file")
+		return nil, "", fmt.Errorf("snapshot and destination are the same file")
 	}
 	if info, err := os.Stat(destination); err == nil && os.SameFile(sourceInfo, info) {
-		return nil, "", false, fmt.Errorf("snapshot and destination are the same file")
+		return nil, "", fmt.Errorf("snapshot and destination are the same file")
 	} else if err != nil && !os.IsNotExist(err) {
-		return nil, "", false, err
+		return nil, "", err
 	}
-	checkSidecars := func() error {
-		for _, suffix := range []string{"-wal", "-journal", "-shm"} {
-			if _, err := os.Lstat(from + suffix); err == nil {
-				return fmt.Errorf("snapshot has sidecar %s", suffix)
-			} else if !os.IsNotExist(err) {
-				return err
-			}
-		}
-		return nil
-	}
-	if err = checkSidecars(); err != nil {
-		return nil, "", false, err
+	if err = checkSnapshotSidecars(from); err != nil {
+		return nil, "", err
 	}
 	digest, err := snapshotDigest(from)
 	if err != nil {
-		return nil, "", false, err
+		return nil, "", err
 	}
 	source, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: from, RawQuery: "mode=ro&immutable=1"}).String())
 	if err != nil {
-		return nil, "", false, err
+		return nil, "", err
 	}
-	defer source.Close()
 	source.SetMaxOpenConns(1)
 	if err = validateLegacySnapshot(source); err != nil {
-		return nil, "", false, err
+		source.Close()
+		return nil, "", err
 	}
-	if err = os.MkdirAll(filepath.Dir(destination), 0700); err != nil {
-		return nil, "", false, err
+	return source, digest, nil
+}
+
+func checkSnapshotSidecars(from string) error {
+	for _, suffix := range []string{"-wal", "-journal", "-shm"} {
+		if _, err := os.Lstat(from + suffix); err == nil {
+			return fmt.Errorf("snapshot has sidecar %s", suffix)
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+func openMigrationTarget(destination string) (*DB, error) {
+	if err := os.MkdirAll(filepath.Dir(destination), 0700); err != nil {
+		return nil, err
 	}
 	file, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil && !os.IsExist(err) {
-		return nil, "", false, err
+		return nil, err
 	}
 	if err == nil {
 		if err = file.Close(); err != nil {
-			return nil, "", false, err
+			return nil, err
 		}
 	}
-	target, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: destination}).String())
+	target, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: destination, RawQuery: "_pragma=foreign_keys(1)"}).String())
 	if err != nil {
-		return nil, "", false, err
+		return nil, err
 	}
 	target.SetMaxOpenConns(1)
-	var tx *sql.Tx
-	fail := func(err error) (*DB, string, bool, error) {
-		if tx != nil {
-			tx.Rollback()
-		}
-		target.Close()
-		return nil, "", false, err
-	}
-	if _, err = target.Exec("PRAGMA foreign_keys=ON"); err != nil {
-		return fail(err)
-	}
-	tx, err = target.Begin()
+	return &DB{db: target}, nil
+}
+
+type sqliteMigrationStore struct {
+	target       *DB
+	source       *sql.DB
+	snapshotPath string
+}
+
+func (store sqliteMigrationStore) copyReceipt() (string, bool, error) {
+	tx, err := store.target.Begin()
 	if err != nil {
-		return fail(err)
+		return "", false, err
 	}
 	defer tx.Rollback()
 	empty, err := inspectSchema(tx)
+	if err != nil || empty {
+		return "", false, err
+	}
+	var count int
+	if err := tx.QueryRow("SELECT COUNT(*) FROM migration_origin").Scan(&count); err != nil {
+		return "", false, err
+	}
+	if count != 1 {
+		return "", false, fmt.Errorf("destination has no completed copy receipt")
+	}
+	var id, complete int
+	var saved, shape, path string
+	if err := tx.QueryRow("SELECT id,snapshot_sha256,legacy_shape,copy_complete,snapshot_path FROM migration_origin").Scan(&id, &saved, &shape, &complete, &path); err != nil {
+		return "", false, fmt.Errorf("invalid copy receipt: %w", err)
+	}
+	decoded, decodeErr := hex.DecodeString(saved)
+	if decodeErr != nil || len(decoded) != sha256.Size || saved != strings.ToLower(saved) {
+		return "", false, fmt.Errorf("invalid copy receipt")
+	}
+	if id != 1 || complete != 1 || shape != "legacy-v013" || path == "" || !filepath.IsAbs(path) {
+		return "", false, fmt.Errorf("invalid copy receipt")
+	}
+	return saved, true, nil
+}
+
+func (store sqliteMigrationStore) checkSnapshot(digest string) error {
+	if err := checkSnapshotSidecars(store.snapshotPath); err != nil {
+		return err
+	}
+	after, err := snapshotDigest(store.snapshotPath)
 	if err != nil {
-		return fail(err)
-	}
-	if empty {
-		if _, err = tx.Exec(schema); err != nil {
-			return fail(err)
-		}
-		if err = copySnapshotRows(source, tx, digest); err != nil {
-			return fail(err)
-		}
-		if _, err = tx.Exec(`INSERT INTO migration_origin(id,snapshot_sha256,legacy_shape,copy_complete,snapshot_path) VALUES(1,?,'legacy-v013',1,?)`, digest, from); err != nil {
-			return fail(err)
-		}
-	} else {
-		var count int
-		if err = tx.QueryRow("SELECT COUNT(*) FROM migration_origin").Scan(&count); err != nil {
-			return fail(err)
-		}
-		if count != 1 {
-			return fail(fmt.Errorf("destination has no completed copy receipt"))
-		}
-		var id, complete int
-		var saved, shape, path string
-		if err = tx.QueryRow("SELECT id,snapshot_sha256,legacy_shape,copy_complete,snapshot_path FROM migration_origin").Scan(&id, &saved, &shape, &complete, &path); err != nil {
-			return fail(fmt.Errorf("invalid copy receipt: %w", err))
-		}
-		decoded, decodeErr := hex.DecodeString(saved)
-		if decodeErr != nil || len(decoded) != sha256.Size || saved != strings.ToLower(saved) {
-			return fail(fmt.Errorf("invalid copy receipt"))
-		}
-		if id != 1 || complete != 1 || shape != "legacy-v013" || path == "" || !filepath.IsAbs(path) || len(saved) != 64 {
-			return fail(fmt.Errorf("invalid copy receipt"))
-		}
-		if saved != digest {
-			return fail(fmt.Errorf("snapshot digest mismatch"))
-		}
-	}
-	if err = checkSidecars(); err != nil {
-		return fail(err)
-	}
-	after, err := snapshotDigest(from)
-	if err != nil {
-		return fail(err)
+		return err
 	}
 	if after != digest {
-		return fail(fmt.Errorf("snapshot changed while reading"))
+		return fmt.Errorf("snapshot changed while reading")
 	}
-	if err = tx.Commit(); err != nil {
-		return fail(err)
+	return nil
+}
+
+func (store sqliteMigrationStore) beginCopy() (migrationCopyTx, error) {
+	tx, err := store.target.Begin()
+	if err != nil {
+		return nil, err
 	}
-	return &DB{db: target}, digest, empty, nil
+	if _, err = tx.Exec(schema); err != nil {
+		tx.Rollback()
+		return nil, err
+	}
+	return sqliteMigrationCopyTx{writeTx: tx, source: store.source, snapshotPath: store.snapshotPath}, nil
+}
+
+type sqliteMigrationCopyTx struct {
+	*writeTx
+	source       *sql.DB
+	snapshotPath string
+}
+
+func (tx sqliteMigrationCopyTx) writeCopyReceipt(digest string) error {
+	_, err := tx.Exec(`INSERT INTO migration_origin(id,snapshot_sha256,legacy_shape,copy_complete,snapshot_path) VALUES(1,?,'legacy-v013',1,?)`, digest, tx.snapshotPath)
+	return err
 }

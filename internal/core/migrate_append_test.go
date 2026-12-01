@@ -28,9 +28,8 @@ func appendMigrationMessage(path, id string) error {
 
 func TestMigrateAppendsRecoveredByImportMatchStaticInput(t *testing.T) {
 	f := setupMigrationFixture(t, readMigrationOracle(t), migrationOracleCase{Files: []string{"01-child.jsonl", "02-multi.jsonl", "03-multi.jsonl"}})
-	db, digest, _, err := prepareMigration(f.from, f.destination)
+	copyResult, err := Migrate(f.from, f.destination, nil)
 	must(t, err)
-	defer db.Close()
 	adapter := codex.NewMigrationAdapter(ResolveRepoPath)
 	files, errs := adapter.ScanFiles(f.root)
 	if len(errs) != 0 {
@@ -57,14 +56,14 @@ func TestMigrateAppendsRecoveredByImportMatchStaticInput(t *testing.T) {
 		data := `{"type":"session_meta","payload":{"id":"later-child","source":{"subagent":{"thread_spawn":{"parent_thread_id":"child"}}}}}` + "\n" + `{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"new child"}]}}` + "\n"
 		return int64(0), os.WriteFile(filepath.Join(f.root, "later-child.jsonl"), []byte(data), 0600)
 	}))
-	must(t, db.Close())
-	db, err = OpenDB(f.destination)
+	db, err := OpenDB(f.destination)
 	must(t, err)
 	defer db.Close()
 	_, err = db.db.Exec("CREATE TEMP TRIGGER append_during_save AFTER INSERT ON sessions BEGIN SELECT " + fn + "(NEW.session_id); END")
 	must(t, err)
-	result := &MigrationResult{SnapshotSHA256: digest}
-	must(t, replaceMigrationGroups(db, []migrationInput{{Input: f.inputs[0], Groups: groups}}, adapter, "now", result))
+	run := resumeMigrationFixture(t, db, f.from, copyResult.SnapshotSHA256)
+	result := &MigrationResult{}
+	run.replaceMigrationGroups([]migrationInput{{Input: f.inputs[0], Groups: groups}}, adapter, "now", result)
 	if result.GroupsFailed != 0 || result.GroupsReplaced != 2 {
 		t.Fatalf("%+v", result)
 	}
@@ -105,9 +104,8 @@ func TestMigrateRejectsDestructiveChangesAfterBodyRead(t *testing.T) {
 	for _, mutation := range []string{"delete", "move", "truncate", "replace", "same-size-edit"} {
 		t.Run(mutation, func(t *testing.T) {
 			f := setupMigrationFixture(t, readMigrationOracle(t), migrationOracleCase{Files: []string{"02-multi.jsonl", "03-multi.jsonl"}})
-			db, digest, _, err := prepareMigration(f.from, f.destination)
+			copyResult, err := Migrate(f.from, f.destination, nil)
 			must(t, err)
-			defer db.Close()
 			path := filepath.Join(f.root, "02-multi.jsonl")
 			original, err := os.ReadFile(path)
 			must(t, err)
@@ -134,8 +132,7 @@ func TestMigrateRejectsDestructiveChangesAfterBodyRead(t *testing.T) {
 				}
 				return int64(0), e
 			}))
-			must(t, db.Close())
-			db, err = OpenDB(f.destination)
+			db, err := OpenDB(f.destination)
 			must(t, err)
 			defer db.Close()
 			_, err = db.db.Exec("CREATE TEMP TRIGGER mutate_during_save AFTER INSERT ON sessions BEGIN SELECT " + fn + "(); END")
@@ -149,8 +146,9 @@ func TestMigrateRejectsDestructiveChangesAfterBodyRead(t *testing.T) {
 			if len(errs) != 0 {
 				t.Fatal(errs)
 			}
-			result := &MigrationResult{SnapshotSHA256: digest}
-			must(t, replaceMigrationGroups(db, []migrationInput{{Input: f.inputs[0], Groups: groups}}, adapter, "now", result))
+			run := resumeMigrationFixture(t, db, f.from, copyResult.SnapshotSHA256)
+			result := &MigrationResult{}
+			run.replaceMigrationGroups([]migrationInput{{Input: f.inputs[0], Groups: groups}}, adapter, "now", result)
 			if result.GroupsFailed != 1 || result.GroupsReplaced != 0 {
 				t.Fatalf("%+v", result)
 			}
@@ -187,12 +185,10 @@ func TestMigrationRetryOperationLockPreservesLaterAppend(t *testing.T) {
 	lock, err := LockOperation(f.destination)
 	must(t, err)
 	defer lock.Close()
-	db, digest, copied, err := prepareMigration(f.from, f.destination)
+	db, err := OpenDB(f.destination)
 	must(t, err)
 	defer db.Close()
-	if copied || digest != first.SnapshotSHA256 {
-		t.Fatalf("retry copied=%t digest=%s", copied, digest)
-	}
+	run := resumeMigrationFixture(t, db, f.from, first.SnapshotSHA256)
 	path := filepath.Join(f.root, "01-child.jsonl")
 	before, err := os.ReadFile(path)
 	must(t, err)
@@ -222,8 +218,8 @@ func TestMigrationRetryOperationLockPreservesLaterAppend(t *testing.T) {
 		}
 		return ResolveRepoPath(cwd)
 	})
-	result := &MigrationResult{SnapshotSHA256: digest}
-	must(t, replaceMigrationGroups(db, []migrationInput{{Input: f.inputs[0], Groups: groups}}, bodyAdapter, "retry", result))
+	result := &MigrationResult{}
+	run.replaceMigrationGroups([]migrationInput{{Input: f.inputs[0], Groups: groups}}, bodyAdapter, "retry", result)
 	if !readBody || result.GroupsFailed != 0 || result.GroupsReplaced != 1 {
 		t.Fatalf("retry readBody=%t result=%+v", readBody, result)
 	}

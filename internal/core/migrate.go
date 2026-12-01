@@ -34,12 +34,35 @@ func Migrate(from, destination string, inputs []Input) (*MigrationResult, error)
 	}
 	defer lock.Close()
 
-	db, digest, copied, err := prepareMigration(from, destination)
+	from, err = migrationPath(from, true)
+	if err != nil {
+		return nil, err
+	}
+	destination, err = migrationPath(destination, false)
+	if err != nil {
+		return nil, err
+	}
+	source, digest, err := openMigrationSnapshot(from, destination)
+	if err != nil {
+		return nil, err
+	}
+	defer source.Close()
+	db, err := openMigrationTarget(destination)
 	if err != nil {
 		return nil, err
 	}
 	defer db.Close()
-	result := &MigrationResult{SnapshotSHA256: digest, CopyPerformed: copied}
+	run, err := startMigration(sqliteMigrationStore{target: db, source: source, snapshotPath: from}, digest)
+	if err != nil {
+		return nil, err
+	}
+	defer run.stopMigration()
+	result := &MigrationResult{SnapshotSHA256: digest, CopyPerformed: run.needsCopy()}
+	if result.CopyPerformed {
+		if err := run.commitCopy(); err != nil {
+			return nil, err
+		}
+	}
 	importedAt := timeNow()
 	adapter := codex.NewMigrationAdapter(ResolveRepoPath)
 	var scans []migrationInput
@@ -77,10 +100,11 @@ func Migrate(from, destination string, inputs []Input) (*MigrationResult, error)
 		}
 		scans = append(scans, scan)
 	}
-	if err := replaceMigrationGroups(db, scans, adapter, importedAt, result); err != nil {
+	run.replaceMigrationGroups(scans, adapter, importedAt, result)
+	if err := db.db.QueryRow(`SELECT count(*) FROM legacy_messages`).Scan(&result.LegacyMessagesRetained); err != nil {
 		return result, err
 	}
-	return result, nil
+	return result, db.db.QueryRow(`SELECT count(*) FROM legacy_sessions`).Scan(&result.LegacyConversationsRetained)
 }
 
 type migrationInput struct {
@@ -89,7 +113,7 @@ type migrationInput struct {
 	Errors []error
 }
 
-func replaceMigrationGroups(db *DB, scans []migrationInput, adapter codex.Adapter, importedAt string, result *MigrationResult) error {
+func (run *migrationRun) replaceMigrationGroups(scans []migrationInput, adapter codex.Adapter, importedAt string, result *MigrationResult) {
 	fileInputs := map[string]map[int]bool{}
 	for i, scan := range scans {
 		for _, g := range scan.Groups {
@@ -135,7 +159,7 @@ func replaceMigrationGroups(db *DB, scans []migrationInput, adapter codex.Adapte
 			}
 			removed := 0
 			if err == nil {
-				removed, err = replaceMigrationGroup(db, scan.Input, body, result.SnapshotSHA256, importedAt)
+				removed, err = run.commitGroup(scan.Input, body, importedAt)
 			}
 			if err != nil {
 				result.GroupsFailed++
@@ -146,11 +170,6 @@ func replaceMigrationGroups(db *DB, scans []migrationInput, adapter codex.Adapte
 			result.LegacyMessagesRemoved += removed
 		}
 	}
-	var err error
-	if err = db.db.QueryRow(`SELECT count(*) FROM legacy_messages`).Scan(&result.LegacyMessagesRetained); err != nil {
-		return err
-	}
-	return db.db.QueryRow(`SELECT count(*) FROM legacy_sessions`).Scan(&result.LegacyConversationsRetained)
 }
 
 func sameMigrationReports(index, body []codex.FileReport) bool {
@@ -182,52 +201,58 @@ func checkMigrationGroup(group codex.Group) error {
 	return nil
 }
 
-func replaceMigrationGroup(db *DB, input Input, g codex.Group, digest, importedAt string) (int, error) {
-	tx, err := db.Begin()
+func (store sqliteMigrationStore) beginGroup(input Input, g codex.Group) (migrationGroupTx, error) {
+	tx, err := store.target.Begin()
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	defer tx.Rollback()
-	// Input creation belongs to the same transaction as the replacement.
 	inputID, err := ensureInput(tx, input)
+	if err == nil {
+		err = checkSavedMigrationRollouts(tx, inputID, input.Root, g)
+	}
 	if err != nil {
-		return 0, err
+		tx.Rollback()
+		return nil, err
 	}
-	if err = checkSavedMigrationRollouts(tx, inputID, input.Root, g); err != nil {
-		return 0, err
-	}
-	t := importTx{tx: tx, inputID: inputID}
-	if err = t.ReplaceSession(SourceCodex, g.Session.SessionID); err != nil {
-		return 0, err
-	}
-	if err = persistCodexGroup(t, g, importedAt); err != nil {
-		return 0, err
+	return sqliteMigrationGroupTx{importTx: importTx{tx: tx, inputID: inputID}, group: g}, nil
+}
+
+type sqliteMigrationGroupTx struct {
+	importTx
+	group codex.Group
+}
+
+func (tx sqliteMigrationGroupTx) saveCurrentGroup(g codex.Group, importedAt string) error {
+	if err := persistCodexGroup(tx.importTx, g, importedAt); err != nil {
+		return err
 	}
 	for _, s := range g.States {
-		if err = t.UpsertImportState(s); err != nil {
-			return 0, err
+		if err := tx.UpsertImportState(s); err != nil {
+			return err
 		}
 	}
-	// A successfully parsed owner replaces all same-ID Codex history, including
-	// rows without surviving physical evidence. Other IDs remain legacy history.
-	deleted, err := tx.Exec(`DELETE FROM legacy_messages WHERE snapshot_sha256=? AND source='codex' AND session_id=?`, digest, g.Session.SessionID)
+	return nil
+}
+
+func (tx sqliteMigrationGroupTx) removeLegacyBody(owner legacyMigrationOwner) (int, error) {
+	deleted, err := tx.tx.Exec(`DELETE FROM legacy_messages WHERE snapshot_sha256=? AND source=? AND session_id=?`, owner.digest, owner.source, owner.sessionID)
 	if err != nil {
 		return 0, err
 	}
 	removed, err := deleted.RowsAffected()
-	if err != nil {
-		return 0, err
+	return int(removed), err
+}
+
+func (tx sqliteMigrationGroupTx) removeLegacyConversation(owner legacyMigrationOwner) error {
+	_, err := tx.tx.Exec(`DELETE FROM legacy_sessions WHERE snapshot_sha256=? AND source=? AND session_id=?`, owner.digest, owner.source, owner.sessionID)
+	return err
+}
+
+func (tx sqliteMigrationGroupTx) Commit() error {
+	if err := checkMigrationGroup(tx.group); err != nil {
+		return err
 	}
-	if _, err = tx.Exec(`DELETE FROM legacy_sessions WHERE snapshot_sha256=? AND source='codex' AND session_id=?`, digest, g.Session.SessionID); err != nil {
-		return 0, err
-	}
-	if err = checkMigrationGroup(g); err != nil {
-		return 0, err
-	}
-	if err = tx.Commit(); err != nil {
-		return 0, err
-	}
-	return int(removed), nil
+	return tx.importTx.Commit()
 }
 
 // Saved body and context provenance must still belong to the replacement's

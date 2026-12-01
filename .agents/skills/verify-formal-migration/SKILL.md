@@ -58,13 +58,13 @@ description: 固定 snapshot のコピー・再実行、Codex 本人単位の旧
 
 ## コードとの対応
 
-既存の移行操作・検索の違反・参照の直接表示は commit `c7f6ffe91b42f15a5edfd79970d4d918752870aa` で照合した。モデルが求める検索結果との製品照合は検索の修正時に行う。
+移行操作を SQLite につないだ変更の基点は commit `2f67b504ecbe5feeb16087b2d3098cc21cd7636b`。下表の確定箇所はこの表を更新した変更で照合した。ビルドした CLI と合成 fixture で初回コピー、同一 snapshot の再実行、別 snapshot の拒否、通常 import、本人本文 0 件の確定、保持・確定済み履歴の検索と直接表示を確認した。モデルが求める新旧併存時の検索結果との製品照合は検索の修正時に行う。
 
 | モデルの動作・観測 | 照合先 |
 | --- | --- |
-| `StartMigration`、`StopMigration` | `internal/core/migrate.go` の `Migrate` と `internal/core/operation_lock.go` の `LockOperation`。途中停止と正常終了は、既に確定した状態を保持して lock を解放する。 |
-| `CommitCopy` | `internal/core/migrate_snapshot.go` の `prepareMigration` と `copySnapshotRows`。旧会話・旧本文・コピー完了記録を一度に確定する。再実行は同じ digest の記録を確認する。 |
-| `FailGroup`、`CommitGroup` | `replaceMigrationGroups` の本人単位の失敗と続行、`replaceMigrationGroup` の新会話・本文の保存、同じ snapshot・source・本人 ID の旧行削除、commit と rollback。`internal/ingest/codex` の `BuildMigrationIndex` と `BuildMigrationGroups` が本人と解析結果を決める。 |
+| `StartMigration`、`StopMigration` | `internal/core/migrate.go` の `Migrate` が `LockOperation` を取得し、`internal/core/migration_operations.go` の `startMigration` で完了記録と同じ digest を確認する。正常終了時は `stopMigration` を呼んで lock を解放する。途中停止でも既に確定した状態を保持し、プロセス終了時に OS が lock を解放する。 |
+| `CommitCopy` | `migration_operations.go` の `commitCopy` が `internal/core/migrate_snapshot.go` の `beginCopy`、`copySnapshotRows`、`writeCopyReceipt` を通して schema・旧会話・旧本文・完了記録を同じ transaction に書く。最後に `checkSnapshot` で元の digest と sidecar を照合して commit する。 |
+| `FailGroup`、`CommitGroup` | `internal/ingest/codex` の `BuildMigrationIndex` と `BuildMigrationGroups` が本人と解析結果を決める。`migration_operations.go` の `commitGroup` が `migrate.go` の `beginGroup` から入力登録と保存済み rollout の照合、`saveCurrentGroup` で新会話・本文・文脈・関係・cursor の保存、`removeLegacyBody` と `removeLegacyConversation` で同じ snapshot・source・本人 ID の旧行削除を行う。`sqliteMigrationGroupTx.Commit` が commit 直前に rollout を照合し、失敗時は rollback する。`replaceMigrationGroups` は失敗を記録して次の本人へ進む。 |
 | `CommitImport` | `cmd/somniloq/import.go` の `importConfiguredCmd` が同じ操作 lock を取り、`internal/core/import_codex.go` の `importCodexGroups` が差分 import の本人グループを確定する。通常 import は旧履歴を変更しない。 |
 | `Search` | `cmd/somniloq/search.go` の `ReadSnapshot` と `internal/core/search_groups.go` の `searchOwners`、`candidateBodies` が検索の照合先。現在は旧・新を別の参照として読むため、同じ本人に新しい会話があっても旧本文を返す。 |
 | `ShowLegacy`、`ShowCurrent` | `cmd/somniloq/show.go` の `ReadSnapshot` と `internal/core/db_messages_summary.go` の `GetSessionMessagesFiltered` が、指定の参照に応じた本文を読む。 |
@@ -77,6 +77,6 @@ snapshot や入力 root の変更、他 source、`--full`、古い binary や同
 
 ## 失敗したとき
 
-ログに出た操作を照合先と比較し、実装で起こり得るなら一時 DB と fixture で検索・表示まで再現する。モデルでだけ起こる操作は、実装に合うようモデルを直す。必要に応じて隔離コピーで実コードを壊して検出を試す。照合時は `replaceMigrationGroup` の旧会話と旧本文の削除条件を `session_id<>?` に変えると、部分失敗の再現手順で削除件数が期待からずれることを確認した。
+ログに出た操作を照合先と比較し、実装で起こり得るなら一時 DB と fixture で検索・表示まで再現する。モデルでだけ起こる操作は、実装に合うようモデルを直す。必要に応じて隔離コピーで実コードを壊して検出を試す。`removeLegacyBody` と `removeLegacyConversation` の削除条件を `session_id<>?` に変えると、`TestMigrateFixtureReplacementOracle` が検出する。
 
-結果を通すために規則やモデルを弱めない。規則を意図して変えるときは変更前後の文言と根拠を利用者に示し、確認までは結果を仮とする。規則・モデル・壊し方を変えたら別の担当に点検させる。コードとの対応と CLI の結果を確認し直したときは照合 commit を更新する。
+結果を通すために規則やモデルを弱めない。規則を意図して変えるときは変更前後の文言と根拠を利用者に示し、確認までは結果を仮とする。規則・モデル・壊し方を変えたら別の担当に点検させる。コードとの対応と CLI の結果を確認し直したときは照合した commit を記録する。対応表とコードを同じ変更で更新するときは、その変更の基点を記録する。

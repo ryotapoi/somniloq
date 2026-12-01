@@ -370,6 +370,17 @@ func TestMigrateFixtureReplacementOracle(t *testing.T) {
 	}
 }
 
+func resumeMigrationFixture(t *testing.T, db *DB, from, digest string) *migrationRun {
+	t.Helper()
+	run, err := startMigration(sqliteMigrationStore{target: db, snapshotPath: from}, digest)
+	must(t, err)
+	t.Cleanup(run.stopMigration)
+	if run.needsCopy() {
+		t.Fatal("copied migration fixture did not resume")
+	}
+	return run
+}
+
 func TestMigrateOwnerFailurePreservesPriorState(t *testing.T) {
 	for _, kind := range []string{"partial_tail", "metadata_only_sibling", "save_failure", "changed_rollout", "missing_rollout", "unreadable_rollout", "cyclic_parent"} {
 		t.Run(kind, func(t *testing.T) {
@@ -385,6 +396,7 @@ func TestMigrateOwnerFailurePreservesPriorState(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer db.Close()
+			run := resumeMigrationFixture(t, db, f.from, result.SnapshotSHA256)
 			beforeBody := migrationQueryStrings(t, db, `SELECT printf('%d:%s:%s',number,content,membership) FROM messages ORDER BY number`)
 			beforeCursor := migrationQueryStrings(t, db, `SELECT printf('%s:%d:%d:%s',jsonl_path,file_size,last_offset,content_hash) FROM import_state ORDER BY jsonl_path`)
 			// Restore unmatched same-ID history so rollback protects copied history as well.
@@ -447,11 +459,8 @@ func TestMigrateOwnerFailurePreservesPriorState(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r := &MigrationResult{SnapshotSHA256: result.SnapshotSHA256}
-			err = replaceMigrationGroups(db, []migrationInput{{Input: f.inputs[0], Groups: groups}}, adapter, "2026-01-01T00:00:00Z", r)
-			if err != nil {
-				t.Fatal(err)
-			}
+			r := &MigrationResult{}
+			run.replaceMigrationGroups([]migrationInput{{Input: f.inputs[0], Groups: groups}}, adapter, "2026-01-01T00:00:00Z", r)
 			if kind == "metadata_only_sibling" {
 				if r.GroupsReplaced != 1 || r.GroupsFailed != 0 {
 					t.Fatalf("metadata-only sibling: %+v", r)
@@ -763,9 +772,12 @@ func TestMigrateUnrelatedRolloutChangesDoNotInvalidateOwner(t *testing.T) {
 			f := setupMigrationFixture(t, readMigrationOracle(t), migrationOracleCase{Files: []string{"02-multi.jsonl", "03-multi.jsonl"}})
 			unrelated := filepath.Join(f.root, "unrelated.jsonl")
 			must(t, os.WriteFile(unrelated, []byte("{\"type\":\"session_meta\",\"payload\":{\"id\":\"unrelated\"}}\n"), 0600))
-			db, digest, _, err := prepareMigration(f.from, f.destination)
+			copyResult, err := Migrate(f.from, f.destination, nil)
+			must(t, err)
+			db, err := OpenDB(f.destination)
 			must(t, err)
 			defer db.Close()
+			run := resumeMigrationFixture(t, db, f.from, copyResult.SnapshotSHA256)
 			adapter := codex.NewMigrationAdapter(ResolveRepoPath)
 			files, errs := adapter.ScanFiles(f.root)
 			if len(errs) != 0 {
@@ -780,8 +792,8 @@ func TestMigrateUnrelatedRolloutChangesDoNotInvalidateOwner(t *testing.T) {
 			} else {
 				must(t, os.Remove(unrelated))
 			}
-			result := &MigrationResult{SnapshotSHA256: digest}
-			must(t, replaceMigrationGroups(db, []migrationInput{{Input: f.inputs[0], Groups: groups}}, adapter, "now", result))
+			result := &MigrationResult{}
+			run.replaceMigrationGroups([]migrationInput{{Input: f.inputs[0], Groups: groups}}, adapter, "now", result)
 			wantFailed := 0
 			if mutation == "remove" {
 				wantFailed = 1
@@ -799,9 +811,12 @@ func TestMigrateUnrelatedRolloutChangesDoNotInvalidateOwner(t *testing.T) {
 
 func TestMigrateCommitFailureRollsBackOwnerAndKeepsPriorSuccess(t *testing.T) {
 	f := setupMigrationFixture(t, readMigrationOracle(t), migrationOracleCase{Files: []string{"01-child.jsonl", "02-multi.jsonl", "03-multi.jsonl"}})
-	db, digest, _, err := prepareMigration(f.from, f.destination)
+	copyResult, err := Migrate(f.from, f.destination, nil)
+	must(t, err)
+	db, err := OpenDB(f.destination)
 	must(t, err)
 	defer db.Close()
+	run := resumeMigrationFixture(t, db, f.from, copyResult.SnapshotSHA256)
 	// A deferred FK fails only at commit, after body, cursor and legacy deletion.
 	_, err = db.db.Exec(`CREATE TABLE guard_parent(id TEXT PRIMARY KEY); CREATE TABLE commit_guard(owner TEXT REFERENCES guard_parent(id) DEFERRABLE INITIALLY DEFERRED); CREATE TRIGGER fail_multi AFTER INSERT ON sessions WHEN NEW.session_id='multi' BEGIN INSERT INTO commit_guard VALUES('missing'); END;`)
 	must(t, err)
@@ -814,8 +829,8 @@ func TestMigrateCommitFailureRollsBackOwnerAndKeepsPriorSuccess(t *testing.T) {
 	if len(errs) != 0 {
 		t.Fatal(errs)
 	}
-	result := &MigrationResult{SnapshotSHA256: digest}
-	must(t, replaceMigrationGroups(db, []migrationInput{{Input: f.inputs[0], Groups: groups}}, adapter, "now", result))
+	result := &MigrationResult{}
+	run.replaceMigrationGroups([]migrationInput{{Input: f.inputs[0], Groups: groups}}, adapter, "now", result)
 	if result.GroupsReplaced != 1 || result.GroupsFailed != 1 {
 		t.Fatalf("result=%+v", result)
 	}
@@ -839,8 +854,8 @@ func TestMigrateCommitFailureRollsBackOwnerAndKeepsPriorSuccess(t *testing.T) {
 	}
 	_, err = db.db.Exec(`DROP TRIGGER fail_multi`)
 	must(t, err)
-	result = &MigrationResult{SnapshotSHA256: digest}
-	must(t, replaceMigrationGroups(db, []migrationInput{{Input: f.inputs[0], Groups: groups}}, adapter, "now", result))
+	result = &MigrationResult{}
+	run.replaceMigrationGroups([]migrationInput{{Input: f.inputs[0], Groups: groups}}, adapter, "now", result)
 	if result.GroupsFailed != 0 {
 		t.Fatalf("recovery=%+v", result)
 	}
