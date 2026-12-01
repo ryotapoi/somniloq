@@ -47,7 +47,7 @@
 
 #### import の同時実行をモデルに合わせる
 
-- [ ] import 中の取り込み位置の照合を外す
+- [x] import 中の取り込み位置の照合を外す
 
   import の同時実行のモデルと今のコードの違いは、保存の直前に、別の import が先に書き込んでいないかを取り込み位置で確かめ直す処理だけである。操作 lock があれば別の import は同時に動かないので、モデルではこの処理がなくても結果は変わらない。Codex・Claude の差分 import と、Claude の `--full` にある（`internal/core/import_codex.go`、`internal/core/import_claude.go`）。変更を見つけるための前回の記録との比較は残す。上の「import の同時実行のモデルを、決めた仕様だけを表す形に直す」の後に着手する。
 

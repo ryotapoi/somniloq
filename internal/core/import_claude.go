@@ -3,7 +3,6 @@ package core
 import (
 	"database/sql"
 	"errors"
-	"fmt"
 	"reflect"
 	"strings"
 
@@ -21,7 +20,6 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 			returned = result
 		}
 	}()
-	// Bind every scanned path to its cursor before constructing full snapshots.
 	expected := make(map[string]*ImportState, len(paths))
 	if !full {
 		for _, path := range paths {
@@ -42,19 +40,13 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 		result.FilesFailed = len(paths)
 		return result, nil
 	}
-	oldStates := make([]*ImportState, len(files))
+	fileChanged := func(state ImportState) bool {
+		old := expected[state.JSONLPath]
+		return full || old == nil || old.ContentHash != state.ContentHash
+	}
 	changed := map[string]bool{}
-	for i, f := range files {
-		old := expected[f.State.JSONLPath]
-		if full {
-			var err error
-			old, err = db.GetImportState(inputID, f.State.JSONLPath)
-			if err != nil {
-				return nil, err
-			}
-		}
-		oldStates[i] = old
-		if full || old == nil || old.ContentHash != f.State.ContentHash {
+	for _, f := range files {
+		if fileChanged(f.State) {
 			result.FilesImported++
 			for _, r := range f.Records {
 				changed[r.Session.Identity] = true
@@ -107,26 +99,13 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 	}
 	defer tx.Rollback()
 	t := importTx{tx: tx, inputID: inputID}
-	for i, f := range files {
-		current, e := getImportState(tx, inputID, f.State.JSONLPath)
-		if e != nil {
-			err = e
-			break
-		}
-		old := oldStates[i]
-		if (old == nil) != (current == nil) || (old != nil && current != nil && *old != *current) {
-			err = fmt.Errorf("import state changed during import")
-			break
-		}
-	}
-	if err == nil && full {
+	if full {
 		for _, table := range []string{"messages", "sessions", "import_state"} {
 			if _, err = tx.Exec("DELETE FROM "+table+" WHERE input_id=?", inputID); err != nil {
 				break
 			}
 		}
-	}
-	if err == nil && !full {
+	} else {
 		// Replace only changed owners; unchanged original text keeps imported_at.
 		for identity := range changed {
 			if _, err = tx.Exec(`DELETE FROM messages WHERE input_id=? AND identity=?`, inputID, identity); err != nil {
@@ -137,7 +116,7 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 			}
 		}
 	}
-	for i, f := range files {
+	for _, f := range files {
 		if err != nil {
 			break
 		}
@@ -176,7 +155,7 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 		if err != nil {
 			break
 		}
-		if len(f.Records) > 0 && (full || oldStates[i] == nil || oldStates[i].ContentHash != f.State.ContentHash) {
+		if len(f.Records) > 0 && fileChanged(f.State) {
 			err = t.UpsertImportState(f.State)
 		} else if len(f.Records) == 0 && f.Failures.Count == 0 {
 			_, err = tx.Exec(`DELETE FROM import_state WHERE input_id=? AND jsonl_path=?`, inputID, f.State.JSONLPath)

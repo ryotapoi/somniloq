@@ -16,8 +16,6 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 	adapter = adapter.ForImportPass()
 	files, scanErrs := adapter.ScanFiles(root)
 	result := &ImportResult{FilesScanned: len(files), Errors: scanErrs}
-	// Capture expected cursors before reading bytes; a later importer must not
-	// become the expected state of this older snapshot.
 	expected := make(map[string]*ImportState, len(files))
 	if !full {
 		for _, path := range files {
@@ -104,16 +102,14 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 				continue
 			}
 			unchanged := true
-			paths := make([]string, 0, len(g.States)+len(g.EmptyPaths))
 			for _, s := range g.States {
-				paths = append(paths, s.JSONLPath)
+				old := expected[s.JSONLPath]
+				if old == nil || old.ContentHash != s.ContentHash {
+					unchanged = false
+				}
 			}
-			paths = append(paths, g.EmptyPaths...)
-			oldStates := make([]*ImportState, len(paths))
-			for i, path := range paths {
-				old := expected[path]
-				oldStates[i] = old
-				if (i < len(g.States) && (old == nil || old.ContentHash != g.States[i].ContentHash)) || (i >= len(g.States) && old != nil) {
+			for _, path := range g.EmptyPaths {
+				if expected[path] != nil {
 					unchanged = false
 				}
 			}
@@ -141,20 +137,8 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 				return result, fmt.Errorf("%s: begin: %w", g.Session.SessionID, err)
 			}
 			t := importTx{tx: tx, inputID: inputID, allowCyclicParents: true}
-			for i, path := range paths {
-				current, e := getImportState(tx, inputID, path)
-				if e != nil {
-					err = e
-					break
-				}
-				old := oldStates[i]
-				if (old == nil) != (current == nil) || (old != nil && current != nil && *old != *current) {
-					err = fmt.Errorf("import state changed during import")
-					break
-				}
-			}
 			retained := false
-			if err == nil && missingSavedPath {
+			if missingSavedPath {
 				retained, err = retainMissingCodexRecords(t, root, expected, &g)
 			}
 			if err == nil {

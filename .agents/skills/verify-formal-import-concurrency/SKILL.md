@@ -18,7 +18,14 @@ description: 同じ操作 lock を使う Codex・Claude Code の差分 import �
 
 ## 対象のコード
 
-以下の対応は Go の commit `e04138db85efc873f309d64e68d8eea93f53f8e2` と照合した。この時点の Go には、Codex と Claude Code の差分 import と Claude Code の `--full` に、保存前に取り込み位置を読み直して照合する処理がある。モデルでは合意した仕様どおり、この処理を省いている。差分 import が変更の検出に使う前回記録の取得と比較は残している。対象のコードを変えるときは、対応と既知の差を見直してから検査し、照合した commit を記録する。
+以下の対応を照合した Go の commit は、リポジトリのルートで次のコマンドから取得できる。件名の直後の改行まで含めて照合する。
+
+```sh
+git rev-parse --verify 'HEAD^{/^refactor: drop redundant cursor checks in locked imports
+}'
+```
+
+差分 import の `Capture` で取得した前回の取り込み位置は、Codex では `Hash` と `Compare`、Claude Code では `Compare` の変更判定に使う。両 source の `--full` は `Capture` を省く。`Begin` 以降、DB 上の取り込み位置への操作は保存と削除に限る。対象のコードを変えるときは、対応と既知の差を見直してから検査し、照合した commit を記録する。
 
 | モデルの動作 | 照合先 |
 |---|---|
