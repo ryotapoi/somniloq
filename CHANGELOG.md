@@ -2,6 +2,16 @@
 
 English · [日本語](CHANGELOG.ja.md)
 
+## v0.14.7 — 2026-12-02
+
+### Fixed
+
+- After a migration copy, a normal import that saved a current Codex conversation no longer makes `search` show the same conversation twice, once from legacy history and once from the current import. Both forms of `search`, including `--session`, now exclude a legacy Codex conversation when a current conversation with the same session ID exists, even if its current body is empty. Legacy history is kept until `migrate` replaces it, and you can still open a saved legacy REF directly with `show`.
+
+### Changed
+
+- Reworked the `migrate` copy, rerun, and per-conversation replacement steps to follow the migration model. Command options, output, and exit codes are unchanged.
+
 ## v0.14.6 — 2026-12-01
 
 ### Changed
