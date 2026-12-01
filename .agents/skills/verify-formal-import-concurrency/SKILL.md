@@ -1,26 +1,9 @@
 ---
 name: verify-formal-import-concurrency
-description: 同じ DB に対する Codex・Claude Code の差分 import と `--full` が重なったときの規則を、TLA+ のモデルで検査する。import の走査、取り込み位置の照合、本文の置き換え、取り込み時刻、操作 lock を変えるときに使う。
+description: 同じ操作 lock を使う Codex・Claude Code の差分 import と全件 import を TLA+ のモデルで検査する。import の走査、変更判定、本文の置き換え、取り込み時刻、操作 lock を変えるときに使う。
 ---
 
 # 並行 import の形式検証
-
-モデルが Go の実装を表すと確認した commit は `801bc6a57c1cab03738b8965ae3982bdb62f2c83`。対象のコードがこれより後に変わっていたら、モデルの各動作に付けた注記とコードを照合し直してから検査する。照合し直したら、この commit を更新する。
-
-## 対象のコード
-
-対象のコードを変える変更では、この検査を実行する。
-
-- `cmd/somniloq/import.go` の `importConfiguredCmd`
-- `internal/core/operation_lock*.go` の `LockOperation`、`lockOperationFile`
-- `internal/core/input.go` の `CanonicalPath`、`InputKey`
-- `internal/core/import.go` の `Import`、`timeNow`
-- `internal/core/db.go` の `Begin`、`writeTx.Commit`、`writeTx.Rollback`
-- `internal/core/import_codex.go` の `importCodexGroups`、`codexImportHasMissingSavedPath`、`retainMissingCodexRecords`、`replaceCodexInput`、`persistCodexGroup`
-- `internal/core/import_claude.go` の `importClaudeSnapshots`、`claudeOwnerUnchanged`
-- `internal/ingest/codex`、`internal/ingest/claudecode` のファイル列挙、読み取り、所有者ごとの集約
-- `internal/core/db_import_state.go` の `getImportState`
-- `internal/core/db_write.go` の `ReplaceSession`、`upsertImportState`、`upsertSession`
 
 ## 規則
 
@@ -29,58 +12,60 @@ description: 同じ DB に対する Codex・Claude Code の差分 import と `--
 1. 古い時点の読み取り結果で、新しい本文・取り込み位置・取り込み時刻を上書きしない。本文が新しくても、取り込み時刻が古い値に戻れば違反とする。破れると、保存済みの履歴と取り込みの記録が巻き戻る。
 2. 差分 import と `--full` が同時に走っても、本文が欠けたまま「変更なし」で終わらない。「変更なし」は、エラーなし・取り込み 0 件・全件スキップを指す。破れると、再実行しても欠落に気づけない。
 
-規則は、操作 lock が効く場合だけを保証の範囲とする。lock を入れる前の版の binary との同時実行や、ハードリンクなどで同じ DB を別のパスで指す場合は範囲外とする。
+保証の対象は、同じ DB の操作 lock を共用する import。lock を入れる前の版の binary との同時実行や、ハードリンクなどで同じ DB を別のパスで指す場合は範囲外とする。
 
-モデルは規則を次の検査に分けている。`BodyPreserved` は本文の消失、`CursorPreserved` は取り込み位置の後退と消失、`TimePreserved` は session とファイルごとの `imported_at` の逆行、`SkipHasBody` は本文が欠けたままの全件スキップを調べる。
+操作 lock を取得した後に import の開始時刻を記録し、取り込み結果と診断の出力が終わるまで lock を保持する。`--full` は今回の走査から元ログが見つからなかった履歴と取り込み位置を取り除く。列挙後に現れたファイルや、読み取り後に追加された行は、次の差分 import が読み取る。Codex の差分 import は session ごとの transaction で保存するため、一部の session の保存に失敗しても、他の session の commit は残る。
+
+## 対象のコード
+
+以下の対応は Go の commit `e04138db85efc873f309d64e68d8eea93f53f8e2` と照合した。この時点の Go には、Codex と Claude Code の差分 import と Claude Code の `--full` に、保存前に取り込み位置を読み直して照合する処理がある。モデルでは合意した仕様どおり、この処理を省いている。差分 import が変更の検出に使う前回記録の取得と比較は残している。対象のコードを変えるときは、対応と既知の差を見直してから検査し、照合した commit を記録する。
+
+| モデルの動作 | 照合先 |
+|---|---|
+| `Start` | `cmd/somniloq/import.go` の `importConfiguredCmd`、`internal/core/operation_lock*.go` の `LockOperation` と `lockOperationFile`、`internal/core/import.go` の `Import` と `timeNow` |
+| `Report` | `importConfiguredCmd` が lock を保持したまま出力する取り込み結果と診断。返されたコマンドエラーを `cmd/somniloq/main.go` の `main` が表示するのは lock の解放後で、モデルの範囲外。 |
+| `Scan`、`Index`、`Read` | `internal/ingest/codex` の `ScanFiles`、`BuildImportIndex`、`BuildGroups`、`internal/ingest/claudecode` の `ScanFiles` と `BuildSnapshots`。`Grow` は入力側の追加・追記を表す。 |
+| `Capture`、`FindMissing`、`Hash`、`Compare` | `internal/core/db_import_state.go` の `GetImportState`、`internal/core/import_codex.go` の `importCodexGroups` と `codexImportHasMissingSavedPath`、`internal/ingest/codex` の `HashFile`、`internal/core/import_claude.go` の `importClaudeSnapshots` と `claudeOwnerUnchanged` |
+| `Begin`、`Write`、`Commit`、`Rollback` | `internal/core/db.go` の `Begin`、`writeTx.Commit`、`writeTx.Rollback`。`importCodexGroups`、`replaceCodexInput`、`retainMissingCodexRecords`、`persistCodexGroup`、`importClaudeSnapshots` が `internal/core/db_write.go` の `ReplaceSession`、`upsertImportState`、`upsertSession` などを使って行う保存・削除を、commit 時にまとめて反映する。 |
 
 ## 実行
 
-リポジトリのルートで `specs/import-concurrency/check.sh` を実行する。所要時間は約 45 秒。TLC 2.19（rev `5a47802`、TLA+ 1.7.4 の配布物）を使う。`~/.local/bin/tlc` を使い、環境変数 `TLC` で別のコマンドを指定できる。
+リポジトリのルートで `specs/import-concurrency/check.sh` を引数なしで実行する。所要時間の目安は約 30 秒。TLC 2.19（rev `5a47802`、TLA+ 1.7.4 の配布物）を `~/.local/bin/tlc` に用意する。環境変数 `TLC` で別の起動コマンドを指定できる。
 
-終了コードの意味は次のとおり。
+Codex と Claude Code の両方で、通常設定と 5 通りの壊し方を検査する。通常設定では、規則違反がなく、以下の経過がログに出ることを確かめる。
 
-- 0: すべての設定が期待どおり
-- 1: 規則の違反、到達すべき状態への未到達、または期待と異なる反例の種類
-- 2: TLC の起動、解析、探索の異常
+- 操作 lock の競合。差分と全件の競合、報告中の競合も含む。
+- 列挙後のファイル追加、読み取り後の追記。
+- 差分と全件の commit、後続の差分 import の commit、全件スキップの報告、rollback。
 
-既定の `matrix` は、Codex と Claude のそれぞれで、lock の有無と import 中の照合の有無の 4 通りを検査する。さらに、規則ごとの壊し方 5 種類を Codex で検査する。
+壊し方は設定ごとに一つを有効にする。対象の検査が違反を報告することを確かめる。
 
-- lock が効く設定では、規則の違反が 0 件であることを期待する。照合がない設定でも同じ結果になる。lock がある限り、import 中の照合は規則を守るのに使われていない。
-- lock が効かない設定は範囲外である。下の「範囲外の反例」と同じ種類だけが出ることを確かめる。
-- 壊し方の設定では、それぞれの壊し方を検査が捉えることを確かめる。壊し方は、本文の保存を省く、取り込み位置を消す、session の時刻を古くする、取り込み位置の時刻を古くする、変わったファイルをスキップする、の 5 種類。
+| 壊し方 | 違反を検出する検査 |
+|---|---|
+| 本文の保存を省く | `BodyPreserved` |
+| 取り込み位置を消す | `CursorPreserved` |
+| 本文を新しくするのに session の `imported_at` を古くする | `SessionTimePreserved` |
+| 本文を新しくするのに取り込み位置の `imported_at` を古くする | `CursorTimePreserved` |
+| 変わったファイルをスキップする | `SkipHasBody` |
 
-`specs/import-concurrency/check.sh strict` は、範囲外の反例も違反として扱い、終了コード 1 を返す。
+ログは `.tmp/import-concurrency.*/` に出る。設定ごとに状態数、探索の深さ、探索待ち 0 件を確認する。`Coverage` の違反は、到達を確かめるために TLC に出させる経過である。TLC は違反を見つけた後も探索を続ける。状態の除外条件はない。
 
-ログは `.tmp/import-concurrency.*/` に出る。設定ごとに、状態数、探索の深さ、探索待ちが 0 件であることを確認する。`Coverage` の違反は、到達すべき状態に到達したことを示す合図で、規則の違反ではない。TLC は反例を見つけても探索を続け、反例の種類ごとに最短の手順を 1 つログに出す。状態の除外条件はない。
+- 終了コード 0 は、通常設定と壊し方がすべて期待どおりだったことを示す。
+- 終了コード 1 は、通常設定の規則違反、必要な経過への未到達、または壊し方の検出漏れを示す。
+- 終了コード 2 は、引数の誤りや TLC の起動・解析・探索の異常、警告、版の不一致を示す。
 
 ## 失敗したとき
 
-ログの手順を Go の関数と順に照合する。
+通常設定で規則違反が出たら、ログの手順を合意済みの仕様と上の照合先に一つずつ照らす。仕様で実行できない手順なら、モデルを直す。実行できる手順なら、`.tmp/` のコードのコピーで処理を途中で止める仕掛けを使い、その順番を Go テストで作って、本文・取り込み位置・時刻・報告を確認する。壊し方の検出が漏れたら、ログを読み、壊した処理に到達しているかと、検査が該当の規則を捉えているかを確認する。
 
-- 実コードでは起きない手順なら、モデルが誤っている。モデルを直す。
-- 実コードで起きる手順なら、コードの不具合である。確かめるには、`.tmp/` に置いたリポジトリのコピーで処理の途中に止める仕掛けを入れ、Go のテストでその順番を作る。本文、取り込み位置、時刻、報告を直接確かめる。
-
-失敗を通すために、規則やモデルを弱めない。仕様を意図して変える場合は、旧規則・新規則・理由を利用者に示して確認を得る。確認を得るまで、結果は仮のものとして扱う。規則、モデル、壊し方を変えたら、書いた担当とは別の担当に点検させる。
-
-## 範囲外の反例
-
-lock が効かない場合にだけ起きる反例。いずれも commit `801bc6a` の実コードで再現を確認した。
-
-- **古い差分 import が別ファイルの本文を消す。** A が走査を終えた後、B が同じ session の新しいファイルを取り込む。A は自分が走査したファイルだけで session を作り直す。import 中の照合は A が走査したファイルしか見ないので、この作り直しを止められない。次の差分 import は全件スキップになり、本文は欠けたまま戻らない。
-- **古い `--full` が別ファイルの本文と取り込み位置を消す。** A は古いファイル一覧で入力全体を置き換える（`replaceCodexInput`、`importClaudeSnapshots`）。次の差分 import で戻る。
-- **Claude の `--full` が同じファイルを前の版に戻す。** 本文を読んだ後で照合用の取り込み位置を読むため、その間に入った追記を取りこぼす。Codex の `--full` は、最初の DELETE で書き込みを確保してから本文を読むので、この反例は起きない。
-- **照合を外すと、差分 import でも同じファイルの本文と取り込み位置が前の版に戻る。** 照合がある場合に拒否することは、`TestImportSnapshotRejectsConcurrentAppend` が確かめている。
-- **取り込み時刻だけが古い値に戻る。** 先に始まった import が後から保存すると、開始時刻から取った `imported_at` が古い値に戻る。両 source の差分と `--full` で起きる。
+失敗を通すために規則やモデルを弱めない。仕様を意図して変えるときは、旧規則・新規則・理由を利用者に示して確認を得る。確認を得るまで結果は仮とする。規則、モデル、壊し方を変えたら、書いた担当とは別の担当に点検させる。
 
 ## 検査の範囲と前提
 
-- source ごとに別々に検査する。DB 1 個、入力 1 個、session 1 個を使う。同時に始まりうる import 2 回と、その両方が終わった後の差分 import 1 回を調べる。
-- ファイルは最大 2 個。既存のファイルへの完全な行の追記を 1 回と、同じ session への別ファイルの追加を 1 回まで起こせる。
-- 初期の DB は、空の場合と取り込み済みの場合の両方を調べる。2 ファイルを読む順はどちらも調べる。開始時刻が同じ秒の場合と、開始ごとに秒が進む場合も調べる。
-- ファイルの版は、本文の長さ、取り込み位置、hash をまとめた 1 つの値で表す。
-- SQLite は通常の rollback journal、書き込みは 1 つずつ、失敗したら rollback する、と仮定する。
-- Codex と Claude は `InputKey(source, root)` が異なり、書き込みは `input_id` ごとに分かれる。source をまたぐ SQLite の待ちは調べない。
+- source ごとに、DB 1 個、入力 1 個、session 1 個で検査する。競合しうる起動 2 回があり、両方の終了後に差分 import を 1 回起動できる。先の 2 回が取得した時刻は同じ秒か 1 秒ずつ進み、後続の差分 import は最後に取得した秒を使う。
+- ファイルは最大 2 個。最初に存在するファイルに完全な行を 1 回追記でき、同じ session の別ファイルを 1 回追加できる。DB は空か、最初のファイルを取り込み済み。2 ファイルを読む順は両方調べる。ファイルの版は本文の長さ、取り込み位置、hash をまとめた値で表す。
+- `--full` の commit は、列挙したファイルの読み取り結果で入力を再構築する。走査から外れたファイルの保存済み履歴が実際に消える過程は、ファイル削除がないこの探索の範囲外。次の差分 import はファイルを列挙し直し、読み取った版と保存済みの版を比較する。
+- DB の書き込みは commit 時にまとめて反映され、失敗時は rollback されると仮定する。1 session の失敗は扱う。Codex 差分 import の複数 session にまたがる一部失敗は、このモデルで探索しない。
+- Codex と Claude Code は `InputKey(source, root)` が異なり、`input_id` ごとに保存される。source をまたぐ SQLite の待ち、SQLite の journal mode や OS の lock 実装そのものは扱わない。
 
-調べていない範囲: WAL、3 回以上の同時実行、複数の入力や session にまたがる失敗、ファイルの削除や置き換え、途中で切れた行、時刻の補正、メタデータや親子関係の変更、旧版の binary の実装そのもの、OS や SQLite のクラッシュからの復旧。
-
-lock なしの設定は、今の取り込みコードが共通の操作 lock を取れない状況を表す。照合なしの設定は比較だけを外し、SQLite の読み取りは残す。
+ファイルの削除・置き換え、途中で切れた行、時計の補正、メタデータや親子関係の変更、OS や SQLite のクラッシュからの復旧は調べていない。合格が示すのは、この有限モデルの範囲で規則違反がなかったこと。
