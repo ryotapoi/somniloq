@@ -186,6 +186,131 @@ func assertMigrationSourceUnchanged(t *testing.T, f migrationFixture) {
 	}
 }
 
+func TestMigrationSearchPrefersCurrentCodexOwner(t *testing.T) {
+	var c migrationOracleCase
+	c.Mutation.SQL = `
+UPDATE messages SET content='legacy misplaced child' WHERE rowid=2;
+INSERT INTO sessions(source,session_id,imported_at) VALUES ('codex','child',''),('claude_code','child','');
+INSERT INTO messages(uuid,source,session_id,role,content,timestamp) VALUES
+ ('old-child-own','codex','child','assistant','child own',''),
+ ('old-child-extra','codex','child','assistant','legacy-only',''),
+ ('other-source-child','claude_code','child','assistant','other source child','');`
+	f := setupMigrationFixture(t, readMigrationOracle(t), c)
+	migrate := func(wantFailed int) {
+		t.Helper()
+		result, err := Migrate(f.from, f.destination, f.inputs)
+		must(t, err)
+		if result.GroupsFailed != wantFailed {
+			t.Fatalf("migrate groups failed=%d want %d: %v", result.GroupsFailed, wantFailed, result.Errors)
+		}
+	}
+	migrate(0)
+	child, err := os.ReadFile(filepath.Join(migrationFixtureDir, "01-child.jsonl"))
+	must(t, err)
+	path := filepath.Join(f.root, "01-child.jsonl")
+	broken := append(bytes.Clone(child), []byte("{broken\n")...)
+	must(t, os.WriteFile(path, broken, 0600))
+	migrate(1)
+
+	db, err := OpenDB(f.destination)
+	must(t, err)
+	defer db.Close()
+	compile := func(pattern string) *PatternMatcher {
+		t.Helper()
+		matcher, err := CompilePatterns([]string{pattern}, true)
+		must(t, err)
+		return matcher
+	}
+	groups := func(snapshot *DB, matcher *PatternMatcher) []SearchGroup {
+		t.Helper()
+		result, err := snapshot.SearchGroups(SearchCandidates{}, SessionFilter{}, matcher, false, "active")
+		must(t, err)
+		return result
+	}
+	matcher := compile("child own")
+	var oldREF string
+	must(t, db.ReadSnapshot(func(snapshot *DB) error {
+		matches := groups(snapshot, matcher)
+		if len(matches) != 1 || matches[0].Input != nil {
+			t.Fatalf("before import: %+v", matches)
+		}
+		oldREF = matches[0].REF
+		return nil
+	}))
+	must(t, os.WriteFile(path, child, 0600))
+	runCodexImport(t, db, f.root, false)
+	currentREF := relationREF(f.root, SourceCodex, "child")
+	assertVisibility := func(currentBodyCount int) {
+		t.Helper()
+		must(t, db.ReadSnapshot(func(snapshot *DB) error {
+			matches := groups(snapshot, matcher)
+			if len(matches) != currentBodyCount || len(matches) == 1 && matches[0].REF != currentREF {
+				t.Fatalf("shared text matches: %+v", matches)
+			}
+			if matches := groups(snapshot, compile("legacy-only")); len(matches) != 0 {
+				t.Fatalf("legacy-only text matched: %+v", matches)
+			}
+			for _, group := range groups(snapshot, nil) {
+				for _, ref := range group.Members {
+					if ref == oldREF {
+						t.Fatalf("legacy REF returned by unfiltered search: %+v", group)
+					}
+				}
+			}
+			for _, pattern := range []string{"unmatched parent retained", "other source child"} {
+				if matches := groups(snapshot, compile(pattern)); len(matches) != 1 || matches[0].Input != nil {
+					t.Fatalf("retained %q matches: %+v", pattern, matches)
+				}
+			}
+			for _, ref := range []string{oldREF, currentREF} {
+				scope := requireResolution(t, snapshot, ref)
+				hits, err := snapshot.SearchOccurrences(scope, SessionFilter{}, matcher, false, SearchCandidates{})
+				must(t, err)
+				messages, err := snapshot.GetSessionMessagesFiltered(scope.Self, MessageFilter{}, nil, 0)
+				must(t, err)
+				switch {
+				case ref == oldREF:
+					if len(hits) != 0 || len(messages) != 2 || messages[0].Content != "child own" || messages[1].Content != "legacy-only" || messages[0].Provenance != "legacy_saved" || messages[1].Provenance != "legacy_saved" {
+						t.Fatalf("legacy search=%+v show=%+v", hits, messages)
+					}
+				case currentBodyCount == 1:
+					if len(hits) != 1 || hits[0].REF != currentREF || len(messages) != 1 || messages[0].Content != "child own" || messages[0].Provenance != "source_record" {
+						t.Fatalf("current search=%+v show=%+v", hits, messages)
+					}
+				default:
+					if len(hits) != 0 || len(messages) != 0 {
+						t.Fatalf("empty current search=%+v show=%+v", hits, messages)
+					}
+				}
+			}
+			return nil
+		}))
+	}
+	assertVisibility(1)
+	must(t, os.WriteFile(path, broken, 0600))
+	migrate(1)
+	assertVisibility(1)
+
+	contextOnly := bytes.Replace(child, []byte(`"subagent_history_start_ordinal":8`), []byte(`"subagent_history_start_ordinal":9`), 1)
+	must(t, os.WriteFile(path, contextOnly, 0600))
+	runCodexImport(t, db, f.root, false)
+	assertVisibility(0)
+
+	must(t, os.WriteFile(path, child, 0600))
+	migrate(0)
+	must(t, db.ReadSnapshot(func(snapshot *DB) error {
+		old, err := snapshot.ResolveSession(oldREF)
+		must(t, err)
+		if old != nil {
+			t.Fatalf("retired REF resolved: %+v", old)
+		}
+		if matches := groups(snapshot, matcher); len(matches) != 1 || matches[0].REF != currentREF {
+			t.Fatalf("after replacement: %+v", matches)
+		}
+		return nil
+	}))
+}
+
 func migrationQueryStrings(t *testing.T, db *DB, query string, args ...any) []string {
 	t.Helper()
 	rows, err := db.db.Query(query, args...)

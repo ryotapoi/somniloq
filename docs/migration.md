@@ -30,6 +30,8 @@ digest は snapshot ファイル全 bytes の SHA-256、小文字 64 桁 hex。p
 
 初回の全旧会話は入力未知の legacy 会話として保持する。REF は `slq1:legacy:<snapshot_sha256>:<source>:<base64url_legacy_session_id>`。末尾は旧 session ID の UTF-8 bytes を URL-safe base64、padding なしで encode する。正常 REF の JSON array encode と混同しない。この namespace は入力不明の旧値を通常入力の同名会話と衝突させない。ログに本人 ID がない旧会話は、近い時刻、cwd、path 包含だけで正常会話へ吸収しない。
 
+通常 import が同じ本人 ID の新しい Codex 会話を保存すると、一覧・詳細の `search` はその本人の旧会話を候補から外す。新会話の本文が空の場合や、検索条件で新会話が除外される場合にも同じ扱いとなる。置換が確定するまでは、保持された旧 REF を直接 `show` に渡して旧本文を読める。
+
 再実行時に以前保存した本人 group の rollout の一部が欠けていれば、その group の置換は失敗として既存の正常本文・旧行・cursor を保持する。他の独立した group は処理を続ける。別入力の同名本人 group が成功した場合は、その成功により同名 legacy を削除する。
 
 残存ログを正常に解析できた Codex 本人 group は、本人本文0件も含めて置換する。同じ本人 ID の Codex 旧本文と旧会話を削除し、旧 UUID の一致は要求しない。削除対象は今回の snapshot と同じ本人 ID の Codex 履歴だけであり、別 ID の旧行は物理行が一致しても保持する。ログに本人 ID がない旧履歴・他 source は legacy として残す。同じ snapshot と完了 receipt がある移行先には再実行できる。移行元と元ログは変更しない。

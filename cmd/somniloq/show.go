@@ -19,6 +19,7 @@ const showHelpDetails = `Output (TSV/JSON):
   TSV begins with # page metadata and a fixed header; null is \N and strings are reversibly escaped (controls as \xhh, ESC as \x1b).
 Notes:
   Full REF values are required. Selectors are expanded in input order and duplicates removed.
+  You can open a retained legacy REF directly even when search excludes it.
   --descendants includes confirmed descendants in parent-first order.
   Filter original messages by role, inclusive number range A:B (A: and :B allowed), and their own timestamp.
   Dates use the local day boundary; --until dates include that day. Datetimes require RFC3339 with timezone (offset hours 00-23, minutes 00-59).

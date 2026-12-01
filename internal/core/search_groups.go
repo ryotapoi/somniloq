@@ -95,7 +95,8 @@ func (c SearchCandidates) accepts(s searchOwner) bool {
 
 func (d *DB) searchOwners() ([]searchOwner, error) {
 	rows, err := d.execer().Query(`SELECT s.input_id,i.input_key,s.source,s.identity,s.session_id,s.parent_identity,s.root_identity,i.root,s.repo_path,s.custom_title,s.imported_at FROM sessions s JOIN inputs i ON i.id=s.input_id
- UNION ALL SELECT -1,'legacy:'||snapshot_sha256,source,session_id,session_id,'','',NULL,repo_path,custom_title,imported_at FROM legacy_sessions`)
+ UNION ALL SELECT -1,'legacy:'||snapshot_sha256,source,session_id,session_id,'','',NULL,repo_path,custom_title,imported_at FROM legacy_sessions
+ WHERE source<>'codex' OR session_id NOT IN (SELECT session_id FROM sessions WHERE source='codex')`)
 	if err != nil {
 		return nil, err
 	}

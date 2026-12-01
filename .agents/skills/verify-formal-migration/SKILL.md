@@ -36,29 +36,24 @@ description: 固定 snapshot のコピー・再実行、Codex 本人単位の旧
 | `LegacyShowMatchesStorage` | 新しい会話がある本人の旧参照を直接開いたときに本文を隠す。 |
 | `CurrentShowMatchesStorage` | 新旧が併存する本人の新しい参照から旧本文を返す。 |
 
-## 製品で既知の表示違反
+## CLI での照合
 
-現在の CLI は、コピー完了後に通常の差分 import が置換前の本人の新本文を保存すると、同じ本人の旧・新の双方を検索結果に返す。最短経路は、初回コピー、置換せず終了、通常の差分 import の順。移行を一部失敗させても起こり、同じ snapshot で本人の置換を確定させると新しい参照だけが残る。
-
-モデルの検索は確定した規則に従い、旧・新が併存する場合を含め全状態を検査する。製品の検索をモデルに合わせる作業は [backlog](../../../backlog/backlog.md) の「通常 import 後に旧・新の本文が二重に表示される不具合を直す」で行う。
-
-### CLI での再現
-
-1. [移行 fixture](../../../internal/ingest/testdata/v0.14.0-migration/README.md) の `legacy.sql` で一時 snapshot を作る。旧会話・旧本文を差し替え、`child` の旧本文に `child own` と旧側固有の `legacy-only`、`inherited-only` に旧本文を 1 件入れる。設定で新しい DB と 1 個の Codex 入力ディレクトリを指定する。
-2. 入力に `01-child.jsonl` の末尾へ壊れた JSON 行を加えたファイルと、メタデータ行だけにした `05-inherited-only.jsonl` を置く。`somniloq migrate --config CONFIG --from SNAPSHOT` を実行する。終了コード 1、コピー実施、1 本人が正常な空結果で置換、1 本人が失敗し旧会話と本文 2 件を保持する。
-3. `01-child.jsonl` を元の fixture に戻し、`somniloq import --config CONFIG --source codex` を実行する。失敗した本人の新本文が保存され、旧本文 2 件は残る。`somniloq search --config CONFIG --format json -F 'child own'` は legacy と入力 root に対応する 2 グループを返す。各 `ref` を `somniloq show --config CONFIG --format json REF` で開くと、どちらも同じ `child own` を 1 行返す。旧側は `legacy_saved`、新側は `source_record`。最短経路は手順 2 で空の入力ディレクトリを使い、手順 3 で元の `01-child.jsonl` を置くと確認できる。
-4. 同じ snapshot で `migrate` を再実行する。コピーは実施されず、`child` の旧会話と本文 2 件が置換される。検索の 1 グループと新しい参照の `show` に `child own` が残る。
+1. [移行 fixture](../../../internal/ingest/testdata/v0.14.0-migration/README.md) の `legacy.sql` で一時 snapshot を作る。旧 `parent` に誤って保存された `legacy child own` は照合語に一致しない本文へ差し替える。旧 `child` に `child own` と旧側固有の `legacy-only`、旧 `inherited-only` に `old empty-owner history` を入れる。設定で新しい DB と 1 個の Codex 入力ディレクトリを指定する。
+2. 入力に `01-child.jsonl` の末尾へ壊れた JSON 行を加えたファイルと、メタデータ行だけにした `05-inherited-only.jsonl` を置く。`somniloq migrate --config CONFIG --from SNAPSHOT` は終了 1 で、コピー実施、1 本人が正常な空結果で置換、1 本人が失敗し旧会話と本文 2 件を保持する。`somniloq search --config CONFIG --format json -F 'child own'` で旧 REF を控える。
+3. `01-child.jsonl` を元の fixture に戻して `somniloq import --config CONFIG --source codex` を実行する。`child own` の検索は終了 0 で新しい REF を 1 グループ返し、`legacy-only` の検索は 0 件を返す。旧 REF を指定した詳細検索も 0 件になる。旧 REF の直接の `show --format json` は `legacy_saved` の本文 2 件、新 REF の `show` は `source_record` の `child own` 1 件を返す。新会話のない別本人は検索に残る。手順 2 を空の入力ディレクトリで実行してから手順 3 に進むと、同じ新旧の併存を最短で作れる。
+4. 同じ snapshot で `migrate` を再実行する。コピーは実施されず、`child` の旧会話と本文 2 件が置換される。検索の 1 グループと新 REF の `show` に `child own` が残る。旧 REF の `show` は終了 2 で stdout は空になる。
 
 次の順番でも照合する。
 
-- 手順 3 の後でもう一度壊れた行を足して `migrate` を実行すると、終了コード 1 になり、`child` の旧本文 2 件と通常 import 済みの新本文を保持する。検索 2 グループと旧・新それぞれの `show` も同じ内容を返す。
-- 空の入力ディレクトリで初回コピーを済ませ、`05-inherited-only.jsonl` の `subagent_history_start_ordinal` を 82 から 3 に変えたファイルを置く。通常 import は `inherited only` を本人の新本文に保存する。メタデータ行だけを残してから同じ snapshot で移行を再実行すると、本人の新会話を残して旧会話・旧本文と新本文を取り除く。別本人の旧履歴は残る。確定前に `search --format json -F -e 'inherited only' -e 'old empty-owner history'` が返した 2 グループは消え、新しい参照で `show` を実行しても本文は 0 件になる。
+- 手順 3 の後でもう一度壊れた行を足して `migrate` を実行すると終了 1 になり、`child` の旧本文 2 件と通常 import 済みの新本文を保持する。検索で新 REF の 1 グループだけが一致し、旧・新それぞれの `show` は手順 3 と同じ内容を返す。
+- 空の入力ディレクトリで初回コピーを済ませ、`05-inherited-only.jsonl` の `subagent_history_start_ordinal` を 82 から 3 に変えたファイルを置く。通常 import は `inherited only` を本人の新本文に保存し、`search --format json -F -e 'inherited only' -e 'old empty-owner history'` は新 REF の 1 グループを返す。メタデータ行だけを残してから同じ snapshot で移行を再実行すると、本人の新会話を残して旧会話・旧本文と新本文を取り除く。同じ検索も新 REF の `show` も 0 件になる。別本人の旧履歴は残る。
+- 別の一時 DB で初回コピーを済ませ、元の `05-inherited-only.jsonl` を通常 import する。新しい会話には継承文脈だけが保存される。`old empty-owner history` の検索と新 REF の `show` は 0 件、旧 REF の `show` は保持中の旧本文 1 件を返す。
 
-照合時はこの手順の旧会話・旧本文、新会話・新本文、コピー完了記録を一時 DB で確認した。別スナップショットの拒否や読取専用性を含む fixture 検証の入口は [検証ルール](../../../docs/verification.md) にある。
+照合では一時 DB の旧会話・旧本文、新会話・新本文、コピー完了記録も確認する。別 snapshot の拒否や読取専用性を含む fixture 検証の入口は [検証ルール](../../../docs/verification.md) にある。
 
 ## コードとの対応
 
-移行操作を SQLite につないだ変更の基点は commit `2f67b504ecbe5feeb16087b2d3098cc21cd7636b`。下表の確定箇所はこの表を更新した変更で照合した。ビルドした CLI と合成 fixture で初回コピー、同一 snapshot の再実行、別 snapshot の拒否、通常 import、本人本文 0 件の確定、保持・確定済み履歴の検索と直接表示を確認した。モデルが求める新旧併存時の検索結果との製品照合は検索の修正時に行う。
+移行操作を SQLite につないだ変更の基点は commit `2f67b504ecbe5feeb16087b2d3098cc21cd7636b`。新旧併存時の検索をモデルに合わせた変更の基点は commit `b3492e3e6328a5e91e68ad3bda21a88ed442f07a`。上記の手順をビルドした CLI と合成 fixture で照合した。
 
 | モデルの動作・観測 | 照合先 |
 | --- | --- |
@@ -66,14 +61,14 @@ description: 固定 snapshot のコピー・再実行、Codex 本人単位の旧
 | `CommitCopy` | `migration_operations.go` の `commitCopy` が `internal/core/migrate_snapshot.go` の `beginCopy`、`copySnapshotRows`、`writeCopyReceipt` を通して schema・旧会話・旧本文・完了記録を同じ transaction に書く。最後に `checkSnapshot` で元の digest と sidecar を照合して commit する。 |
 | `FailGroup`、`CommitGroup` | `internal/ingest/codex` の `BuildMigrationIndex` と `BuildMigrationGroups` が本人と解析結果を決める。`migration_operations.go` の `commitGroup` が `migrate.go` の `beginGroup` から入力登録と保存済み rollout の照合、`saveCurrentGroup` で新会話・本文・文脈・関係・cursor の保存、`removeLegacyBody` と `removeLegacyConversation` で同じ snapshot・source・本人 ID の旧行削除を行う。`sqliteMigrationGroupTx.Commit` が commit 直前に rollout を照合し、失敗時は rollback する。`replaceMigrationGroups` は失敗を記録して次の本人へ進む。 |
 | `CommitImport` | `cmd/somniloq/import.go` の `importConfiguredCmd` が同じ操作 lock を取り、`internal/core/import_codex.go` の `importCodexGroups` が差分 import の本人グループを確定する。通常 import は旧履歴を変更しない。 |
-| `Search` | `cmd/somniloq/search.go` の `ReadSnapshot` と `internal/core/search_groups.go` の `searchOwners`、`candidateBodies` が検索の照合先。現在は旧・新を別の参照として読むため、同じ本人に新しい会話があっても旧本文を返す。 |
+| `Search` | `cmd/somniloq/search.go` の `ReadSnapshot` と `internal/core/search_groups.go` の `searchOwners`、`candidateBodies` が検索の照合先。同じ本人 ID の新しい Codex 会話があると、`searchOwners` が旧会話を一覧・詳細の候補から外す。 |
 | `ShowLegacy`、`ShowCurrent` | `cmd/somniloq/show.go` の `ReadSnapshot` と `internal/core/db_messages_summary.go` の `GetSessionMessagesFiltered` が、指定の参照に応じた本文を読む。 |
 
 ## 範囲と前提
 
 固定した旧 snapshot、移行先 DB、Codex 入力 root を各 1 個、異なる本人を 2 人とする。一方は旧本文 2 件・解析後の本文 1 件、他方は旧本文 1 件・解析後の本文 0 件。失敗は解析時と transaction の rollback を同じ遷移で表す。各本人を 1 実行で一度処理し、同じ結果での再実行は回数に上限を置かず、同じ有限状態に戻る。独立した本人について両順を検査する。通常 import は一度に本人 1 人の本文を保存する。空で置換する本人は、置換の前に本文ありの入力を取り込める。置換を確定する移行ではメタデータだけの入力に切り替え、その後も空の解析結果を使う。入力中の失敗原因や修復は、次回の操作の成功・失敗として抽象化する。読み手は各 transaction の確定済み DB を観測する。
 
-snapshot や入力 root の変更、他 source、`--full`、古い binary や同一 DB の別名で操作 lock を共用しない構成、SQLite と OS 自体の障害は検査外。ファイルの版・cursor・時刻、検索の絞り込みや祖先・子孫の展開も検査外。コピー完了記録、旧履歴、本人単位の確定、公開される本文を追うために専用モデルが必要で、[並行 import モデル](../../../specs/import-concurrency/ImportConcurrency.tla) の変更は不要。製品で既知の検索の違反は、別々に lock を取得した操作の間で起きる。
+snapshot や入力 root の変更、他 source、`--full`、古い binary や同一 DB の別名で操作 lock を共用しない構成、SQLite と OS 自体の障害は検査外。ファイルの版・cursor・時刻、検索の絞り込みや祖先・子孫の展開も検査外。コピー完了記録、旧履歴、本人単位の確定、公開される本文を追うために専用モデルが必要で、[並行 import モデル](../../../specs/import-concurrency/ImportConcurrency.tla) の変更は不要。
 
 ## 失敗したとき
 

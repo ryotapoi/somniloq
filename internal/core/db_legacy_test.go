@@ -61,6 +61,12 @@ func TestLegacyHistoryReadAndCoexistence(t *testing.T) {
 	if meta == nil || meta.MessageCount != 0 {
 		t.Fatalf("metadata %+v", meta)
 	}
+	must(t, db.DeleteInputs([]int64{input}))
+	session, err = db.LookupSessionREF(ref)
+	must(t, err)
+	if session == nil || session.MessageCount != 1 {
+		t.Fatalf("legacy erased %+v", session)
+	}
 	matcher, err := CompilePatterns([]string{"legacy"}, false)
 	must(t, err)
 	results, err := db.SearchOccurrences(requireResolution(t, db, ref), SessionFilter{}, matcher, false, SearchCandidates{})
@@ -72,12 +78,6 @@ func TestLegacyHistoryReadAndCoexistence(t *testing.T) {
 	must(t, err)
 	if len(results) != 0 {
 		t.Fatalf("unknown timestamp matched %+v", results)
-	}
-	must(t, db.DeleteInputs([]int64{input}))
-	session, err = db.LookupSessionREF(ref)
-	must(t, err)
-	if session == nil || session.MessageCount != 1 {
-		t.Fatalf("legacy erased %+v", session)
 	}
 }
 
