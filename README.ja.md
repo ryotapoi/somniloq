@@ -39,7 +39,7 @@ somniloq show --config default REF --messages 12:18 # 発言番号で読む
 
 `import` は差分取り込み。複数 input 条件は OR、source 条件とは交差する。差分取り込みは欠落した Codex rollout の履歴と、ログの session ID が変わった Claude の旧会話を保持する。**`--full` は選択入力の会話・差分状態だけを現在のログから再構築し、他入力を保持する。** その旧履歴は除去され得るため、対象入力の元ログが残っていることを確認して使う。確認プロンプトは `--yes` で省略でき、非対話環境では `--yes` が必須。
 
-import と migrate は通常・`--full` や source を問わず同じ DB の操作全体を排他する。後発は DB open・ログ読取より前に待機せず、stderr に `another import or migration is running for this database`（別の取込・移行が実行中）を表示して終了1となる。別 DB は独立して実行できる。`<db>.lock` sidecar は残るため削除しない。操作の終了・失敗・プロセス終了で排他は解放される。
+import と migrate は通常・`--full` や source を問わず、正規化した DB パスに対応する lock で操作全体を排他する。同じ lock を使う後発の操作は DB を開いたりログを読んだりする前に、待機せずに stderr に `another import or migration is running for this database`（別の取込・移行が実行中）を表示して終了 1 となる。別 DB は独立して実行できる。`<db>.lock` sidecar は残るため削除しない。操作の終了・失敗・プロセス終了で lock は解放される。lock 導入前の版と同時に実行する場合や、ハードリンクなどで同じ DB を別のパスから開き、それぞれが異なる lock ファイルを使う場合は、操作は排他されず、同時実行の保証の対象外となる。
 
 走査開始後に取り込みが失敗した場合も、stdout に途中集計を表示し、確定済みのファイルだけを取り込み成功として数える。失敗理由は stderr に表示し、終了コードは 1。
 
