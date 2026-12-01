@@ -2,6 +2,13 @@
 
 English · [日本語](CHANGELOG.ja.md)
 
+## v0.14.6 — 2026-12-01
+
+### Changed
+
+- README now states when the import and migration lock does not provide mutual exclusion: running alongside a version from before the lock was introduced, or opening the same database through different paths that use separate lock files, such as hard links. Those cases are outside the concurrency guarantee.
+- Codex and Claude imports no longer recheck saved import positions just before saving. The operation lock already prevents concurrent imports on the same database, so results under the lock are unchanged; operations outside the lock no longer fail with "import state changed during import".
+
 ## v0.14.5 — 2026-10-12
 
 ### Fixed

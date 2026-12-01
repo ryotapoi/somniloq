@@ -2,6 +2,13 @@
 
 [English](CHANGELOG.md) · 日本語
 
+## v0.14.6 — 2026-12-01
+
+### 変更
+
+- README に、import と migrate の lock が排他しない場合を明記した。lock 導入前の版と同時に実行する場合と、ハードリンクなどで同じ DB を別のパスから開いて異なる lock ファイルを使う場合で、いずれも同時実行の保証の対象外となる。
+- Codex・Claude の import で、保存直前に取り込み位置を照合し直す処理を外した。同じ DB の import は操作 lock で同時に動かないため、lock 下の結果は変わらない。lock の対象外の操作で `import state changed during import` により失敗することはなくなった。
+
 ## v0.14.5 — 2026-10-12
 
 ### 修正
