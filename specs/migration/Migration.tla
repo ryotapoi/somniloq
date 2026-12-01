@@ -144,24 +144,49 @@ ImportedBodyPreserved ==
 
 EmptyReplacement == Empty \in replaced => currentBody[Empty] = {}
 
-VisibleOld(owner) == IF owner \in legacyOwners THEN legacyBody[owner] ELSE {}
+Search(owner) ==
+    LET legacyHits == {<<"legacy", body>> : body \in legacyBody[owner]}
+        currentHits == {<<"current", body>> : body \in currentBody[owner]}
+    IN CASE owner \in currentOwners ->
+               IF Mutation = "include-legacy-search-on-overlap" /\ owner \in legacyOwners
+               THEN currentHits \cup legacyHits ELSE currentHits
+         [] owner \in legacyOwners ->
+               IF Mutation = "hide-other-owner-search" /\ currentOwners # {}
+               THEN {} ELSE legacyHits
+         [] OTHER -> {}
 
-VisibleCurrent(owner) ==
-    IF Mutation = "show-old-through-current-ref" /\ owner = Empty THEN VisibleOld(owner)
-    ELSE IF owner \in currentOwners THEN currentBody[owner] ELSE {}
+ShowLegacy(owner) ==
+    IF owner \in legacyOwners
+       /\ ~(Mutation = "hide-legacy-show-on-overlap" /\ owner \in currentOwners)
+    THEN legacyBody[owner] ELSE {}
 
-ShowsBoth(owner) == VisibleOld(owner) # {} /\ VisibleCurrent(owner) # {}
+ShowCurrent(owner) ==
+    IF owner \in currentOwners
+    THEN IF Mutation = "show-old-through-current-ref" /\ owner \in legacyOwners
+         THEN legacyBody[owner] ELSE currentBody[owner]
+    ELSE {}
 
-NoDoubleDisplay == \A owner \in Groups : ~ShowsBoth(owner)
+SearchUsesCurrent ==
+    \A owner \in currentOwners :
+        Search(owner) = {<<"current", body>> : body \in currentBody[owner]}
 
-KnownImportOverlap(owner) ==
-    /\ receipt
-    /\ owner \in imported \ replaced
-    /\ VisibleOld(owner) = SnapshotBody(owner)
-    /\ VisibleCurrent(owner) = ImportedBody(owner)
+SearchUsesLegacy ==
+    /\ \A owner \in legacyOwners \ currentOwners :
+           Search(owner) = {<<"legacy", body>> : body \in legacyBody[owner]}
+    /\ \A owner \in Groups \ (legacyOwners \cup currentOwners) : Search(owner) = {}
 
-NoUnexpectedDoubleDisplay ==
-    \A owner \in Groups : ShowsBoth(owner) => KnownImportOverlap(owner)
+LegacyShowMatchesStorage ==
+    /\ \A owner \in legacyOwners : ShowLegacy(owner) = legacyBody[owner]
+    /\ \A owner \in Groups \ legacyOwners : ShowLegacy(owner) = {}
+
+CurrentShowMatchesStorage ==
+    /\ \A owner \in currentOwners : ShowCurrent(owner) = currentBody[owner]
+    /\ \A owner \in Groups \ currentOwners : ShowCurrent(owner) = {}
+
+HasStoredOverlap(owner) ==
+    /\ owner \in legacyOwners \cap currentOwners
+    /\ legacyBody[owner] # {}
+    /\ currentBody[owner] # {}
 
 StoppedBeforeCopy == phase = "idle" /\ ~receipt /\ path = "stopped-before-copy"
 Copied == phase = "groups" /\ receipt /\ pending = Groups /\ replaced = {}
@@ -171,15 +196,18 @@ PartialFailure ==
     /\ pending = {}
     /\ replaced = {Empty}
     /\ path = "failed"
-ImportedAfterFailure == phase = "idle" /\ path = "imported" /\ ShowsBoth(WithBody)
-RetryWithOverlap == phase = "groups" /\ path = "retrying" /\ ShowsBoth(WithBody)
+MixedSearchOwners == HasStoredOverlap(WithBody) /\ Empty \in legacyOwners \ currentOwners
+ImportedAfterFailure == phase = "idle" /\ path = "imported" /\ HasStoredOverlap(WithBody)
+RetryWithOverlap == phase = "groups" /\ path = "retrying" /\ HasStoredOverlap(WithBody)
 RetryFailedWithOverlap ==
-    phase = "groups" /\ path = "retrying" /\ WithBody \in failed /\ ShowsBoth(WithBody)
+    phase = "groups" /\ path = "retrying" /\ WithBody \in failed /\ HasStoredOverlap(WithBody)
 ReplacedAfterRetry ==
     /\ phase = "idle"
     /\ path = "replaced"
     /\ WithBody \in replaced
-    /\ ~ShowsBoth(WithBody)
+    /\ WithBody \notin legacyOwners
+    /\ WithBody \in currentOwners
+    /\ currentBody[WithBody] = ParsedBody(WithBody)
 FailedAfterSuccess == phase = "groups" /\ WithBody \in (failed \cap replaced)
 EmptyCommit ==
     /\ Empty \in replaced
@@ -191,6 +219,7 @@ EmptyCommitAfterImport == EmptyCommit /\ Empty \in imported
 NeverStoppedBeforeCopy == ~StoppedBeforeCopy
 NeverCopied == ~Copied
 NeverPartialFailure == ~PartialFailure
+NeverMixedSearchOwners == ~MixedSearchOwners
 NeverImportedAfterFailure == ~ImportedAfterFailure
 NeverRetryWithOverlap == ~RetryWithOverlap
 NeverRetryFailedWithOverlap == ~RetryFailedWithOverlap

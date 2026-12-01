@@ -10,7 +10,7 @@ description: 固定 snapshot のコピー・再実行、Codex 本人単位の旧
 利用者が 2026-12-01 に確認した。
 
 1. 初回コピーが確定してから対象の Codex 本人グループの移行が正常に確定するまで、途中停止・通常 import・再実行を何度挟んでもその本人の旧会話と旧本文を保持する。正常に確定したときは該当する本人だけを解析結果に置き換える。本人本文 0 件も正常な解析結果に含める。破れると失敗した本人や別の本人の履歴が欠けるか、解析済みの正しい履歴に置き換わらない。
-2. 旧履歴を保持している間も、検索・閲覧で同じ本人の旧本文と新本文を二重に表示しない。破れると同じ会話が二つに見え、利用者がそれぞれを独立した履歴として扱ってしまう。
+2. 検索では、本人に新しい会話があれば新本文だけを返す。その本人の旧側にだけある本文も、置換が確定するまで検索結果から外れる。新しい会話がない本人については保持中の旧本文を返す。旧・新の参照を直接 `show` に渡すと、それぞれの参照に保存された本文を返す。置換が確定して廃棄された旧参照では本文は返らない。検索に旧・新が混ざると同じ会話が二つに見え、保持中の旧参照が開けないと保存していた参照から履歴をたどれない。
 
 「移行が正常に確定する」は、移行先 DB で対象の本人グループの transaction が commit することを指す。
 
@@ -18,11 +18,10 @@ description: 固定 snapshot のコピー・再実行、Codex 本人単位の旧
 
 リポジトリのルートで `specs/migration/check.sh` を実行する。TLC 2.19（rev `5a47802`、TLA+ 1.7.4 の配布物）の起動コマンドを `~/.local/bin/tlc` に置く。環境変数 `TLC` で別の起動コマンドを指定できる。所要時間の目安は約 20 秒。全ログと設定は冒頭に出る `.tmp/migration.*/` に保存される。
 
-- 終了コード 0 は、保持・置換の検査、必要な経路への到達、壊し方の検出、既知の二重表示の再現がすべて期待どおりだったことを示す。
-- `specs/migration/check.sh --unfiltered` は表示の規則を例外なしで検査する。終了コード 1 は `NoDoubleDisplay` の違反を示す。最短の反例は `known-overlap.log` の先頭にある。
+- 終了コード 0 は、保持・置換・検索・直接表示の規則がすべての到達状態で成立し、必要な経路への到達と壊し方の検出が期待どおりだったことを示す。
 - 終了コード 2 は引数、検査器の起動・版・警告、探索の異常、または期待した検査結果との不一致を示す。
 
-通常設定は 308 状態、探索の深さ 15、探索待ち 0 件、警告なし。初回コピー前の中断、コピー完了、一部失敗、失敗後の通常 import と再実行、再実行中の再失敗、再実行の成功、先行確定済み本人の再試行失敗、正常な空結果への到達をそれぞれ探索する。空結果の検査は、通常 import が先に本文を確定した状態からの置換にも到達する。`Never*` の反例が該当の状態へ実際に到達した証拠になる。TLC は反例を見つけた後も探索を続ける。
+通常設定は 308 状態、探索の深さ 15、探索待ち 0 件、警告なし。初回コピー前の中断、コピー完了、一部失敗、新旧が併存する本人と旧会話だけの別本人がいる状態、失敗後の通常 import と再実行、再実行中の再失敗、再実行の成功、先行確定済み本人の再試行失敗、正常な空結果への到達をそれぞれ探索する。空結果の検査は、通常 import が先に本文を確定した状態からの置換にも到達する。`Never*` の反例が該当の状態へ実際に到達した証拠になる。TLC は反例を見つけた後も探索を続ける。
 
 | 検査 | 違反を検出するための壊し方 |
 | --- | --- |
@@ -32,13 +31,16 @@ description: 固定 snapshot のコピー・再実行、Codex 本人単位の旧
 | `ReplacementOwner`、`NonemptyReplacement` | 確定時の新しい本人会話・本文を省く。確定済み本人の本文を後の失敗で失う。 |
 | `ImportedBodyPreserved` | 移行が一度も確定していない本人について、通常 import の後の再失敗で保存済みの新本文を消す。期待値には通常 import の入力本文を使う。 |
 | `EmptyReplacement` | 空の新本文に旧本文を混ぜる。正常な空結果の保存時に通常 import で確定した新本文を残す。 |
-| `NoUnexpectedDoubleDisplay` | 旧本文を新しい参照側からも表示する。 |
+| `SearchUsesCurrent` | 新しい会話がある本人の検索に同じ本人の旧本文を混ぜる。 |
+| `SearchUsesLegacy` | 新しい会話がある本人が一人でもいれば、旧会話だけの別本人を検索から外す。 |
+| `LegacyShowMatchesStorage` | 新しい会話がある本人の旧参照を直接開いたときに本文を隠す。 |
+| `CurrentShowMatchesStorage` | 新旧が併存する本人の新しい参照から旧本文を返す。 |
 
-## 既知の表示違反
+## 製品で既知の表示違反
 
-コピー完了後、本人の置換が確定する前に通常の差分 import がその本人の新本文を保存すると、旧・新の双方が表示される。反例の最短経路は、初回コピー、置換せず終了、通常の差分 import の順。移行を一部失敗させても起こり、同じ snapshot で本人の置換を確定させると新しい参照だけが残る。
+現在の CLI は、コピー完了後に通常の差分 import が置換前の本人の新本文を保存すると、同じ本人の旧・新の双方を検索結果に返す。最短経路は、初回コピー、置換せず終了、通常の差分 import の順。移行を一部失敗させても起こり、同じ snapshot で本人の置換を確定させると新しい参照だけが残る。
 
-表示の検査を続けるために、`NoUnexpectedDoubleDisplay` だけで既知の形を許容する。コピー済みで置換前の本人について、通常 import がその本人を保存済みで、旧側が snapshot の本文、新側が通常 import の入力本文とそれぞれ一致するときに限る。後に空結果で置換する本人にも、先に通常 import で本文を保存すると起きる。同じ状態を別の経路で作る表示違反は、この検査だけでは見分けられない。`--unfiltered` はこの条件を使わず、保持・置換の検査と到達検査は表示違反の有無にかかわらず全状態を探索する。修正タスクは [backlog](../../../backlog/backlog.md) の「通常 import 後に旧・新の本文が二重に表示される不具合を直す」。修正後は許容条件を外して、表示の規則をそのまま検査する。
+モデルの検索は確定した規則に従い、旧・新が併存する場合を含め全状態を検査する。製品の検索をモデルに合わせる作業は [backlog](../../../backlog/backlog.md) の「通常 import 後に旧・新の本文が二重に表示される不具合を直す」で行う。
 
 ### CLI での再現
 
@@ -56,7 +58,7 @@ description: 固定 snapshot のコピー・再実行、Codex 本人単位の旧
 
 ## コードとの対応
 
-製品コードの照合は commit `c7f6ffe91b42f15a5edfd79970d4d918752870aa` で行った。
+既存の移行操作・検索の違反・参照の直接表示は commit `c7f6ffe91b42f15a5edfd79970d4d918752870aa` で照合した。モデルが求める検索結果との製品照合は検索の修正時に行う。
 
 | モデルの動作・観測 | 照合先 |
 | --- | --- |
@@ -64,13 +66,14 @@ description: 固定 snapshot のコピー・再実行、Codex 本人単位の旧
 | `CommitCopy` | `internal/core/migrate_snapshot.go` の `prepareMigration` と `copySnapshotRows`。旧会話・旧本文・コピー完了記録を一度に確定する。再実行は同じ digest の記録を確認する。 |
 | `FailGroup`、`CommitGroup` | `replaceMigrationGroups` の本人単位の失敗と続行、`replaceMigrationGroup` の新会話・本文の保存、同じ snapshot・source・本人 ID の旧行削除、commit と rollback。`internal/ingest/codex` の `BuildMigrationIndex` と `BuildMigrationGroups` が本人と解析結果を決める。 |
 | `CommitImport` | `cmd/somniloq/import.go` の `importConfiguredCmd` が同じ操作 lock を取り、`internal/core/import_codex.go` の `importCodexGroups` が差分 import の本人グループを確定する。通常 import は旧履歴を変更しない。 |
-| `VisibleOld`、`VisibleCurrent` | `cmd/somniloq/search.go` と `cmd/somniloq/show.go` の `ReadSnapshot`。検索は `internal/core/search_groups.go` の `searchOwners` と `candidateBodies` で旧・新を別の参照として読む。`show` は `internal/core/db_messages_summary.go` の `GetSessionMessagesFiltered` で参照に応じた本文を読む。 |
+| `Search` | `cmd/somniloq/search.go` の `ReadSnapshot` と `internal/core/search_groups.go` の `searchOwners`、`candidateBodies` が検索の照合先。現在は旧・新を別の参照として読むため、同じ本人に新しい会話があっても旧本文を返す。 |
+| `ShowLegacy`、`ShowCurrent` | `cmd/somniloq/show.go` の `ReadSnapshot` と `internal/core/db_messages_summary.go` の `GetSessionMessagesFiltered` が、指定の参照に応じた本文を読む。 |
 
 ## 範囲と前提
 
 固定した旧 snapshot、移行先 DB、Codex 入力 root を各 1 個、異なる本人を 2 人とする。一方は旧本文 2 件・解析後の本文 1 件、他方は旧本文 1 件・解析後の本文 0 件。失敗は解析時と transaction の rollback を同じ遷移で表す。各本人を 1 実行で一度処理し、同じ結果での再実行は回数に上限を置かず、同じ有限状態に戻る。独立した本人について両順を検査する。通常 import は一度に本人 1 人の本文を保存する。空で置換する本人は、置換の前に本文ありの入力を取り込める。置換を確定する移行ではメタデータだけの入力に切り替え、その後も空の解析結果を使う。入力中の失敗原因や修復は、次回の操作の成功・失敗として抽象化する。読み手は各 transaction の確定済み DB を観測する。
 
-snapshot や入力 root の変更、他 source、`--full`、古い binary や同一 DB の別名で操作 lock を共用しない構成、SQLite と OS 自体の障害は検査外。ファイルの版・cursor・時刻、検索の絞り込みや祖先・子孫の展開も検査外。コピー完了記録、旧履歴、本人単位の確定、公開される本文を追うために専用モデルが必要で、[並行 import モデル](../../../specs/import-concurrency/ImportConcurrency.tla) の変更は不要。同じ DB の書き込みを排他しても、今回の違反は別々に lock を取得した操作の間で起きる。
+snapshot や入力 root の変更、他 source、`--full`、古い binary や同一 DB の別名で操作 lock を共用しない構成、SQLite と OS 自体の障害は検査外。ファイルの版・cursor・時刻、検索の絞り込みや祖先・子孫の展開も検査外。コピー完了記録、旧履歴、本人単位の確定、公開される本文を追うために専用モデルが必要で、[並行 import モデル](../../../specs/import-concurrency/ImportConcurrency.tla) の変更は不要。製品で既知の検索の違反は、別々に lock を取得した操作の間で起きる。
 
 ## 失敗したとき
 

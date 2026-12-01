@@ -1,9 +1,8 @@
 #!/bin/sh
 set -eu
 
-mode=${1-}
-if [ "$#" -gt 1 ] || { [ "$#" -eq 1 ] && [ "$mode" != --unfiltered ]; }; then
-    printf 'usage: %s [--unfiltered]\n' "$0" >&2
+if [ "$#" -ne 0 ]; then
+    printf 'usage: %s\n' "$0" >&2
     exit 2
 fi
 
@@ -14,8 +13,8 @@ mkdir -p .tmp
 work=$(mktemp -d "$root/.tmp/migration.XXXXXX")
 printf 'TLC logs: %s\n' "$work"
 
-rules="CopyBoundary RetainedOwners RetainedBody RetiredOwners RetiredBody ReplacementOwner NonemptyReplacement ImportedBodyPreserved EmptyReplacement NoUnexpectedDoubleDisplay"
-witnesses="StoppedBeforeCopy Copied PartialFailure ImportedAfterFailure RetryWithOverlap RetryFailedWithOverlap ReplacedAfterRetry FailedAfterSuccess EmptyCommit EmptyCommitAfterImport"
+rules="CopyBoundary RetainedOwners RetainedBody RetiredOwners RetiredBody ReplacementOwner NonemptyReplacement ImportedBodyPreserved EmptyReplacement SearchUsesCurrent SearchUsesLegacy LegacyShowMatchesStorage CurrentShowMatchesStorage"
+witnesses="StoppedBeforeCopy Copied PartialFailure MixedSearchOwners ImportedAfterFailure RetryWithOverlap RetryFailedWithOverlap ReplacedAfterRetry FailedAfterSuccess EmptyCommit EmptyCommitAfterImport"
 
 check() {
     name=$1 mutation=$2 invariants=$3 expected=$4
@@ -49,11 +48,6 @@ check() {
     fi
 }
 
-check known-overlap none NoDoubleDisplay NoDoubleDisplay
-if [ "$mode" = --unfiltered ]; then
-    exit 1
-fi
-printf 'Known display violation reproduced. Continuing with the remaining checks.\n'
 check rules none "$rules" ""
 for witness in $witnesses; do
     check "$witness" none "Never$witness" "Never$witness"
@@ -73,4 +67,7 @@ check lose-current-body-on-failure lose-current-body-on-failure "$rules" Nonempt
 check lose-imported-body-on-retry lose-imported-body-on-retry "$rules" ImportedBodyPreserved
 check make-empty-nonempty make-empty-nonempty "$rules" EmptyReplacement
 check keep-current-body-on-empty keep-current-body-on-empty "$rules" EmptyReplacement
-check show-old-through-current-ref show-old-through-current-ref "$rules" NoUnexpectedDoubleDisplay
+check include-legacy-search-on-overlap include-legacy-search-on-overlap "$rules" SearchUsesCurrent
+check hide-other-owner-search hide-other-owner-search "$rules" SearchUsesLegacy
+check hide-legacy-show-on-overlap hide-legacy-show-on-overlap "$rules" LegacyShowMatchesStorage
+check show-old-through-current-ref show-old-through-current-ref "$rules" CurrentShowMatchesStorage
