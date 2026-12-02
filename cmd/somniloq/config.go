@@ -165,6 +165,10 @@ func validateProjectAliases(groups map[string][]string) error {
 	slices.Sort(names)
 	for _, canonical := range names {
 		for _, name := range append([]string{canonical}, groups[canonical]...) {
+			// An empty name would match every project as a substring.
+			if strings.TrimSpace(name) == "" {
+				return fmt.Errorf("projectAliases: empty name in %q", canonical)
+			}
 			if owner, ok := owners[name]; ok && owner != canonical {
 				return fmt.Errorf("projectAliases: %q belongs to both %q and %q", name, owner, canonical)
 			}

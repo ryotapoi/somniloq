@@ -432,6 +432,8 @@ func TestConfigInitOverlappingPaths(t *testing.T) {
 		{"relative same path", "new/profile.toml", "./profile.toml"},
 		{"absolute parent", "new/profile.toml", "new"},
 		{"relative ancestor", "new/nested/profile.toml", ".."},
+		{"absolute descendant", "new/profile.toml", "new/profile.toml/history.db"},
+		{"relative descendant", "new/profile.toml", "profile.toml/history.db"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -503,6 +505,40 @@ func TestConfigInitDistinctPaths(t *testing.T) {
 			var raw tomlConfig
 			if err := toml.Unmarshal(data, &raw); err != nil || raw.DB != db {
 				t.Fatalf("config DB=%q err=%v", raw.DB, err)
+			}
+		})
+	}
+}
+
+func TestConfigInitRejectsArgumentsAfterLoneDash(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	destination := filepath.Join(t.TempDir(), "profile.toml")
+	for _, args := range [][]string{{"-"}, {"-", "--help"}, {"-", "--output", destination}} {
+		var out, errOut bytes.Buffer
+		code, err := configInitCmd(args, &out, &errOut)
+		if code != 2 || err != nil || out.Len() != 0 || !strings.Contains(errOut.String(), `unexpected argument "-"`) {
+			t.Fatalf("%v: %d %v %q %q", args, code, err, out.String(), errOut.String())
+		}
+	}
+	for _, path := range []string{filepath.Join(home, ".somniloq"), destination} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatalf("created %s: %v", path, err)
+		}
+	}
+}
+
+func TestLoadConfigRejectsEmptyAliasNames(t *testing.T) {
+	for name, aliases := range map[string]string{
+		"empty old name":  "app = ['']\n",
+		"blank old name":  "app = [' ']\n",
+		"empty canonical": "'' = ['old']\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := writeConfigFixture(t, t.TempDir(), minimalTOMLConfig+"[projectAliases]\n"+aliases)
+			_, err := loadConfig(path)
+			if err == nil || !strings.Contains(err.Error(), "projectAliases: empty name") {
+				t.Fatalf("expected empty alias error, got %v", err)
 			}
 		})
 	}

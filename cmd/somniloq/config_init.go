@@ -56,6 +56,11 @@ Flags:`)
 		}
 		return 2, nil
 	}
+	// flag stops at a lone "-"; refuse the remainder instead of ignoring it.
+	if fs.NArg() > 0 {
+		fmt.Fprintf(errOut, "config init: unexpected argument %q\n", fs.Arg(0))
+		return 2, nil
+	}
 	name := "default"
 	if len(names) > 1 {
 		fmt.Fprintln(errOut, "config init accepts at most one NAME")
@@ -105,6 +110,10 @@ Flags:`)
 		return 1, fmt.Errorf("resolve database directory: %w", err)
 	}
 	resolvedDB = filepath.Join(dbParent, filepath.Base(resolvedDB))
+	if strings.HasPrefix(resolvedDB, destination+string(filepath.Separator)) {
+		fmt.Fprintf(errOut, "database destination overlaps config path: %s\n", resolvedDB)
+		return 2, nil
+	}
 	for ancestor := destination; ; ancestor = filepath.Dir(ancestor) {
 		if resolvedDB == ancestor {
 			fmt.Fprintf(errOut, "database destination overlaps config path: %s\n", resolvedDB)
@@ -145,10 +154,12 @@ Flags:`)
 	}
 	_, writeErr := file.Write(data)
 	closeErr := file.Close()
-	if writeErr != nil {
-		return 1, fmt.Errorf("write config: %w", writeErr)
-	}
-	if closeErr != nil {
+	if writeErr != nil || closeErr != nil {
+		// Remove the partial file so a retry is not refused as an existing destination.
+		os.Remove(destination)
+		if writeErr != nil {
+			return 1, fmt.Errorf("write config: %w", writeErr)
+		}
 		return 1, fmt.Errorf("close config: %w", closeErr)
 	}
 	if _, err := fmt.Fprintln(out, destination); err != nil {
