@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +17,122 @@ import (
 	"github.com/ryotapoi/somniloq/internal/core"
 	"modernc.org/sqlite"
 )
+
+func TestImportConfiguredCmdPreservesOwnerUntilRolloutRecovers(t *testing.T) {
+	metadata := `{"type":"session_meta","payload":{"id":"owner","cwd":""}}` + "\n"
+	a := metadata + codexRecoveryBodyLine("A")
+	aWithoutFinalNewline := metadata + "not json\n" + strings.TrimSuffix(codexRecoveryBodyLine("A"), "\n")
+	for _, test := range []struct {
+		name               string
+		originalA          string
+		brokenA            string
+		malformedRowsB     int
+		initialDiagnostics []string
+		blockedDiagnostics []string
+	}{
+		{
+			name:               "diagnostic_cap",
+			originalA:          a,
+			brokenA:            metadata + "not json\n",
+			malformedRowsB:     5,
+			blockedDiagnostics: []string{"a.jsonl:2:", "b.jsonl:4:", "b.jsonl:5:", "b.jsonl:6:", "b.jsonl:7:"},
+		},
+		{
+			name:               "historical_line",
+			originalA:          aWithoutFinalNewline,
+			brokenA:            aWithoutFinalNewline + "!\n",
+			malformedRowsB:     4,
+			initialDiagnostics: []string{"a.jsonl:2:"},
+			blockedDiagnostics: []string{"a.jsonl:3:", "b.jsonl:4:", "b.jsonl:5:", "b.jsonl:6:", "b.jsonl:7:"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			testCodexOwnerRolloutRecovery(t, metadata, test.originalA, test.brokenA, test.malformedRowsB, test.initialDiagnostics, test.blockedDiagnostics)
+		})
+	}
+}
+
+func codexRecoveryBodyLine(text string) string {
+	return fmt.Sprintf(`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":%q}]}}`+"\n", text)
+}
+
+func testCodexOwnerRolloutRecovery(t *testing.T, metadata, originalA, brokenA string, malformedRowsB int, initialDiagnostics, blockedDiagnostics []string) {
+	t.Helper()
+	dir := t.TempDir()
+	root := filepath.Join(dir, "input")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config{DB: filepath.Join(dir, "import.db"), Inputs: []core.Input{{Source: core.SourceCodex, Root: root}}}
+	open := func() (*core.DB, error) { return openDB(cfg.DB) }
+	write := func(name, data string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runImport := func(wantCode int) (string, string) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		code, err := importConfiguredCmd([]string{"--source", "codex"}, open, cfg, strings.NewReader(""), &stdout, &stderr, false)
+		if code != wantCode || err != nil {
+			t.Errorf("import exit=%d, err=%v, want exit=%d; stdout=%q, stderr=%q", code, err, wantCode, stdout.String(), stderr.String())
+		}
+		return stdout.String(), stderr.String()
+	}
+	assertBody := func(want ...string) {
+		t.Helper()
+		db, err := open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		messages, err := db.GetMessages(importedInputID(t, db, core.SourceCodex, root), core.SourceCodex, "owner")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var texts []string
+		for i, message := range messages {
+			texts = append(texts, message.Content)
+			if message.Number != i+1 {
+				t.Errorf("message %q number=%d, want %d", message.Content, message.Number, i+1)
+			}
+		}
+		if !slices.Equal(texts, want) {
+			t.Errorf("body=%q, want %q", texts, want)
+		}
+	}
+	diagnosticLocation := regexp.MustCompile(`[ab]\.jsonl:[0-9]+:`)
+	assertDiagnostics := func(stderr string, want []string) {
+		t.Helper()
+		if got := diagnosticLocation.FindAllString(stderr, -1); !slices.Equal(got, want) {
+			t.Errorf("diagnostics=%q, want %q; stderr=%q", got, want, stderr)
+		}
+	}
+	b := metadata + codexRecoveryBodyLine("B")
+	write("a.jsonl", originalA)
+	write("b.jsonl", b)
+	_, stderr := runImport(0)
+	assertDiagnostics(stderr, initialDiagnostics)
+	assertBody("A", "B")
+
+	write("a.jsonl", brokenA)
+	b += codexRecoveryBodyLine("B append")
+	for i := range malformedRowsB {
+		b += fmt.Sprintf("not json %d\n", i)
+	}
+	write("b.jsonl", b)
+	stdout, stderr := runImport(1)
+	if want := fmt.Sprintf("Imported 0 files (2 scanned, 0 skipped, 2 failed, %d unparsed lines)\n", malformedRowsB+1); stdout != want {
+		t.Errorf("stdout=%q, want %q", stdout, want)
+	}
+	assertDiagnostics(stderr, blockedDiagnostics)
+	assertBody("A", "B")
+
+	write("a.jsonl", originalA)
+	runImport(0)
+	assertBody("A", "B", "B append")
+}
 
 func TestImportConfiguredCmdRetainsSummaryAndEarlierDiagnosticOnFatalError(t *testing.T) {
 	dir := t.TempDir()

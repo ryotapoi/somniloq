@@ -86,13 +86,25 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 			result.FilesFailed += len(paths)
 			continue
 		}
+		if codexReplacementParseFailure(loaded) != nil {
+			result.Errors = append(result.Errors, fmt.Errorf("%s: cannot replace owner with an unparsed rollout", index.Session.SessionID))
+			result.FilesFailed += len(paths)
+			for _, g := range loaded {
+				for _, report := range g.Reports {
+					pr := report.Failures.Diagnostics
+					result.UnparsedLines += pr.UnparsedLines
+					result.addUnparsedDiagnostics(pr.UnparsedDiagnostics)
+				}
+			}
+			continue
+		}
 		for _, g := range loaded {
 			if g.Err != nil {
 				result.Errors = append(result.Errors, g.Err)
 				result.FilesFailed += g.Files
 				continue
 			}
-			if len(g.States) == 0 && len(g.EmptyPaths) == 0 {
+			if !hasCodexSnapshot(g) {
 				result.FilesImported += g.Files
 				for _, report := range g.Reports {
 					pr := report.Failures.Diagnostics
@@ -178,6 +190,33 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 		}
 	}
 	return result, nil
+}
+
+func codexReplacementParseFailure(groups []codex.Group) error {
+	var failure error
+	hasReplacement := false
+	for _, g := range groups {
+		if g.Err != nil {
+			continue
+		}
+		if hasCodexSnapshot(g) {
+			hasReplacement = true
+			continue
+		}
+		for _, report := range g.Reports {
+			if failure == nil {
+				failure = report.Failures.First
+			}
+		}
+	}
+	if hasReplacement {
+		return failure
+	}
+	return nil
+}
+
+func hasCodexSnapshot(g codex.Group) bool {
+	return len(g.States) > 0 || len(g.EmptyPaths) > 0
 }
 
 func codexImportHasMissingSavedPath(db *DB, inputID int64, scanned map[string]*ImportState) (bool, error) {
