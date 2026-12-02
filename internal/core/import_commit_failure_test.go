@@ -70,7 +70,7 @@ func TestCodexCommitBusyPreservesGroupsAndConnection(t *testing.T) {
 		}
 	}()
 
-	_, err = db.db.Exec("CREATE TEMP TRIGGER lock_reader AFTER INSERT ON sessions WHEN NEW.session_id='b' BEGIN SELECT " + fn + "(); END")
+	_, err = db.db.Exec("CREATE TRIGGER lock_reader AFTER INSERT ON sessions WHEN NEW.session_id='b' BEGIN SELECT " + fn + "(); END")
 	must(t, err)
 	r, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}})
 	must(t, err)

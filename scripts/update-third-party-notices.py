@@ -29,7 +29,11 @@ def main():
     requirements = json.loads(run("go", "mod", "edit", "-json"))["Require"]
     modules = {}
     notices = {}
-    embedded = {}
+    source_notice_patterns = {
+        "modernc.org/libc": r"\bcopyright(?:\s|\()|\bpermission\b|\blicen[cs]e\b",
+        "modernc.org/sqlite": r"\bcopyright\s+(?:\([cC]\)|\d{4})|\bSPDX-License-Identifier:",
+    }
+    embedded = {name: {} for name in source_notice_patterns}
 
     for requirement in requirements:
         name = requirement["Path"]
@@ -49,46 +53,44 @@ def main():
             for path in sorted(destination.rglob("*")):
                 if path.is_file():
                     notices[path.relative_to(destination).as_posix()] = path.read_text(encoding="utf-8")
-            # go-licenses does not detect licenses embedded in generated libc code.
+            # go-licenses does not detect notices embedded in generated Go code.
             sources = run(
                 "go", "list", "-deps", "-f",
-                '{{if .Module}}{{range .GoFiles}}{{$.Dir}}/{{.}}{{"\\n"}}{{end}}{{end}}',
+                '{{if .Module}}{{range .GoFiles}}{{$.Module.Path}}{{"\\t"}}{{$.Dir}}/{{.}}{{"\\n"}}{{end}}{{end}}',
                 "./cmd/somniloq",
                 env={**os.environ, "GOOS": goos, "GOARCH": goarch, "CGO_ENABLED": "0"},
             )
-            libc = Path(modules["modernc.org/libc"]["Dir"])
             for source in sources.splitlines():
-                path = Path(source)
-                if not source or not path.is_relative_to(libc):
+                name, _, filename = source.partition("\t")
+                if name not in source_notice_patterns:
                     continue
+                path = Path(filename)
+                label = path.relative_to(modules[name]["Dir"]).as_posix()
                 for match in re.finditer(
                     r"(?m)^[ \t]*(?://[^\n]*(?:\n[ \t]*//[^\n]*)*|/\*[\s\S]*?\*/)",
                     path.read_text(encoding="utf-8"),
                 ):
                     comment = match.group().strip()
-                    if re.search(
-                        r"\bcopyright(?:\s|\()|\bpermission\b|\blicen[cs]e\b",
-                        comment, re.IGNORECASE,
-                    ):
-                        label = path.relative_to(libc).as_posix()
-                        embedded.setdefault(comment, set()).add(label)
+                    if re.search(source_notice_patterns[name], comment, re.IGNORECASE):
+                        embedded[name].setdefault(comment, set()).add(label)
 
     supplements = {
-        "modernc.org/sqlite": ("SQLITE-LICENSE",),
-        "modernc.org/libc": ("LICENSE-GO", "musl/COPYRIGHT"),
+        "modernc.org/sqlite": ("LICENSE-SQLITE",),
+        "modernc.org/libc": ("LICENSE-3RD-PARTY.md",),
         "modernc.org/memory": ("LICENSE-MMAP-GO",),
     }
     for name, paths in supplements.items():
         for relative in paths:
             notices[name + "/" + relative] = (Path(modules[name]["Dir"]) / relative).read_text(encoding="utf-8")
-    notices["modernc.org/libc/embedded-source-notices"] = (
-        "対象ビルドの libc ソース内に保持された通知コメントです。\n"
-        "生成ヘッダー由来の通知も含み、実行コードのライセンス分類を示すものではありません。\n\n"
-        + "\n\n".join(
-            "出典: " + ", ".join(sorted(paths)) + "\n\n" + comment
-            for comment, paths in sorted(embedded.items(), key=lambda item: sorted(item[1]))
+    for name, comments in embedded.items():
+        notices[name + "/embedded-source-notices"] = (
+            "対象ビルドのソース内に保持された通知コメントです。\n"
+            "生成ヘッダー由来の通知も含み、実行コードのライセンス分類を示すものではありません。\n\n"
+            + "\n\n".join(
+                "出典: " + ", ".join(sorted(paths)) + "\n\n" + comment
+                for comment, paths in sorted(comments.items(), key=lambda item: sorted(item[1]))
+            )
         )
-    )
 
     goroot = Path(run("go", "env", "GOROOT").strip())
     # Homebrew installs LICENSE beside libexec rather than inside GOROOT.

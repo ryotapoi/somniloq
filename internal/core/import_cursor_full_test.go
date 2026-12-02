@@ -139,7 +139,7 @@ func TestCursorFullFailurePreservesInput(t *testing.T) {
 						readTx.Rollback()
 					}
 				}()
-				_, err = db.db.Exec("CREATE TEMP TRIGGER reject_full AFTER INSERT ON sessions WHEN NEW.session_id='b' BEGIN SELECT " + fn + "(); END")
+				_, err = db.db.Exec("CREATE TRIGGER reject_full AFTER INSERT ON sessions WHEN NEW.session_id='b' BEGIN SELECT " + fn + "(); END")
 				must(t, err)
 			}
 			if failure == "scan" || failure == "stat" || failure == "read" {

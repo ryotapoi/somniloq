@@ -8,7 +8,7 @@ somniloq は Claude Code / Codex / Cursor Agent の JSONL セッションログ�
 
 ## インストール
 
-Go 1.27.1 以降が必要。
+Go 1.27.4 以降が必要。
 
 ```bash
 go install github.com/ryotapoi/somniloq/cmd/somniloq@latest

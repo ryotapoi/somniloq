@@ -8,7 +8,7 @@ English · [日本語](README.ja.md)
 
 ## Install
 
-Requires Go 1.27.1 or later.
+Requires Go 1.27.4 or later.
 
 ```bash
 go install github.com/ryotapoi/somniloq/cmd/somniloq@latest
