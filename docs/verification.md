@@ -19,6 +19,8 @@ python3 scripts/update-third-party-notices.py --check
 
 ```
 
+`go install` のインストール先が `PATH` にないと、通知の照合が `go-licenses` を見つけられずに失敗する（[ライセンス通知](release.md#ライセンス通知)）。
+
 限定した package のテストは実装中の確認には使えるが、全体テストの代わりにはしない。
 
 通知の生成方法と配布時の扱いは [release](release.md) に従う。

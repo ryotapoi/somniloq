@@ -29,4 +29,6 @@ go install github.com/google/go-licenses/v2@v2.0.1
 python3 scripts/update-third-party-notices.py
 ```
 
+生成スクリプトは `go-licenses` を名前で起動するので、`go install` のインストール先（`GOBIN`、未設定なら `$(go env GOPATH)/bin`）を `PATH` に含めておく。
+
 `THIRD-PARTY-NOTICES.txt` の生成スクリプトと CI の `--check` は網羅性を保証しない。依存追加・更新時は配布元のライセンスとソース内通知を確認し、収集時の非 Go コードに関する警告も確認する。対象外 platform や追加 build tag を配布するときは、その依存と生成コードの通知を調べ、必要に応じてスクリプトの収集対象を更新する。`go install` 利用者には README から通知を案内する。

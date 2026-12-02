@@ -49,7 +49,7 @@ Codex の取り込みは rollout の本人会話と継承文脈を区別する�
 
 通常 import が同じ本人 ID の新しい Codex 会話を保存すると、一覧・詳細の `search` は旧会話を候補から外す。移行が確定するまでは、保存しておいた旧 REF を直接 `show` に渡して旧本文を読める。
 
-フラグ・出力形式は `somniloq <command> --help` を参照。`projects`、`search`、`show` は `--format tsv|json` に対応する。show と search の JSON は envelope、projects は配列。session なし search は本文抜粋を含まないまとまり一覧。Claude Code の子・孫は root と sessionId を共有しても独立した本人 REF で取り込み・検索・閲覧でき、本人 sidechain の原文も保持する。直接親は同一物理ファイルの Agent/Task call と構造化結果を厳密に照合し、path の root 所属とは区別する。走査・初期読み取りが不完全な入力は前回保存の本文・関係・cursor を保持する。その後の Codex の失敗では対象会話を保持し、他入力の取り込みを続ける。`--full` の失敗時は対象入力を変更しない。`search --session REF PATTERN` は共通 resolver で指定本人と確定子孫だけを検索し、祖先・兄弟・root 所属だけの子を含めない。Go regexp の全一致箇所を返す。複数 -e、全 pattern を固定文字列にする -F、本文集合全体の --all AND を指定できる。
+フラグ・出力形式は `somniloq <command> --help` を参照。`projects`、`search`、`show` は `--format tsv|json` に対応する。show と search の JSON は envelope、projects は配列。session なし search は本文抜粋を含まないまとまり一覧。Claude Code の子・孫は root と sessionId を共有しても独立した本人 REF で取り込み・検索・閲覧でき、本人 sidechain の原文も保持する。直接親は同一物理ファイルの Agent/Task call と構造化結果を厳密に照合し、path の root 所属とは区別する。Claude Code・Codex では、走査・初期読み取りが不完全な入力は前回保存の本文・関係・cursor を保持する。Cursor Agent は読めた transcript を 1 ファイルずつ確定するので、走査の一部に失敗しても読めた transcript は更新される。その後の Codex の失敗では対象会話を保持し、他入力の取り込みを続ける。`--full` の失敗時は対象入力を変更しない。`search --session REF PATTERN` は共通 resolver で指定本人と確定子孫だけを検索し、祖先・兄弟・root 所属だけの子を含めない。Go regexp の全一致箇所を返す。複数 -e、全 pattern を固定文字列にする -F、本文集合全体の --all AND を指定できる。
 
 `projects` の TSV は header なしの2列で、`search`・`show` と同じ可逆な文字列 escape を用います。backslash/tab/LF/CR は `\\` / `\t` / `\n` / `\r`、その他の C0/DEL/C1 は `\xhh`（ESC は `\x1b`）です。左から右へ一回だけ復元し、`\xhh` は Unicode code point に戻します。保存値と JSON 文字列は維持します。
 
@@ -66,18 +66,19 @@ somniloq show --config default REF --messages 12:18 --limit 50 --format json
 
 search の日時は日付または zone 付き RFC3339。日付は dayBoundary（CLI で上書き可）が起点で、until 日付は指定日全体を含み、日時の上限は排他です。--time-mode は active（既定）/started/last/overlap、明示時は期間必須。active は期間内候補本文で照合し、pattern なしでも実発言が必要です。他 mode は全 members の開始/最後・重なる期間でまとまりを選び、候補全文を照合します。--imported-since RFC3339 は候補本人の取り込み下限で、除外された親本文を AND に使いません。詳細は active のみです。相対時刻・zone なし日時・空値・時00〜23または分00〜59の範囲外の offset は拒否します。
 
-次は条件に合う全まとまりから REF を選ぶ例です（既定は全件取得）。明示 limit で件数を制限する場合は、hasMore/nextOffset を見て続きのページを取得します。
+次は条件に合う全まとまりから REF を選ぶ例です（既定は全件取得）。明示 limit で件数を制限する場合は、hasMore/nextOffset を見て続きのページを取得します。ページごとに別の読み取りになるので、ページの間に import があると結果がずれて、会話が重複したり抜けたりします。total が変わったら offset 0 から取り直してください。
 
 ```sh
 sh <<'SH'
-set -- $(somniloq search --config default --since 2026-10-01 --until 2026-10-01 --format json | jq -r '.items[].members[]' | sort -u)
+json=$(somniloq search --config default --since 2026-10-01 --until 2026-10-01 --format json) || exit
+set -- $(printf '%s\n' "$json" | jq -r '.items[].members[]' | sort -u)
 if [ "$#" -gt 0 ]; then
   somniloq show --config default "$@" --since 2026-10-01 --until 2026-10-01 --format json
 fi
 SH
 ```
 
-POSIX sh で実行する例です（対話 zsh でも `sh` が実行します）。members は root 所属だけの子を含むまとまり全体、matchedMembers は検索条件で選んだ候補本人です。完全 REF は空白や glob 文字を含まず、この sort 順が show の会話順になります。空の選択では show を呼びません。
+POSIX sh で実行する例です（対話 zsh でも `sh` が実行します）。members は root 所属だけの子を含むまとまり全体、matchedMembers は検索条件で選んだ候補本人です。完全 REF は空白や glob 文字を含まず、この sort 順が show の会話順になります。空の選択では show を呼びません。search が失敗したときは、空の選択として扱わず、その終了値で止まります。
 
 既知 REF の詳細検索は既定全件で、明示 limit/offset は一致箇所単位です。原文 UTF-8 byte 位置、matchText、行全体の lineText と番号を返し、同じ REF/番号で show に戻れます。フラグは位置 PATTERN より前に置き、patternIndexes は位置 PATTERN が先頭、次に -e の指定順です。一覧でも同じ -e/-F/--all を使えます。
 

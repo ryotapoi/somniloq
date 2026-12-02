@@ -17,11 +17,11 @@ somniloq は Claude Code / Codex / Cursor Agent のセッションログを SQLi
 somniloq import --config default
 ```
 
-同じ DB への import・migrate が実行中なら、後発操作は待機せず終了1になります。実行中の操作が終わってから再実行してください。`<db>.lock` sidecar は削除しません。操作・プロセスの終了で排他は解放されます。
+同じ DB への import・migrate が実行中なら、後発操作は待機せず終了1になります。実行中の操作が終わってから再実行してください。`<db>.lock` sidecar は削除しません。操作・プロセスの終了で排他は解放されます。ハードリンクなどで同じ DB を別のパスから開くと、lock ファイルが別になり排他されません。
 
 全 DB コマンドで `--config NAME_OR_PATH` 省略時は `default` を使います。設定欠落は import もエラーと作成案内を返し、自動生成しません。`somniloq config init [NAME]` は名前省略時 default。設定宛先と参照 DB の両方が未存在の場合だけ TOML を生成し、DB は作成しません。いずれかに既存ファイル・directory・symlink（dangling を含む）があれば拒否し、内容を保持します。名前の既定 DB と明示 `--db` に同じ存在判定を適用し、相対 DB は設定の実体親を基準に解決します。既存の設定名・path を確認して選び、旧 JSON や旧 DB を自動移行するものと考えないでください。DB は import 時点のスナップショットです。自動更新ではありません。
 
-既知の旧 DB の履歴保持には `somniloq migrate --config NAME_OR_PATH --from PATH` を使います。元は sidecar のない固定 standalone snapshot、設定の `db` は別の未存在または空 DB、inputs は残存 Codex ログの全 root にします。所属不明・ログ欠落・他 source の旧履歴は保持され、legacy REF で読めます。同じ snapshot と完了 receipt がある移行先に再実行できます。詳細な受理条件と部分失敗の扱いは `somniloq migrate --help` を確認してください。
+既知の旧 DB の履歴保持には `somniloq migrate --config NAME_OR_PATH --from PATH` を使います。元は sidecar のない固定 standalone snapshot、設定の `db` は別の未存在または空 DB、inputs は残存 Codex ログの全 root にします。所属不明・ログ欠落・他 source の旧履歴は保持され、legacy REF で読めます。同じ snapshot と完了 receipt がある移行先に再実行できます。詳細な受理条件と部分失敗の扱いは、リポジトリの `docs/migration.md`（「受理する旧形式」「成功・失敗と出力」）を確認してください。
 
 ## 代表的な探索導線
 
@@ -40,6 +40,7 @@ somniloq show --config default <REF> --messages 12:18
 # 検索結果を 50 件ずつページ単位で読む（最初、次）
 somniloq search --config default --limit 50 --offset 0 "keyword"
 somniloq search --config default --limit 50 --offset 50 "keyword"
+# ページの間に import があると結果がずれる。total が変わったら offset 0 から取り直す
 
 # 機械処理するときは JSON を優先する
 somniloq search --config default --format json
