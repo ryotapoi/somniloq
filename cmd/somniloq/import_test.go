@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -343,6 +344,104 @@ func TestImportConfiguredCmd_ScanErrorExitsNonZero(t *testing.T) {
 	}
 	if !strings.Contains(errOut.String(), "error: scan "+canonicalTestPath(t, badDir)) {
 		t.Errorf("stderr should report the scan error: %q", errOut.String())
+	}
+}
+
+func TestImportConfiguredCmd_FullRootFileAndMissingRoot(t *testing.T) {
+	fixtures := []struct {
+		source    core.Source
+		fixture   string
+		logPath   string
+		sessionID string
+	}{
+		{core.SourceCodex, "v0.14.0/codex/input-b/root.jsonl", "root.jsonl", "root"},
+		{core.SourceCursorAgent, "cursor-agent/cursor-agent.jsonl", "project/agent-transcripts/session-sample/session-sample.jsonl", cursorFixtureSessionID},
+	}
+	for _, fixture := range fixtures {
+		t.Run(string(fixture.source), func(t *testing.T) {
+			dir := canonicalTestPath(t, t.TempDir())
+			root := filepath.Join(dir, "logs")
+			path := filepath.Join(root, fixture.logPath)
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(filepath.Join("..", "..", "internal", "ingest", "testdata", fixture.fixture))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			dbPath := filepath.Join(dir, "somniloq.db")
+			open := func() (*core.DB, error) { return core.OpenDB(dbPath) }
+			cfg := config{DB: dbPath, Inputs: []core.Input{{Source: fixture.source, Root: root}}}
+			var out, errOut bytes.Buffer
+			runImport := func(args ...string) int {
+				t.Helper()
+				out.Reset()
+				errOut.Reset()
+				code, err := importConfiguredCmd(args, open, cfg, strings.NewReader(""), &out, &errOut, false)
+				if err != nil {
+					t.Fatalf("import %v: %v (stderr: %q)", args, err, errOut.String())
+				}
+				return code
+			}
+			readHistory := func() (*core.SessionRow, []core.MessageRow, *core.ImportState) {
+				t.Helper()
+				db, err := open()
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer db.Close()
+				id := importedInputID(t, db, fixture.source, root)
+				session, err := db.GetSession(id, fixture.source, fixture.sessionID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				messages, err := db.GetMessages(id, fixture.source, fixture.sessionID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				state, err := db.GetImportState(id, path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return session, messages, state
+			}
+
+			if code := runImport(); code != 0 {
+				t.Fatalf("seed import exit = %d, stdout = %q, stderr = %q", code, out.String(), errOut.String())
+			}
+			wantSession, wantMessages, wantState := readHistory()
+			if wantSession == nil || len(wantMessages) == 0 || wantState == nil {
+				t.Fatalf("seed history = %v, %v, %v", wantSession, wantMessages, wantState)
+			}
+
+			if err := os.Rename(root, filepath.Join(dir, "original")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(root, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if code := runImport("--full", "--yes"); code != 1 || !strings.Contains(errOut.String(), "error: scan "+root+":") {
+				t.Errorf("file root exit = %d, stdout = %q, stderr = %q; want exit 1 and root scan error", code, out.String(), errOut.String())
+			}
+			session, messages, state := readHistory()
+			if !reflect.DeepEqual(session, wantSession) || !reflect.DeepEqual(messages, wantMessages) || !reflect.DeepEqual(state, wantState) {
+				t.Fatalf("history after scan error = %+v, %+v, %+v; want %+v, %+v, %+v", session, messages, state, wantSession, wantMessages, wantState)
+			}
+
+			if err := os.Remove(root); err != nil {
+				t.Fatal(err)
+			}
+			if code := runImport("--full", "--yes"); code != 0 || errOut.Len() != 0 {
+				t.Errorf("missing root exit = %d, stdout = %q, stderr = %q; want exit 0 and no diagnostic", code, out.String(), errOut.String())
+			}
+			session, messages, state = readHistory()
+			if session != nil || len(messages) != 0 || state != nil {
+				t.Errorf("history after missing root = %+v, %+v, %+v; want empty", session, messages, state)
+			}
+		})
 	}
 }
 

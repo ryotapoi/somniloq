@@ -22,6 +22,9 @@ func ScanFilesRecursive(rootDir string, accept func(path string) bool) ([]string
 			errs = append(errs, fmt.Errorf("scan %s: %w", path, err))
 			return nil
 		}
+		if path == rootDir && !d.IsDir() {
+			return errors.New("root is not a directory")
+		}
 		if !d.IsDir() && accept(path) {
 			files = append(files, path)
 		}
