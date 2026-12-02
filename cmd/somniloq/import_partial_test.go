@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -64,5 +65,32 @@ func TestImportConfiguredCmdRetainsSummaryAndEarlierDiagnosticOnFatalError(t *te
 	}
 	if !strings.Contains(errOut.String(), "b: constraint failed: initial failure") {
 		t.Fatalf("initial diagnostic lost: %q", errOut.String())
+	}
+}
+
+func TestImportConfiguredCmdReportsDiagnosticsWhenSummaryWriteFails(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "input")
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	data := `{"type":"session_meta","payload":{"id":"a","cwd":""}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"body"}]}}
+not json
+`
+	if err := os.WriteFile(filepath.Join(root, "a.jsonl"), []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := core.OpenDB(filepath.Join(t.TempDir(), "import.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var errOut bytes.Buffer
+	code, err := importConfiguredCmd(nil, staticDB(db), config{DB: filepath.Join(t.TempDir(), "test.db"), Inputs: []core.Input{{Source: core.SourceCodex, Root: root}}}, strings.NewReader(""), failWriter{}, &errOut, false)
+	if code != 1 || !errors.Is(err, errFailWriter) {
+		t.Fatalf("exit=%d err=%v", code, err)
+	}
+	if !strings.Contains(errOut.String(), "a.jsonl:3:") {
+		t.Fatalf("diagnostic lost: %q", errOut.String())
 	}
 }

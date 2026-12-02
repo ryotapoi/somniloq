@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"os"
 	"os/exec"
@@ -35,6 +36,14 @@ func TestMainDispatchHelpAndVersionWithoutConfig(t *testing.T) {
 	code, stdout, _ := runSomniloqMain(t, t.TempDir(), "--version")
 	if code != 0 || !strings.Contains(stdout, "somniloq version") {
 		t.Fatalf("version: %d %q", code, stdout)
+	}
+}
+
+func TestVersionWriteFailureExitsOne(t *testing.T) {
+	var errOut bytes.Buffer
+	code, err := runCommand([]string{"--version"}, strings.NewReader(""), failWriter{}, &errOut, false)
+	if code != 1 || !errors.Is(err, errFailWriter) {
+		t.Fatalf("version: %d %v", code, err)
 	}
 }
 

@@ -73,6 +73,12 @@ func TestParseDuration(t *testing.T) {
 		{"abc", 0, true},
 		{"d", 0, true},
 		{"-1h", 0, true},
+		{"106751d", 106751 * 24 * time.Hour, false},
+		{"106752d", 0, true},
+		{"2562047h", 2562047 * time.Hour, false},
+		{"2562048h", 0, true},
+		{"153722867m", 153722867 * time.Minute, false},
+		{"153722868m", 0, true},
 	}
 
 	for _, tt := range tests {

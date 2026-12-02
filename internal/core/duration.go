@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -59,14 +60,19 @@ func ParseDuration(s string) (time.Duration, error) {
 		return 0, fmt.Errorf("invalid duration: %q (negative)", s)
 	}
 
+	var size time.Duration
 	switch unit {
 	case 'm':
-		return time.Duration(n) * time.Minute, nil
+		size = time.Minute
 	case 'h':
-		return time.Duration(n) * time.Hour, nil
+		size = time.Hour
 	case 'd':
-		return time.Duration(n) * 24 * time.Hour, nil
+		size = 24 * time.Hour
 	default:
 		return 0, fmt.Errorf("invalid duration unit %q in %q (use m, h, or d)", string(unit), s)
 	}
+	if time.Duration(n) > math.MaxInt64/size {
+		return 0, fmt.Errorf("invalid duration: %q (too large)", s)
+	}
+	return time.Duration(n) * size, nil
 }

@@ -133,10 +133,9 @@ func importConfiguredCmd(args []string, openDB func() (*core.DB, error), cfg con
 	}
 	importErr := err
 
-	if _, err := fmt.Fprintf(out, "Imported %d files (%d scanned, %d skipped, %d failed, %d unparsed lines)\n",
-		result.FilesImported, result.FilesScanned, result.FilesSkipped, result.FilesFailed, result.UnparsedLines); err != nil {
-		return 1, err
-	}
+	// Keep reporting diagnostics on stderr even when the summary cannot be written.
+	_, summaryErr := fmt.Fprintf(out, "Imported %d files (%d scanned, %d skipped, %d failed, %d unparsed lines)\n",
+		result.FilesImported, result.FilesScanned, result.FilesSkipped, result.FilesFailed, result.UnparsedLines)
 
 	for _, e := range result.Errors {
 		if _, err := fmt.Fprintf(errOut, "  error: %v\n", e); err != nil {
@@ -149,6 +148,9 @@ func importConfiguredCmd(args []string, openDB func() (*core.DB, error), cfg con
 		}
 	}
 
+	if summaryErr != nil {
+		return 1, summaryErr
+	}
 	if importErr != nil {
 		return 1, importErr
 	}

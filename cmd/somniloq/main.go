@@ -65,7 +65,9 @@ func runCommand(args []string, in io.Reader, out, errOut io.Writer, isTTY bool) 
 		return 2, nil
 	}
 	if *version {
-		fmt.Fprintf(out, "somniloq version %s\n", getVersion())
+		if _, err := fmt.Fprintf(out, "somniloq version %s\n", getVersion()); err != nil {
+			return 1, err
+		}
 		return 0, nil
 	}
 	args = fs.Args()
