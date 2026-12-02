@@ -122,6 +122,120 @@ func TestLoadConfigSymlinkBaseAndDuplicateInputs(t *testing.T) {
 	}
 }
 
+func TestConfiguredImportInputRootsDifferingInCase(t *testing.T) {
+	dir := t.TempDir()
+	lower := filepath.Join(dir, "logs")
+	upper := filepath.Join(dir, "LOGS")
+	if err := os.Mkdir(lower, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	err := os.Mkdir(upper, 0o700)
+	sameRoot := os.IsExist(err)
+	if err != nil && !sameRoot {
+		t.Fatal(err)
+	}
+	resolvedLower, err := filepath.EvalSymlinks(lower)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolvedUpper, err := filepath.EvalSymlinks(upper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := writeConfigFixture(t, dir, minimalTOMLConfig+"[[inputs]]\nsource = 'codex'\nroot = 'LOGS'\n")
+	var out, errOut bytes.Buffer
+	code, err := runCommand([]string{"--config", path, "import"}, nil, &out, &errOut, false)
+	if sameRoot && resolvedLower != resolvedUpper {
+		if code != 2 || err == nil || out.Len() != 0 {
+			t.Fatalf("import: code=%d err=%v stdout=%q stderr=%q", code, err, out.String(), errOut.String())
+		}
+		if _, err := os.Lstat(filepath.Join(dir, "history.db")); !os.IsNotExist(err) {
+			t.Fatalf("database should remain absent: %v", err)
+		}
+		return
+	}
+	if code != 0 || err != nil {
+		t.Fatalf("import: code=%d err=%v stdout=%q stderr=%q", code, err, out.String(), errOut.String())
+	}
+	wantInputs := 2
+	if sameRoot {
+		wantInputs = 1
+	}
+	cfg, err := loadConfig(path)
+	if err != nil || len(cfg.Inputs) != wantInputs {
+		t.Fatalf("inputs=%+v want=%d err=%v", cfg.Inputs, wantInputs, err)
+	}
+}
+
+func TestConfiguredImportConfigAndDatabaseIdentity(t *testing.T) {
+	for _, name := range []string{"Profile.toml", "profile.toml", "hardlink.toml"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "Profile.toml")
+			db := filepath.Join(dir, name)
+			body := []byte("db = '" + name + "'\n[[inputs]]\nsource = 'codex'\nroot = 'logs'\n")
+			if err := os.WriteFile(path, body, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if name == "hardlink.toml" {
+				if err := os.Link(path, db); err != nil {
+					t.Fatal(err)
+				}
+			}
+			_, statErr := os.Stat(db)
+			if statErr != nil && !os.IsNotExist(statErr) {
+				t.Fatal(statErr)
+			}
+			var out, errOut bytes.Buffer
+			code, err := runCommand([]string{"--config", path, "import"}, nil, &out, &errOut, false)
+			if statErr == nil {
+				if code != 2 || err == nil || out.Len() != 0 {
+					t.Fatalf("import: code=%d err=%v stdout=%q stderr=%q", code, err, out.String(), errOut.String())
+				}
+			} else if code != 0 || err != nil {
+				t.Fatalf("import distinct DB path: code=%d err=%v stdout=%q stderr=%q", code, err, out.String(), errOut.String())
+			}
+			data, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(data, body) {
+				t.Fatalf("config contents changed: %q, %v", data, err)
+			}
+		})
+	}
+}
+
+func TestConfigInitConfigAndDatabaseNamesDifferingInCase(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "probe"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, statErr := os.Stat(filepath.Join(dir, "PROBE"))
+	if statErr != nil && !os.IsNotExist(statErr) {
+		t.Fatal(statErr)
+	}
+	destination := filepath.Join(dir, "new-config", "Profile.toml")
+	db := filepath.Join(filepath.Dir(destination), "profile.toml")
+	var out, errOut bytes.Buffer
+	code, err := runCommand([]string{"config", "init", "--output", destination, "--db", "profile.toml"}, nil, &out, &errOut, false)
+	if statErr == nil {
+		if code != 2 || err != nil || out.Len() != 0 || errOut.Len() == 0 {
+			t.Fatalf("init: code=%d err=%v stdout=%q stderr=%q", code, err, out.String(), errOut.String())
+		}
+		if _, err := os.Lstat(destination); !os.IsNotExist(err) {
+			t.Fatalf("config file should remain absent: %v", err)
+		}
+	} else {
+		if code != 0 || err != nil || out.Len() == 0 || errOut.Len() != 0 {
+			t.Fatalf("init distinct DB path: code=%d err=%v stdout=%q stderr=%q", code, err, out.String(), errOut.String())
+		}
+		if _, err := loadConfig(destination); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Lstat(db); !os.IsNotExist(err) {
+		t.Fatalf("database should remain absent: %v", err)
+	}
+}
+
 func TestConfigInitNamedArbitraryOutputAndNoDatabase(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

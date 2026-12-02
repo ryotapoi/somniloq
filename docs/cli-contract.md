@@ -4,7 +4,7 @@
 
 ## 入力と REF
 
-source の CLI・設定値は `claude-code` / `codex` / `cursor-agent`、DB・JSON・REF で使う値は `claude_code` / `codex` / `cursor_agent` とする。入力キーは `sha256(UTF8(DB source) + NUL + UTF8(canonical root))` の64桁小文字hex。同じ source と実体 root の重複設定は一入力とする。root 移動は別入力、name変更は同入力。本文の類似による統合はしない。
+source の CLI・設定値は `claude-code` / `codex` / `cursor-agent`、DB・JSON・REF で使う値は `claude_code` / `codex` / `cursor_agent` とする。入力キーは `sha256(UTF8(DB source) + NUL + UTF8(canonical root))` の64桁小文字hex。同じ source と canonical root の重複設定は一入力とする。同じ source で異なる canonical root が同じディレクトリを指す場合は設定エラー（終了 2）とする。設定ファイルと DB が同じファイルを指す場合も、設定読込と `config init` で設定エラー（終了 2）とする。root 移動は別入力、name変更は同入力。本文の類似による統合はしない。
 
 source 固有 identity は空白なし JSON 配列の UTF8（JSON string escaping を用い HTML escape なし）。Codex/Cursor は `[sessionId]`、Claude root は `[sessionId]`、Claude 子・孫は `[rootSessionId,agentId]`。Claude は一つの root 内の agentId を使うため root と同じ sessionId を持つ子を潰さない。同じ identity を別入力では統合しない。
 

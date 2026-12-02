@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -94,7 +95,12 @@ func loadConfig(nameOrPath string) (config, error) {
 	if err != nil {
 		return config{}, &ConfigIOError{Err: err}
 	}
-	data, err := os.ReadFile(realPath)
+	file, err := os.Open(realPath)
+	if err != nil {
+		return config{}, &ConfigIOError{Err: fmt.Errorf("read config %s: %w", path, err)}
+	}
+	defer file.Close()
+	data, err := io.ReadAll(file)
 	if err != nil {
 		return config{}, &ConfigIOError{Err: fmt.Errorf("read config %s: %w", path, err)}
 	}
@@ -126,7 +132,14 @@ func loadConfig(nameOrPath string) (config, error) {
 	if err != nil {
 		return fail(&ConfigIOError{Err: fmt.Errorf("db: %w", err)})
 	}
-	seen := make(map[string]bool)
+	sameFile, err := configIsDatabase(file, c.DB)
+	if err != nil {
+		return fail(&ConfigIOError{Err: err})
+	}
+	if sameFile {
+		return fail(fmt.Errorf("db refers to the same file as the config: %s", c.DB))
+	}
+	seen := make(map[core.Source]map[string]os.FileInfo)
 	for i, input := range raw.Inputs {
 		var source core.Source
 		switch input.Source {
@@ -146,14 +159,44 @@ func loadConfig(nameOrPath string) (config, error) {
 		if err != nil {
 			return fail(&ConfigIOError{Err: fmt.Errorf("inputs[%d].root: %w", i, err)})
 		}
-		key := string(source) + "\x00" + root
-		if seen[key] {
+		roots := seen[source]
+		if roots == nil {
+			roots = make(map[string]os.FileInfo)
+			seen[source] = roots
+		}
+		if _, exists := roots[root]; exists {
 			continue
 		}
-		seen[key] = true
+		info, err := os.Stat(root)
+		if err != nil && !os.IsNotExist(err) {
+			return fail(&ConfigIOError{Err: fmt.Errorf("inputs[%d].root: %w", i, err)})
+		}
+		if info != nil {
+			for previousRoot, previousInfo := range roots {
+				if previousInfo != nil && os.SameFile(info, previousInfo) {
+					return fail(fmt.Errorf("inputs[%d].root: %q and %q refer to the same directory for source %q", i, previousRoot, root, input.Source))
+				}
+			}
+		}
+		roots[root] = info
 		c.Inputs = append(c.Inputs, core.Input{Source: source, Root: root, Name: input.Name})
 	}
 	return c, nil
+}
+
+func configIsDatabase(file *os.File, dbPath string) (bool, error) {
+	dbInfo, err := os.Stat(dbPath)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("stat database %s: %w", dbPath, err)
+	}
+	configInfo, err := file.Stat()
+	if err != nil {
+		return false, fmt.Errorf("stat config %s: %w", file.Name(), err)
+	}
+	return os.SameFile(configInfo, dbInfo), nil
 }
 
 func validateProjectAliases(groups map[string][]string) error {

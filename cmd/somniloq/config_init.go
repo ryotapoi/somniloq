@@ -22,7 +22,7 @@ Usage:
   somniloq config init [NAME] [--output PATH] [--db PATH]
 
 NAME defaults to default. Existing files, directories, and symlinks are refused.
-The database path must not be the config path or one of its parent directories.
+The database must not refer to the config file or one of its parent directories.
 Only the configuration is created; the database is not opened.
 
 Flags:`)
@@ -152,15 +152,25 @@ Flags:`)
 	if err != nil {
 		return 1, fmt.Errorf("create config: %w", err)
 	}
-	_, writeErr := file.Write(data)
-	closeErr := file.Close()
-	if writeErr != nil || closeErr != nil {
-		// Remove the partial file so a retry is not refused as an existing destination.
-		os.Remove(destination)
-		if writeErr != nil {
-			return 1, fmt.Errorf("write config: %w", writeErr)
+	overlap, err := configIsDatabase(file, resolvedDB)
+	if err == nil && !overlap {
+		if _, writeErr := file.Write(data); writeErr != nil {
+			err = fmt.Errorf("write config: %w", writeErr)
 		}
-		return 1, fmt.Errorf("close config: %w", closeErr)
+	}
+	closeErr := file.Close()
+	if overlap || err != nil || closeErr != nil {
+		if removeErr := os.Remove(destination); removeErr != nil {
+			return 1, fmt.Errorf("remove incomplete config: %w", removeErr)
+		}
+		if err != nil {
+			return 1, err
+		}
+		if closeErr != nil {
+			return 1, fmt.Errorf("close config: %w", closeErr)
+		}
+		fmt.Fprintf(errOut, "database destination overlaps config path: %s\n", resolvedDB)
+		return 2, nil
 	}
 	if _, err := fmt.Fprintln(out, destination); err != nil {
 		return 1, err

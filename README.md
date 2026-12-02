@@ -114,7 +114,7 @@ source = "cursor-agent"
 root = "~/.cursor/projects"
 ```
 
-Add more `[[inputs]]` entries for additional roots. The same source and resolved root are scanned once; input names are optional display labels and do not affect identity. Missing roots import zero files. Relative database and root paths resolve against the config's real parent directory, including when the config is a symlink. Only a leading `~` or `~/` expands to home; environment variables do not expand.
+Add more `[[inputs]]` entries for additional roots. Entries with the same source and identical resolved root paths are scanned once. If different resolved paths for the same source refer to the same directory, the config is rejected. Input names are optional display labels and do not affect identity. Missing roots import zero files. Relative database and root paths resolve against the config's real parent directory, including when the config is a symlink. A database path that refers to the config file is rejected when loading or creating a config. Only a leading `~` or `~/` expands to home; environment variables do not expand.
 
 `projectAliases` optionally groups renamed projects (`[projectAliases]` followed by `new-name = ["old-name"]`). Overlapping groups are rejected. `dayBoundary` optionally sets the logical day boundary in local time. Unknown keys and invalid values are errors. Legacy JSON is not discovered or converted; `excludeUserMessagePatterns` is no longer a config key. `show` no longer provides display-exclusion flags.
 

@@ -114,7 +114,7 @@ source = "cursor-agent"
 root = "~/.cursor/projects"
 ```
 
-追加 root は `[[inputs]]` を増やす。同じ source と実体 root は一回だけ走査する。name は任意の表示名で identity を変えない。未存在 root は0件。相対 db/root は設定の実体親 directory 基準で、設定 symlink も実体解決する。先頭 `~` または `~/` だけを home へ展開し、環境変数は展開しない。
+追加 root は `[[inputs]]` を増やす。source と解決後の root パスが一致する入力は一回だけ走査する。同じ source で解決後のパスが異なり、同じディレクトリを指す入力は設定エラーになる。name は任意の表示名で identity を変えない。未存在 root は0件。相対 db/root は設定の実体親 directory 基準で、設定 symlink も実体解決する。DB が設定ファイル自身を指す指定は、設定の読込時と作成時に拒否する。先頭 `~` または `~/` だけを home へ展開し、環境変数は展開しない。
 
 任意の `projectAliases` は改名したプロジェクトをまとめる（`[projectAliases]` の下に `new-name = ["old-name"]`）。グループの重複は拒否する。任意の `dayBoundary` はローカル時刻で論理日の開始を指定する。未知キー・不正値はエラー。旧 JSON は探索・変換せず、`excludeUserMessagePatterns` は設定キーとして受理しない。show の表示除外フラグも提供しない。
 
