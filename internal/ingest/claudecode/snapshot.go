@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,21 +16,22 @@ import (
 	"github.com/ryotapoi/somniloq/internal/ingest"
 )
 
-// FileSnapshot separates physical-file relation evidence from numbered text.
+// FileSnapshot tracks physical-file owners separately from numbered text.
 // Every pass reads the complete file, including unchanged non-text records.
 type FileSnapshot struct {
-	State        ingest.ImportState
-	Records      []ingest.NormalizedRecord
-	Titles       map[string]string
-	AgentNames   map[string]string
-	Failures     ingest.SnapshotFailures
-	Diagnostics  ingest.ProcessResult
-	OwnerParents map[string]string
+	State       ingest.ImportState
+	Records     []ingest.NormalizedRecord
+	Titles      map[string]string
+	AgentNames  map[string]string
+	Failures    ingest.SnapshotFailures
+	Diagnostics ingest.ProcessResult
+	Owners      map[string]struct{}
 }
 
 // BuildSnapshots performs Claude-specific interpretation before storage writes.
 // Direct-parent candidates never cross a physical file or a path root boundary.
-func (a Adapter) BuildSnapshots(root string, paths []string, importedAt string, expected map[string]*ingest.ImportState) ([]FileSnapshot, []error, []error) {
+// Parent updates use an empty value to clear a parent and omit unobserved children.
+func (a Adapter) BuildSnapshots(root string, paths []string, importedAt string, expected map[string]*ingest.ImportState) ([]FileSnapshot, map[string]string, []error, []error) {
 	sort.Strings(paths)
 	var files []FileSnapshot
 	var readErrors, diagnostics []error
@@ -42,7 +44,7 @@ func (a Adapter) BuildSnapshots(root string, paths []string, importedAt string, 
 			continue
 		}
 		sum := sha256.Sum256(data)
-		f := FileSnapshot{State: ingest.ImportState{JSONLPath: path, Source: ingest.SourceClaudeCode, FileSize: int64(len(data)), LastOffset: int64(len(data)), ContentHash: hex.EncodeToString(sum[:]), ImportedAt: importedAt}, Titles: map[string]string{}, AgentNames: map[string]string{}, OwnerParents: map[string]string{}}
+		f := FileSnapshot{State: ingest.ImportState{JSONLPath: path, Source: ingest.SourceClaudeCode, FileSize: int64(len(data)), LastOffset: int64(len(data)), ContentHash: hex.EncodeToString(sum[:]), ImportedAt: importedAt}, Titles: map[string]string{}, AgentNames: map[string]string{}, Owners: map[string]struct{}{}}
 		old := expected[path]
 		if old == nil || old.ContentHash != f.State.ContentHash {
 			f.Failures = ingest.NewSnapshotFailures(data, old)
@@ -163,16 +165,17 @@ func (a Adapter) BuildSnapshots(root string, paths []string, importedAt string, 
 	}
 	parents, relationDiagnostics := resolveParents(candidates)
 	diagnostics = append(diagnostics, relationDiagnostics...)
+	parentUpdates := map[string]string{}
 	firstBlocksByOwner := map[string]map[string][]string{}
 	for i := range files {
 		f := &files[i]
 		records := f.Records[:0]
 		for _, r := range f.Records {
 			identity := r.Session.Identity
-			if r.Session.RootIdentity != "" {
-				r.Session.ParentIdentity = parents[identity]
+			if parent, observed := parents[identity]; observed || r.Session.RootIdentity == "" {
+				parentUpdates[identity] = parent
 			}
-			f.OwnerParents[identity] = r.Session.ParentIdentity
+			f.Owners[identity] = struct{}{}
 			if strings.TrimSpace(r.Message.Content) != "" {
 				firstBlocks := firstBlocksByOwner[identity]
 				if firstBlocks == nil {
@@ -193,7 +196,7 @@ func (a Adapter) BuildSnapshots(root string, paths []string, importedAt string, 
 		clear(f.Records[len(records):])
 		f.Records = records
 	}
-	return files, readErrors, diagnostics
+	return files, parentUpdates, readErrors, diagnostics
 }
 
 func resolveParents(candidates map[string]map[string]bool) (map[string]string, []error) {
@@ -207,6 +210,7 @@ func resolveParents(candidates map[string]map[string]bool) (map[string]string, [
 	for _, child := range keys {
 		choices := candidates[child]
 		if len(choices) != 1 {
+			parents[child] = ""
 			diagnostics = append(diagnostics, fmt.Errorf("%s: conflicting direct parents; retained unresolved", child))
 			continue
 		}
@@ -214,31 +218,50 @@ func resolveParents(candidates map[string]map[string]bool) (map[string]string, [
 			parents[child] = parent
 		}
 	}
-	cyclic := map[string]bool{}
-	for _, child := range keys {
-		visited := map[string]bool{}
+	for _, child := range cyclicParents(parents) {
+		parents[child] = ""
+		diagnostics = append(diagnostics, cyclicParentDiagnostic(child))
+	}
+	return parents, diagnostics
+}
+
+// RejectNewParentCycles clears updates that would close a cycle through saved edges.
+func RejectNewParentCycles(updates, saved map[string]string) []error {
+	combined := maps.Clone(saved)
+	maps.Copy(combined, updates)
+	var diagnostics []error
+	for _, child := range cyclicParents(combined) {
+		if parent, observed := updates[child]; observed && parent != saved[child] {
+			updates[child] = ""
+			diagnostics = append(diagnostics, cyclicParentDiagnostic(child))
+		}
+	}
+	return diagnostics
+}
+
+func cyclicParentDiagnostic(child string) error {
+	return fmt.Errorf("%s: cyclic direct parent; retained unresolved", child)
+}
+
+func cyclicParents(parents map[string]string) []string {
+	var cyclic []string
+	visited := map[string]string{}
+	for child := range parents {
 		node := child
 		for node != "" {
-			if visited[node] {
-				start := node
-				for {
-					cyclic[node] = true
-					node = parents[node]
-					if node == start {
-						break
+			if start, seen := visited[node]; seen {
+				if start == child {
+					cyclic = append(cyclic, node)
+					for next := parents[node]; next != node; next = parents[next] {
+						cyclic = append(cyclic, next)
 					}
 				}
 				break
 			}
-			visited[node] = true
+			visited[node] = child
 			node = parents[node]
 		}
 	}
-	for _, child := range keys {
-		if cyclic[child] {
-			delete(parents, child)
-			diagnostics = append(diagnostics, fmt.Errorf("%s: cyclic direct parent; retained unresolved", child))
-		}
-	}
-	return parents, diagnostics
+	sort.Strings(cyclic)
+	return cyclic
 }

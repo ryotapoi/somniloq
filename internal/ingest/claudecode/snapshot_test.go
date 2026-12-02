@@ -47,7 +47,7 @@ func TestBuildSnapshotsReusesRepositoryPerCWDWithinPass(t *testing.T) {
 		return repositories[cwd]
 	})
 	for pass := 1; pass <= 2; pass++ {
-		files, readErrors, diagnostics := adapter.BuildSnapshots(root, paths, "now", nil)
+		files, _, readErrors, diagnostics := adapter.BuildSnapshots(root, paths, "now", nil)
 		if len(readErrors) != 0 || len(diagnostics) != 0 || len(files) != len(paths) {
 			t.Fatalf("files=%d readErrors=%v diagnostics=%v", len(files), readErrors, diagnostics)
 		}
@@ -79,9 +79,9 @@ func TestResolveParents(t *testing.T) {
 		diagnostics int
 	}{
 		{"one", map[string]map[string]bool{"child": {"root": true}}, map[string]string{"child": "root"}, 0},
-		{"conflict", map[string]map[string]bool{"child": {"root": true, "sibling": true}}, map[string]string{}, 1},
-		{"cycle", map[string]map[string]bool{"a": {"b": true}, "b": {"a": true}, "leaf": {"a": true}}, map[string]string{"leaf": "a"}, 2},
-		{"self", map[string]map[string]bool{"a": {"a": true}}, map[string]string{}, 1},
+		{"conflict", map[string]map[string]bool{"child": {"root": true, "sibling": true}}, map[string]string{"child": ""}, 1},
+		{"cycle", map[string]map[string]bool{"a": {"b": true}, "b": {"a": true}, "leaf": {"a": true}}, map[string]string{"a": "", "b": "", "leaf": "a"}, 2},
+		{"self", map[string]map[string]bool{"a": {"a": true}}, map[string]string{"a": ""}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, diagnostics := resolveParents(tc.candidates)
@@ -128,7 +128,7 @@ func TestPhysicalParentEvidenceBoundaries(t *testing.T) {
 				}
 				paths = append(paths, siblingPath)
 			}
-			files, errors, _ := NewAdapter(func(cwd string) string { return cwd }).BuildSnapshots(root, paths, "now", nil)
+			files, updates, errors, _ := NewAdapter(func(cwd string) string { return cwd }).BuildSnapshots(root, paths, "now", nil)
 			if len(errors) > 0 {
 				t.Fatal(errors)
 			}
@@ -137,18 +137,15 @@ func TestPhysicalParentEvidenceBoundaries(t *testing.T) {
 				for _, r := range f.Records {
 					if r.Session.Identity == `["r","child"]` {
 						found = true
-						want := ""
-						if tc.parent {
-							want = `["r"]`
-						}
-						if r.Session.ParentIdentity != want {
-							t.Fatalf("parent=%q want=%q", r.Session.ParentIdentity, want)
-						}
 					}
 				}
 			}
 			if !found {
 				t.Fatal("missing child")
+			}
+			parent, observed := updates[`["r","child"]`]
+			if observed != tc.parent || (observed && parent != `["r"]`) {
+				t.Fatalf("child parent=%q observed=%t, want parent observed=%t", parent, observed, tc.parent)
 			}
 		})
 	}
@@ -161,7 +158,7 @@ func TestBuildSnapshotsCursorDiagnostics(t *testing.T) {
 	if err := os.WriteFile(path, []byte("bad\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	files, readErrors, _ := adapter.BuildSnapshots(root, []string{path}, "before", nil)
+	files, _, readErrors, _ := adapter.BuildSnapshots(root, []string{path}, "before", nil)
 	if len(readErrors) != 0 || len(files) != 1 {
 		t.Fatalf("files=%v errors=%v", files, readErrors)
 	}
@@ -184,7 +181,7 @@ func TestBuildSnapshotsCursorDiagnostics(t *testing.T) {
 			if tc.full {
 				expected = nil
 			}
-			files, readErrors, _ := adapter.BuildSnapshots(root, []string{path}, "after", expected)
+			files, _, readErrors, _ := adapter.BuildSnapshots(root, []string{path}, "after", expected)
 			if len(readErrors) != 0 || len(files) != 1 {
 				t.Fatalf("files=%v errors=%v", files, readErrors)
 			}

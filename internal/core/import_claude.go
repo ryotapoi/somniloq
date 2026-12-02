@@ -31,7 +31,7 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 			expected[path] = old
 		}
 	}
-	files, readErrors, diagnostics := adapter.BuildSnapshots(root, paths, importedAt, expected)
+	files, parentUpdates, readErrors, diagnostics := adapter.BuildSnapshots(root, paths, importedAt, expected)
 	result.Errors = append(result.Errors, readErrors...)
 	result.addUnparsedDiagnostics(diagnostics)
 	result.FilesFailed = len(readErrors)
@@ -49,7 +49,7 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 	for _, f := range files {
 		if fileChanged(f.State) {
 			result.FilesImported++
-			for identity := range f.OwnerParents {
+			for identity := range f.Owners {
 				changed[identity] = true
 			}
 			pr := f.Diagnostics
@@ -112,10 +112,18 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 			}
 		}
 	} else {
-		// Replace only changed owners; unchanged original text keeps imported_at.
-		for identity := range changed {
-			if err = deleteClaudeOwnerForReplacement(tx, inputID, identity, owners[identity].retainedUUIDs); err != nil {
-				break
+		var savedParents map[string]string
+		savedParents, err = savedClaudeParents(tx, inputID)
+		if err == nil {
+			result.addUnparsedDiagnostics(claudecode.RejectNewParentCycles(parentUpdates, savedParents))
+			// Replace only changed owners; unchanged original text keeps imported_at.
+			for identity := range changed {
+				if _, observed := parentUpdates[identity]; !observed && savedParents[identity] != "" {
+					parentUpdates[identity] = savedParents[identity]
+				}
+				if err = deleteClaudeOwnerForReplacement(tx, inputID, identity, owners[identity].retainedUUIDs); err != nil {
+					break
+				}
 			}
 		}
 	}
@@ -127,8 +135,6 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 			if !changed[r.Session.Identity] {
 				continue
 			}
-			// Relations are replaced below after all conversations have been saved.
-			r.Session.ParentIdentity = ""
 			if err = ingest.PersistMessage(t, &r, importedAt); err != nil {
 				break
 			}
@@ -158,21 +164,15 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 		if err != nil {
 			break
 		}
-		if len(f.OwnerParents) > 0 && fileChanged(f.State) {
+		if len(f.Owners) > 0 && fileChanged(f.State) {
 			err = t.UpsertImportState(f.State)
-		} else if len(f.OwnerParents) == 0 && f.Failures.Count == 0 {
+		} else if len(f.Owners) == 0 && f.Failures.Count == 0 {
 			_, err = tx.Exec(`DELETE FROM import_state WHERE input_id=? AND jsonl_path=?`, inputID, f.State.JSONLPath)
 		}
 	}
 	if err == nil {
-		for _, f := range files {
-			for identity, parent := range f.OwnerParents {
-				// Clearing is essential when new evidence makes an earlier edge uncertain.
-				if _, err = tx.Exec(`UPDATE sessions SET parent_identity=?, imported_at=CASE WHEN parent_identity<>? THEN ? ELSE imported_at END WHERE input_id=? AND identity=?`, parent, parent, importedAt, inputID, identity); err != nil {
-					break
-				}
-			}
-			if err != nil {
+		for identity, parent := range parentUpdates {
+			if _, err = tx.Exec(`UPDATE sessions SET parent_identity=?, imported_at=CASE WHEN parent_identity<>? THEN ? ELSE imported_at END WHERE input_id=? AND identity=?`, parent, parent, importedAt, inputID, identity); err != nil {
 				break
 			}
 		}
@@ -187,6 +187,23 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 		result.FilesSkipped = 0
 	}
 	return result, nil
+}
+
+func savedClaudeParents(tx *writeTx, inputID int64) (map[string]string, error) {
+	rows, err := tx.Query(`SELECT identity, parent_identity FROM sessions WHERE input_id=? AND parent_identity<>''`, inputID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	parents := map[string]string{}
+	for rows.Next() {
+		var identity, parent string
+		if err := rows.Scan(&identity, &parent); err != nil {
+			return nil, err
+		}
+		parents[identity] = parent
+	}
+	return parents, rows.Err()
 }
 
 type claudeOwnerSnapshot struct {

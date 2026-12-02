@@ -111,6 +111,87 @@ func claudeResult(id, agent string) string {
 	return `{"type":"user","uuid":"result-` + id + `","sessionId":"r","toolUseResult":{"agentId":"` + agent + `"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"` + id + `"}]}}` + "\n"
 }
 
+func TestClaudeKeepsConfirmedParentAfterParentLogDeletion(t *testing.T) {
+	root := testTempDir(t)
+	db := testDB(t)
+	const parentLog = "p/r.jsonl"
+	const childLog = "p/r/subagents/agent-child.jsonl"
+	child := claudeBody("child", "child")
+	writeClaude(t, root, parentLog, claudeCall("a")+claudeResult("a", "child"))
+	writeClaude(t, root, childLog, child)
+	importClaudeTest(t, db, root)
+	parentREF, childREF := claudeREF(root, "r"), claudeREF(root, "r", "child")
+	assertParent := func(t *testing.T) *SessionRow {
+		t.Helper()
+		session, err := db.LookupSessionREF(childREF)
+		must(t, err)
+		if session == nil || session.ParentREF != parentREF {
+			t.Fatalf("child=%+v, want parent REF %q", session, parentREF)
+		}
+		return session
+	}
+	assertParent(t)
+	must(t, os.Remove(filepath.Join(root, parentLog)))
+	t.Run("unchanged child", func(t *testing.T) {
+		result := importClaudeTest(t, db, root)
+		if result.FilesScanned != 1 || result.FilesSkipped != 1 || result.FilesImported != 0 {
+			t.Fatalf("import=%+v", result)
+		}
+		assertParent(t)
+	})
+	t.Run("appended child", func(t *testing.T) {
+		const appended = `{"type":"assistant","uuid":"new","sessionId":"r","agentId":"child","message":{"role":"assistant","content":"new"}}` + "\n"
+		writeClaude(t, root, childLog, child+appended)
+		result := importClaudeTest(t, db, root)
+		if result.FilesScanned != 1 || result.FilesImported != 1 || result.FilesSkipped != 0 {
+			t.Fatalf("import=%+v", result)
+		}
+		session := assertParent(t)
+		messages, err := db.GetIdentityMessages(session.InputID, session.Source, session.Identity)
+		must(t, err)
+		if len(messages) != 2 || messages[0].Content != " child \n\n\nend" || messages[1].Content != "new" {
+			t.Fatalf("messages=%+v", messages)
+		}
+	})
+}
+
+func TestClaudeRejectsNewParentCycleThroughSavedEdge(t *testing.T) {
+	root := testTempDir(t)
+	db := testDB(t)
+	const aLog = "p/r/subagents/agent-a.jsonl"
+	const bParentLog = "p/r/subagents/agent-b.jsonl"
+	const bBodyLog = "q/r/subagents/agent-b.jsonl"
+	evidence := func(parent, child string) string {
+		return strings.ReplaceAll(claudeCall(parent)+claudeResult(parent, child), `"sessionId":"r"`, `"sessionId":"r","agentId":"`+parent+`"`)
+	}
+	a := claudeBody("a", "a")
+	writeClaude(t, root, aLog, a)
+	writeClaude(t, root, bParentLog, evidence("b", "a"))
+	writeClaude(t, root, bBodyLog, claudeBody("b", "b"))
+	importClaudeTest(t, db, root)
+	aREF, bREF := claudeREF(root, "r", "a"), claudeREF(root, "r", "b")
+	assertParents := func() {
+		t.Helper()
+		a, err := db.LookupSessionREF(aREF)
+		must(t, err)
+		b, err := db.LookupSessionREF(bREF)
+		must(t, err)
+		if a == nil || a.ParentREF != bREF || b == nil || b.ParentREF != "" {
+			t.Fatalf("a=%+v, b=%+v, want a's parent to be b and b to have no parent", a, b)
+		}
+	}
+	assertParents()
+	must(t, os.Remove(filepath.Join(root, bParentLog)))
+	writeClaude(t, root, aLog, a+evidence("a", "b"))
+	for range 2 {
+		result := importClaudeTest(t, db, root)
+		if len(result.UnparsedDiagnostics) != 1 || result.UnparsedDiagnostics[0].Error() != `["r","b"]: cyclic direct parent; retained unresolved` {
+			t.Fatalf("diagnostics=%v", result.UnparsedDiagnostics)
+		}
+		assertParents()
+	}
+}
+
 func TestClaudeDuplicateUUIDKeepsFirstBodyAndDenseNumbers(t *testing.T) {
 	root := testTempDir(t)
 	db := testDB(t)
