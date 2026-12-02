@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -108,6 +109,97 @@ func claudeCall(id string) string {
 }
 func claudeResult(id, agent string) string {
 	return `{"type":"user","uuid":"result-` + id + `","sessionId":"r","toolUseResult":{"agentId":"` + agent + `"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"` + id + `"}]}}` + "\n"
+}
+
+func TestClaudeDuplicateUUIDKeepsFirstBodyAndDenseNumbers(t *testing.T) {
+	root := testTempDir(t)
+	db := testDB(t)
+	const log = "p/r.jsonl"
+	record := func(session, uuid, content string) string {
+		return fmt.Sprintf("{\"type\":\"user\",\"uuid\":%q,\"sessionId\":%q,\"message\":{\"role\":\"user\",\"content\":%s}}\n", uuid, session, content)
+	}
+	const first = `[{"type":"text","text":" alpha "},{"type":"text","text":"beta"}]`
+	writeClaude(t, root, log, record("r", "same", `"  "`)+
+		record("r", "same", first)+
+		record("r", "same", first)+
+		record("r", "same", `" alpha \n\nbeta"`)+
+		record("r", "same", `[{"type":"text","text":"alpha"},{"type":"text","text":"beta"}]`)+
+		record("r", "next", `"last"`)+
+		record("other", "same", `"independent"`))
+	result := importClaudeTest(t, db, root)
+	if result.UnparsedLines != 0 || len(result.UnparsedDiagnostics) != 2 {
+		t.Fatalf("result=%+v", result)
+	}
+	for i, line := range []int{4, 5} {
+		want := fmt.Sprintf("%s:%d: duplicate UUID %q", filepath.Join(root, log), line, "same")
+		if !strings.Contains(result.UnparsedDiagnostics[i].Error(), want) {
+			t.Fatalf("diagnostic=%v, want %q", result.UnparsedDiagnostics[i], want)
+		}
+	}
+	for _, tc := range []struct {
+		owner, content string
+		count, line    int
+	}{
+		{"r", " alpha \n\nbeta", 2, 2},
+		{"other", "independent", 1, 7},
+	} {
+		session, err := db.LookupSessionREF(claudeREF(root, tc.owner))
+		must(t, err)
+		if session == nil {
+			t.Fatalf("missing owner %q", tc.owner)
+		}
+		rows, err := db.GetIdentityMessages(session.InputID, session.Source, session.Identity)
+		must(t, err)
+		if len(rows) != tc.count || rows[0].UUID != "same" || rows[0].Content != tc.content || rows[0].Number != 1 || rows[0].OriginLine != tc.line {
+			t.Fatalf("owner %s messages=%+v", tc.owner, rows)
+		}
+		if tc.owner == "r" && (!reflect.DeepEqual(rows[0].Blocks, []string{" alpha ", "beta"}) || rows[1].UUID != "next" || rows[1].Content != "last" || rows[1].Number != 2) {
+			t.Fatalf("original body and next number: %+v", rows)
+		}
+	}
+}
+
+func TestClaudeChangedDuplicateOnlyFileRebuildsOwnerAndAdvancesCursor(t *testing.T) {
+	root := testTempDir(t)
+	db := testDB(t)
+	const first = `{"type":"user","uuid":"same","sessionId":"r","message":{"role":"user","content":"first"}}` + "\n"
+	const last = `{"type":"user","uuid":"last","sessionId":"r","message":{"role":"user","content":"last"}}` + "\n"
+	writeClaude(t, root, "p/1.jsonl", first)
+	writeClaude(t, root, "p/2.jsonl", first)
+	writeClaude(t, root, "p/3.jsonl", last)
+	initial := importClaudeTest(t, db, root)
+	if initial.FilesImported != 3 || len(initial.UnparsedDiagnostics) != 0 {
+		t.Fatalf("initial import=%+v", initial)
+	}
+	session, err := db.LookupSessionREF(claudeREF(root, "r"))
+	must(t, err)
+	if session == nil {
+		t.Fatal("missing owner r")
+	}
+	// A database from before the fix has a gap from the cross-file duplicate.
+	_, err = db.db.Exec(`UPDATE messages SET number=3 WHERE input_id=? AND identity=? AND uuid='last'`, session.InputID, session.Identity)
+	must(t, err)
+
+	const changedDuplicate = `{"type":"user","uuid":"same","sessionId":"r","message":{"role":"user","content":"different"}}` + "\n"
+	writeClaude(t, root, "p/2.jsonl", changedDuplicate)
+	changed := importClaudeTest(t, db, root)
+	if changed.FilesImported != 1 || changed.FilesSkipped != 2 || len(changed.UnparsedDiagnostics) != 1 {
+		t.Fatalf("changed import=%+v", changed)
+	}
+	rows, err := db.GetIdentityMessages(session.InputID, session.Source, session.Identity)
+	must(t, err)
+	if len(rows) != 2 || rows[0].Content != "first" || rows[0].Number != 1 || rows[0].OriginPath != "p/1.jsonl" || rows[1].Content != "last" || rows[1].Number != 2 {
+		t.Fatalf("renumbered messages=%+v", rows)
+	}
+	state, err := db.GetImportState(session.InputID, filepath.Join(root, "p/2.jsonl"))
+	must(t, err)
+	if state == nil || state.LastOffset != int64(len(changedDuplicate)) {
+		t.Fatalf("cursor=%+v", state)
+	}
+	unchanged := importClaudeTest(t, db, root)
+	if unchanged.FilesImported != 0 || unchanged.FilesSkipped != 3 {
+		t.Fatalf("unchanged import=%+v", unchanged)
+	}
 }
 
 func TestClaudeChangedIDPreservesHistoryUntilFull(t *testing.T) {

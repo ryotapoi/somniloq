@@ -26,7 +26,7 @@ func TestBuildSnapshotsReusesRepositoryPerCWDWithinPass(t *testing.T) {
 		var data []byte
 		for i, input := range inputs {
 			record, err := json.Marshal(RawRecord{
-				Type: input.role, UUID: string(rune('a' + i)), SessionID: "session",
+				Type: input.role, UUID: filepath.Base(path) + string(rune('a'+i)), SessionID: "session",
 				CWD: input.cwd, GitBranch: input.branch,
 				Message: json.RawMessage(`{"role":"` + input.role + `","content":"text"}`),
 			})

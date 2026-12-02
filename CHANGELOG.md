@@ -2,6 +2,12 @@
 
 English · [日本語](CHANGELOG.ja.md)
 
+## Unreleased
+
+### Fixed
+
+- Claude Code import keeps the first non-empty message for each UUID in a conversation and reports later copies with different text. Every duplicate shifts subsequent message numbers down by one. Changed conversations are renumbered on their next import. Unchanged conversations may keep existing gaps and retain their text. Run `import --full` if you want to normalize the numbers in existing conversations.
+
 ## v0.14.7 — 2026-12-02
 
 ### Fixed

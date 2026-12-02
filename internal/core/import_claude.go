@@ -49,8 +49,8 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 	for _, f := range files {
 		if fileChanged(f.State) {
 			result.FilesImported++
-			for _, r := range f.Records {
-				changed[r.Session.Identity] = true
+			for identity := range f.OwnerParents {
+				changed[identity] = true
 			}
 			pr := f.Diagnostics
 			result.UnparsedLines += pr.UnparsedLines
@@ -158,15 +158,15 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 		if err != nil {
 			break
 		}
-		if len(f.Records) > 0 && fileChanged(f.State) {
+		if len(f.OwnerParents) > 0 && fileChanged(f.State) {
 			err = t.UpsertImportState(f.State)
-		} else if len(f.Records) == 0 && f.Failures.Count == 0 {
+		} else if len(f.OwnerParents) == 0 && f.Failures.Count == 0 {
 			_, err = tx.Exec(`DELETE FROM import_state WHERE input_id=? AND jsonl_path=?`, inputID, f.State.JSONLPath)
 		}
 	}
 	if err == nil {
 		for _, f := range files {
-			for identity, parent := range f.Parents {
+			for identity, parent := range f.OwnerParents {
 				// Clearing is essential when new evidence makes an earlier edge uncertain.
 				if _, err = tx.Exec(`UPDATE sessions SET parent_identity=?, imported_at=CASE WHEN parent_identity<>? THEN ? ELSE imported_at END WHERE input_id=? AND identity=?`, parent, parent, importedAt, inputID, identity); err != nil {
 					break

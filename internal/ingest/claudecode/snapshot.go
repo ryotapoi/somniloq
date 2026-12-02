@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -17,13 +18,13 @@ import (
 // FileSnapshot separates physical-file relation evidence from numbered text.
 // Every pass reads the complete file, including unchanged non-text records.
 type FileSnapshot struct {
-	State       ingest.ImportState
-	Records     []ingest.NormalizedRecord
-	Titles      map[string]string
-	AgentNames  map[string]string
-	Failures    ingest.SnapshotFailures
-	Diagnostics ingest.ProcessResult
-	Parents     map[string]string
+	State        ingest.ImportState
+	Records      []ingest.NormalizedRecord
+	Titles       map[string]string
+	AgentNames   map[string]string
+	Failures     ingest.SnapshotFailures
+	Diagnostics  ingest.ProcessResult
+	OwnerParents map[string]string
 }
 
 // BuildSnapshots performs Claude-specific interpretation before storage writes.
@@ -41,7 +42,7 @@ func (a Adapter) BuildSnapshots(root string, paths []string, importedAt string, 
 			continue
 		}
 		sum := sha256.Sum256(data)
-		f := FileSnapshot{State: ingest.ImportState{JSONLPath: path, Source: ingest.SourceClaudeCode, FileSize: int64(len(data)), LastOffset: int64(len(data)), ContentHash: hex.EncodeToString(sum[:]), ImportedAt: importedAt}, Titles: map[string]string{}, AgentNames: map[string]string{}, Parents: map[string]string{}}
+		f := FileSnapshot{State: ingest.ImportState{JSONLPath: path, Source: ingest.SourceClaudeCode, FileSize: int64(len(data)), LastOffset: int64(len(data)), ContentHash: hex.EncodeToString(sum[:]), ImportedAt: importedAt}, Titles: map[string]string{}, AgentNames: map[string]string{}, OwnerParents: map[string]string{}}
 		old := expected[path]
 		if old == nil || old.ContentHash != f.State.ContentHash {
 			f.Failures = ingest.NewSnapshotFailures(data, old)
@@ -162,20 +163,35 @@ func (a Adapter) BuildSnapshots(root string, paths []string, importedAt string, 
 	}
 	parents, relationDiagnostics := resolveParents(candidates)
 	diagnostics = append(diagnostics, relationDiagnostics...)
-	numbers := map[string]int{}
+	firstBlocksByOwner := map[string]map[string][]string{}
 	for i := range files {
 		f := &files[i]
-		for j := range f.Records {
-			r := &f.Records[j]
+		records := f.Records[:0]
+		for _, r := range f.Records {
+			identity := r.Session.Identity
 			if r.Session.RootIdentity != "" {
-				r.Session.ParentIdentity = parents[r.Session.Identity]
+				r.Session.ParentIdentity = parents[identity]
 			}
-			f.Parents[r.Session.Identity] = r.Session.ParentIdentity
+			f.OwnerParents[identity] = r.Session.ParentIdentity
 			if strings.TrimSpace(r.Message.Content) != "" {
-				numbers[r.Session.Identity]++
-				r.Message.Number = numbers[r.Session.Identity]
+				firstBlocks := firstBlocksByOwner[identity]
+				if firstBlocks == nil {
+					firstBlocks = map[string][]string{}
+					firstBlocksByOwner[identity] = firstBlocks
+				}
+				if blocks, exists := firstBlocks[r.Message.UUID]; exists {
+					if len(diagnostics) < ingest.MaxUnparsedDiagnostics && !slices.Equal(blocks, r.Message.Blocks) {
+						diagnostics = append(diagnostics, fmt.Errorf("%s:%d: duplicate UUID %q has different body text", f.State.JSONLPath, r.Message.OriginLine, r.Message.UUID))
+					}
+					continue
+				}
+				firstBlocks[r.Message.UUID] = r.Message.Blocks
+				r.Message.Number = len(firstBlocks)
 			}
+			records = append(records, r)
 		}
+		clear(f.Records[len(records):])
+		f.Records = records
 	}
 	return files, readErrors, diagnostics
 }
