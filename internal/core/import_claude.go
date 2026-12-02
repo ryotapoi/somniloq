@@ -2,9 +2,10 @@ package core
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"path/filepath"
 	"reflect"
-	"strings"
 
 	"github.com/ryotapoi/somniloq/internal/ingest"
 	"github.com/ryotapoi/somniloq/internal/ingest/claudecode"
@@ -58,9 +59,9 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 			result.FilesSkipped++
 		}
 	}
+	owners := make(map[string]*claudeOwnerSnapshot, len(changed))
 	if !full && len(changed) > 0 {
 		// Metadata-only files can still change an owner found in another file.
-		owners := make(map[string]*claudeOwnerSnapshot, len(changed))
 		for identity := range changed {
 			owners[identity] = &claudeOwnerSnapshot{}
 		}
@@ -83,8 +84,13 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 				}
 			}
 		}
-		for identity := range changed {
-			unchanged, err := claudeOwnerUnchanged(db, inputID, identity, owners[identity])
+		for identity, owner := range owners {
+			saved, err := db.GetIdentityMessages(inputID, SourceClaudeCode, identity)
+			if err != nil {
+				return nil, err
+			}
+			expectedMessages := owner.retainMissingMessages(saved, root, expected)
+			unchanged, err := claudeOwnerUnchanged(db, inputID, identity, owner, expectedMessages, saved)
 			if err != nil {
 				return nil, err
 			}
@@ -108,10 +114,7 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 	} else {
 		// Replace only changed owners; unchanged original text keeps imported_at.
 		for identity := range changed {
-			if _, err = tx.Exec(`DELETE FROM messages WHERE input_id=? AND identity=?`, inputID, identity); err != nil {
-				break
-			}
-			if _, err = tx.Exec(`DELETE FROM sessions WHERE input_id=? AND identity=?`, inputID, identity); err != nil {
+			if err = deleteClaudeOwnerForReplacement(tx, inputID, identity, owners[identity].retainedUUIDs); err != nil {
 				break
 			}
 		}
@@ -187,14 +190,69 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 }
 
 type claudeOwnerSnapshot struct {
-	records []*ingest.NormalizedRecord
-	titles  []string
-	names   []string
+	records       []*ingest.NormalizedRecord
+	titles        []string
+	names         []string
+	retainedUUIDs []string
+}
+
+func (owner *claudeOwnerSnapshot) retainMissingMessages(saved []MessageRow, root string, scanned map[string]*ImportState) []MessageRow {
+	messages := make([]MessageRow, 0, len(saved))
+	seen := make(map[string]bool, len(saved))
+	var nextNumber int
+	for _, row := range saved {
+		if _, present := scanned[filepath.Join(root, filepath.FromSlash(row.OriginPath))]; present {
+			continue
+		}
+		messages = append(messages, row)
+		owner.retainedUUIDs = append(owner.retainedUUIDs, row.UUID)
+		seen[row.UUID] = true
+		nextNumber = max(nextNumber, row.Number)
+	}
+	for _, r := range owner.records {
+		m := &r.Message
+		if m.Number == 0 || seen[m.UUID] {
+			continue
+		}
+		seen[m.UUID] = true
+		if len(owner.retainedUUIDs) > 0 {
+			nextNumber++
+			m.Number = nextNumber
+		}
+		messages = append(messages, MessageRow{UUID: m.UUID, Role: m.Role, Content: m.Content, Timestamp: m.Timestamp, Blocks: m.Blocks, Number: m.Number, OriginPath: m.OriginPath, OriginLine: m.OriginLine, PayloadID: m.PayloadID, Provenance: "source_record"})
+	}
+	return messages
+}
+
+func deleteClaudeOwnerForReplacement(tx *writeTx, inputID int64, identity string, retainedUUIDs []string) error {
+	if len(retainedUUIDs) == 0 {
+		if _, err := tx.Exec(`DELETE FROM messages WHERE input_id=? AND identity=?`, inputID, identity); err != nil {
+			return err
+		}
+	} else {
+		retained, err := json.Marshal(retainedUUIDs)
+		if err != nil {
+			return err
+		}
+		// Retained messages still reference the session; SQLite checks the
+		// replacement session at commit and resets deferral at transaction end.
+		if _, err := tx.Exec(`PRAGMA defer_foreign_keys=ON`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM messages WHERE input_id=? AND identity=? AND uuid NOT IN (SELECT value FROM json_each(?))`, inputID, identity, string(retained)); err != nil {
+			return err
+		}
+	}
+	_, err := tx.Exec(`DELETE FROM sessions WHERE input_id=? AND identity=?`, inputID, identity)
+	return err
 }
 
 // Non-text appendages may change a file hash without changing stored owner text
 // or metadata. Their cursor and relation evidence still participate in the pass.
-func claudeOwnerUnchanged(db *DB, inputID int64, identity string, owner *claudeOwnerSnapshot) (bool, error) {
+func claudeOwnerUnchanged(db *DB, inputID int64, identity string, owner *claudeOwnerSnapshot, expected, saved []MessageRow) (bool, error) {
+	if !reflect.DeepEqual(expected, saved) {
+		return false, nil
+	}
 	var sessionID, cwd, repo, branch, version, title, name string
 	err := db.db.QueryRow(`SELECT session_id,COALESCE(cwd,''),COALESCE(repo_path,''),COALESCE(git_branch,''),COALESCE(version,''),COALESCE(custom_title,''),COALESCE(agent_name,'') FROM sessions WHERE input_id=? AND identity=?`, inputID, identity).Scan(&sessionID, &cwd, &repo, &branch, &version, &title, &name)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -203,15 +261,10 @@ func claudeOwnerUnchanged(db *DB, inputID int64, identity string, owner *claudeO
 	if err != nil {
 		return false, err
 	}
-	var expected []MessageRow
 	for _, r := range owner.records {
 		meta := r.Session
 		if meta.SessionID != sessionID || (meta.CWD != "" && meta.CWD != cwd) || (meta.RepoPath != "" && meta.RepoPath != repo) || (meta.GitBranch != "" && meta.GitBranch != branch) || (meta.Version != "" && meta.Version != version) {
 			return false, nil
-		}
-		m := r.Message
-		if strings.TrimSpace(m.Content) != "" {
-			expected = append(expected, MessageRow{UUID: m.UUID, Role: m.Role, Content: m.Content, Timestamp: m.Timestamp, Blocks: m.Blocks, Number: m.Number, OriginPath: m.OriginPath, OriginLine: m.OriginLine, PayloadID: m.PayloadID, Provenance: "source_record"})
 		}
 	}
 	for _, t := range owner.titles {
@@ -224,15 +277,5 @@ func claudeOwnerUnchanged(db *DB, inputID int64, identity string, owner *claudeO
 			return false, nil
 		}
 	}
-	if len(owner.records) == 0 {
-		return false, nil
-	}
-	messages, err := db.GetIdentityMessages(inputID, SourceClaudeCode, identity)
-	if err != nil {
-		return false, err
-	}
-	if len(expected) == 0 && len(messages) == 0 {
-		return true, nil
-	}
-	return reflect.DeepEqual(expected, messages), nil
+	return len(owner.records) > 0, nil
 }

@@ -408,8 +408,114 @@ func TestClaudeIncompleteSnapshotRetainsOwnerAndCursors(t *testing.T) {
 	importClaudeTest(t, db, root)
 	after, err := db.GetMessages(inputID, SourceClaudeCode, "r")
 	must(t, err)
-	if len(after) != 3 || after[0].UUID != "first" || after[1].UUID != "new" || after[2].UUID != "second" {
+	if len(after) != 3 || after[0].UUID != "first" || after[0].Number != 1 || after[1].UUID != "new" || after[1].Number != 2 || after[2].UUID != "second" || after[2].Number != 3 {
 		t.Fatalf("recovered originals=%+v", after)
+	}
+	result, err := Import(db, ImportOptions{Full: true, Inputs: []Input{{Source: SourceClaudeCode, Root: root}}})
+	must(t, err)
+	if len(result.Errors) > 0 {
+		t.Fatalf("full=%+v", result)
+	}
+	fullMessages, err := db.GetMessages(inputID, SourceClaudeCode, "r")
+	must(t, err)
+	if !reflect.DeepEqual(after, fullMessages) {
+		t.Fatalf("delta messages=%+v full messages=%+v", after, fullMessages)
+	}
+}
+
+func TestClaudeAppendRetainsMissingFileMessages(t *testing.T) {
+	root := testTempDir(t)
+	db, err := OpenDB(filepath.Join(testTempDir(t), "history.db"))
+	must(t, err)
+	t.Cleanup(func() { db.Close() })
+	firstTime, appendTime, blankTime := "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z", "2026-01-03T00:00:00Z"
+	priorClock := timeNow
+	timeNow = func() string { return firstTime }
+	defer func() { timeNow = priorClock }()
+	const firstPath, missingPath = "p1/r.jsonl", "p2/r.jsonl"
+	const first = `{"type":"user","uuid":"first","sessionId":"r","message":{"role":"user","content":"first message"}}` + "\n"
+	const missing = `{"type":"assistant","uuid":"missing","sessionId":"r","timestamp":"2025-12-31T23:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"deleted log only"},{"type":"text","text":" second block "}]}}` + "\n"
+	const appended = `{"type":"user","uuid":"appended","sessionId":"r","message":{"role":"user","content":"appended message"}}` + "\n"
+	writeClaude(t, root, firstPath, first)
+	writeClaude(t, root, missingPath, missing)
+	importClaudeTest(t, db, root)
+
+	session, err := db.LookupSessionREF(claudeREF(root, "r"))
+	must(t, err)
+	if session == nil {
+		t.Fatal("missing imported owner")
+	}
+	readMessages := func() []MessageRow {
+		t.Helper()
+		rows, err := db.GetIdentityMessages(session.InputID, session.Source, session.Identity)
+		must(t, err)
+		return rows
+	}
+	before := readMessages()
+	if len(before) != 2 || before[1].UUID != "missing" || before[1].Number != 2 || before[1].OriginPath != missingPath || before[1].OriginLine != 1 {
+		t.Fatalf("seed messages=%+v", before)
+	}
+	must(t, os.Remove(filepath.Join(root, missingPath)))
+	timeNow = func() string { return appendTime }
+	writeClaude(t, root, firstPath, first+appended)
+	inputs := []Input{{Source: SourceClaudeCode, Root: root}}
+	stateBefore, err := db.GetImportState(session.InputID, filepath.Join(root, firstPath))
+	must(t, err)
+	_, err = db.db.Exec(`CREATE TRIGGER fail_append BEFORE INSERT ON messages WHEN NEW.uuid='appended' BEGIN SELECT RAISE(ABORT,'injected failure'); END`)
+	must(t, err)
+	failed, err := Import(db, ImportOptions{Inputs: inputs})
+	must(t, err)
+	stateAfterFailure, err := db.GetImportState(session.InputID, filepath.Join(root, firstPath))
+	must(t, err)
+	if got := readMessages(); len(failed.Errors) != 1 || !reflect.DeepEqual(got, before) || !reflect.DeepEqual(stateAfterFailure, stateBefore) {
+		t.Fatalf("failed replacement=%+v, messages=%+v, state=%+v", failed, got, stateAfterFailure)
+	}
+	_, err = db.db.Exec(`DROP TRIGGER fail_append`)
+	must(t, err)
+	importClaudeTest(t, db, root)
+	after := readMessages()
+	firstRenumbered := before[0]
+	firstRenumbered.Number = 3
+	if len(after) != 3 || !reflect.DeepEqual(after[0], before[1]) || !reflect.DeepEqual(after[1], firstRenumbered) ||
+		after[2].UUID != "appended" || after[2].Content != "appended message" || after[2].Number != 4 || after[2].OriginPath != firstPath || after[2].OriginLine != 2 {
+		t.Fatalf("after deletion and append, messages=%+v", after)
+	}
+	show, err := db.GetSessionMessagesFiltered(*session, MessageFilter{MinNumber: 2, MaxNumber: 2}, nil, 0)
+	must(t, err)
+	if !reflect.DeepEqual(show, before[1:2]) {
+		t.Fatalf("show #2=%+v", show)
+	}
+	matcher, err := CompilePatterns([]string{"deleted log only"}, true)
+	must(t, err)
+	scope, err := db.ResolveSession(session.REF)
+	must(t, err)
+	hits, err := db.SearchOccurrences(scope, SessionFilter{}, matcher, false, SearchCandidates{})
+	must(t, err)
+	if len(hits) != 1 || hits[0].REF != session.REF || hits[0].MessageNumber != 2 || hits[0].MatchText != "deleted log only" {
+		t.Fatalf("search=%+v", hits)
+	}
+
+	timeNow = func() string { return blankTime }
+	writeClaude(t, root, firstPath, first+appended+"\n")
+	importClaudeTest(t, db, root)
+	var importedAt string
+	must(t, db.db.QueryRow(`SELECT imported_at FROM sessions WHERE input_id=? AND identity=?`, session.InputID, session.Identity).Scan(&importedAt))
+	if got := readMessages(); !reflect.DeepEqual(got, after) || importedAt != appendTime {
+		t.Fatalf("blank append changed messages or imported_at: %+v, %s", got, importedAt)
+	}
+	if r := importClaudeTest(t, db, root); r.FilesImported != 0 || r.FilesSkipped != 1 {
+		t.Fatalf("blank append cursor was not saved: %+v", r)
+	}
+
+	result, err := Import(db, ImportOptions{Full: true, Inputs: inputs})
+	must(t, err)
+	if len(result.Errors) > 0 {
+		t.Fatalf("full=%+v", result)
+	}
+	last := after[2]
+	last.Number = 2
+	if got, want := readMessages(), []MessageRow{before[0], last}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("full messages=%+v want=%+v", got, want)
 	}
 }
 
