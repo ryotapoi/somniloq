@@ -8,6 +8,8 @@ English · [日本語](README.ja.md)
 
 ## Install
 
+somniloq supports only macOS and Linux.
+
 Requires Go 1.27.4 or later.
 
 ```bash

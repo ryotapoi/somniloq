@@ -25,13 +25,13 @@
 
   通常の SQLite 接続に `busy_timeout` を 5 秒設定する。読み取りロックが短時間で解放されれば、import は待ってから会話を確定する。別接続で読み取りを保持し、解放後の取り込み成功と本文の保存を回帰テストで確認する。
 
-- [ ] Windows をサポートしないことを明記する
+- [x] Windows をサポートしないことを明記する
 
   Windows で `C:\Users\me\history.db` のような絶対パスを DB に指定すると、SQLite の URI が不正になって失敗する（`internal/core/db.go:86`）。Windows 用の lock の実装（`internal/core/operation_lock_windows.go`）はあるが、リリース手順・CI・README に Windows の配布や動作確認はない。利用者は Windows をサポートしないと決めた。
 
   完了条件: README（日英）に動作対象（macOS・Linux）を書く。
 
-  未決: Windows 用の lock の実装を残すか、消すか。
+  Windows 用の lock の実装は残す。
 
 ### v0.15.0 migrate の廃止と旧履歴の変換
 

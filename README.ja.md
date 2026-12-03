@@ -8,6 +8,8 @@ somniloq は Claude Code / Codex / Cursor Agent の JSONL セッションログ�
 
 ## インストール
 
+somniloq の対応 OS は macOS と Linux のみです。
+
 Go 1.27.4 以降が必要。
 
 ```bash
