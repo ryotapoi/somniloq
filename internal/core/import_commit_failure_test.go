@@ -3,6 +3,7 @@ package core
 import (
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 func writeCommitFixture(t *testing.T, root, id, parent, body string) string {
@@ -116,6 +118,97 @@ func TestCodexCommitBusyPreservesGroupsAndConnection(t *testing.T) {
 	must(t, err)
 	if len(messages) != 1 || messages[0].Content != "uncommitted body" || messages[0].Number != 1 {
 		t.Fatalf("retry body: %+v", messages)
+	}
+}
+
+func TestCodexCommitWaitsForReader(t *testing.T) {
+	root := testTempDir(t)
+	path := filepath.Join(testTempDir(t), "import.db")
+	var readTx *sql.Tx
+	writingCursor := make(chan struct{})
+	fn := fmt.Sprintf("writing_cursor_%d", time.Now().UnixNano())
+	must(t, sqlite.RegisterScalarFunction(fn, 0, func(*sqlite.FunctionContext, []driver.Value) (driver.Value, error) {
+		var count int
+		if err := readTx.QueryRow("SELECT count(*) FROM messages").Scan(&count); err != nil {
+			return nil, err
+		}
+		close(writingCursor)
+		return int64(0), nil
+	}))
+	db, err := OpenDB(path)
+	must(t, err)
+	defer db.Close()
+	input := Input{Source: SourceCodex, Root: root}
+	inputID, err := db.EnsureInput(input)
+	must(t, err)
+	writeCommitFixture(t, root, "a", "", "body saved after reader closes")
+	_, err = db.db.Exec("CREATE TRIGGER signal_writer AFTER INSERT ON import_state BEGIN SELECT " + fn + "(); END")
+	must(t, err)
+	db.db.SetMaxIdleConns(0)
+
+	reader, err := sql.Open("sqlite", path)
+	must(t, err)
+	defer reader.Close()
+	readTx, err = reader.Begin()
+	must(t, err)
+
+	var result *ImportResult
+	var importErr error
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		result, importErr = Import(db, ImportOptions{Inputs: []Input{input}})
+	}()
+	defer func() {
+		readTx.Rollback()
+		<-done
+	}()
+
+	deadline := time.NewTimer(3 * time.Second)
+	defer deadline.Stop()
+	select {
+	case <-writingCursor:
+	case <-done:
+		t.Fatalf("import ended before writing the cursor: result=%+v error=%v", result, importErr)
+	case <-deadline.C:
+		t.Fatal("import did not reach the cursor write")
+	}
+
+	// In rollback journal mode a pending commit prevents new readers from
+	// acquiring a shared lock while the existing reader can keep its lock.
+	poll := time.NewTicker(time.Millisecond)
+	defer poll.Stop()
+	for {
+		var count int
+		err = reader.QueryRow("SELECT count(*) FROM messages").Scan(&count)
+		var busy *sqlite.Error
+		if errors.As(err, &busy) && busy.Code() == sqlite3.SQLITE_BUSY {
+			break
+		}
+		must(t, err)
+		select {
+		case <-done:
+			t.Fatalf("import ended with reader still open: result=%+v error=%v", result, importErr)
+		case <-deadline.C:
+			t.Fatal("writer never blocked a new reader")
+		case <-poll.C:
+		}
+	}
+	select {
+	case <-done:
+		t.Fatalf("import ended with reader still open: result=%+v error=%v", result, importErr)
+	case <-time.After(25 * time.Millisecond):
+	}
+	must(t, readTx.Rollback())
+	<-done
+	must(t, importErr)
+	if result.FilesImported != 1 || result.FilesFailed != 0 || len(result.Errors) != 0 {
+		t.Fatalf("import after reader release: %+v", result)
+	}
+	messages, err := db.GetIdentityMessages(inputID, SourceCodex, rootIdentity("a"))
+	must(t, err)
+	if len(messages) != 1 || messages[0].Content != "body saved after reader closes" {
+		t.Fatalf("saved messages: %+v", messages)
 	}
 }
 

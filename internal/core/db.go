@@ -69,7 +69,7 @@ func openDatabase(path string, readOnly bool) (*DB, error) {
 	}
 	// Encode filesystem paths separately from SQLite connection options.
 	// Preserve the existing empty and in-memory DSNs.
-	query := url.Values{"_pragma": {"foreign_keys(1)"}}
+	query := url.Values{"_pragma": {"foreign_keys(1)", "busy_timeout(5000)"}}
 	if path != ":memory:" && path != "" {
 		absolute := path
 		if !filepath.IsAbs(path) {
