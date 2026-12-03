@@ -2,11 +2,23 @@
 
 English · [日本語](CHANGELOG.ja.md)
 
-## Unreleased
+## v0.14.8 — 2026-12-03
 
 ### Fixed
 
+- A normal Claude Code import keeps messages that exist only in logs you deleted, together with their saved message numbers, even when another log of the same conversation changes. Confirmed parent links also survive deleting the parent's log.
+- A Codex rollout that is temporarily unparseable, for example while a sync or restore is in progress, no longer lets another rollout of the same conversation replace its text. The import reports a diagnostic and exits 1, and a later import after the file recovers brings the conversation back in line.
+- `import --full` no longer erases saved history when a log root is a regular file instead of a directory. It reports a scan error and exits 1. A missing root is still treated as an empty scan.
 - Claude Code import keeps the first non-empty message for each UUID in a conversation and reports later copies with different text. Every duplicate shifts subsequent message numbers down by one. Changed conversations are renumbered on their next import. Unchanged conversations may keep existing gaps and retain their text. Run `import --full` if you want to normalize the numbers in existing conversations.
+- Configuration paths that differ only in letter case but name the same file are rejected as configuration errors (exit 2). This covers input roots registered twice and a database that points to the configuration file itself.
+- `config init` rejects a database path below the configuration file and arguments after a lone `-`, and no longer leaves a partial file that blocks a retry after a write failure. An empty project alias name is rejected instead of matching every project.
+- Very large relative durations such as `--since` values are rejected instead of overflowing into a lower bound in the future.
+- `--version` exits non-zero when it cannot write to stdout. `import` and `migrate` keep their stderr diagnostics when the summary cannot be written.
+
+### Changed
+
+- Built with Go 1.27.4 and updated dependencies. `THIRD-PARTY-NOTICES.txt` follows the new versions.
+- Documentation now states that `search` and `show` end with `SIGPIPE` on Unix when the reader of a pipe closes first, that messages whose text is empty or only whitespace are neither saved nor numbered, and that `projects --short` returns separate rows with the same name when unaliased projects share a basename. Omit `--short` to tell them apart. Help and the example skill also describe Cursor Agent partial scans, the hard-link lock exception, and the daily-note search failure handling.
 
 ## v0.14.7 — 2026-12-02
 
