@@ -37,14 +37,6 @@
 
   未決: Windows 用の lock の実装を残すか、消すか。
 
-- [ ] 移行した旧 Claude Code の sidechain の行を、旧会話の本文から除く
-
-  v0.13.0 の DB に親と同じ sessionId の sidechain の行があると、移行後に旧 REF の show・検索・件数・活動期間にその行が混ざる。v0.13.0 は `is_sidechain = 0` で除いていた（`internal/core/db_messages_summary.go:71`）。旧履歴向けの query で sidechain の行を除く（行は消さない）。
-
-  完了条件: sidechain の行を含む旧履歴で、旧 REF の show・検索・件数・活動期間にその行が出ないことをテストで確かめる。
-
-  未決: 手元の移行済み DB に該当する行があるか（なければ急がない）。v0.15.0 の旧履歴の変換で旧テーブルがなくなれば、この除外の対象も消える。変換の扱いは「移行済み DB の旧履歴を、通常の形式へ変換して旧テーブルをなくす」の決めたことを参照する。
-
 ### v0.15.0 migrate の廃止と旧履歴の変換
 
 - [ ] 旧 DB の移行（migrate）をなくす
@@ -70,7 +62,7 @@
   決めたこと:
   - 旧 REF（`slq1:legacy:...`）は互換を持たない。変換後は通常の REF だけを受け付け、旧 REF は拒否する。
   - Cursor Agent の旧履歴は変換しない（元ログがあり、通常 import で取り込める）。作者の DB では 2026-12-03 に旧履歴の Cursor Agent 分を削除済み。変換する旧履歴は Claude Code だけ。変換の前に Cursor Agent の旧履歴が残る DB は、元ログから `import --source cursor-agent --full` で作り直す前提とする。
-  - sidechain の行は、通常の sidechain として残せるなら残す。旧履歴には会話の識別（agentId など）がなく、実在しない識別を作らなければ表せない場合は、捨てる。残せるかをこのタスクの中で調べて決める。
+  - 旧履歴に sidechain の行も会話どうしの親子もない（作者の DB は全行 `is_sidechain = 0`、ほかの環境にもない）。変換した会話はすべて、親を持たない通常の会話にする。
 
 ### 低優先度
 
