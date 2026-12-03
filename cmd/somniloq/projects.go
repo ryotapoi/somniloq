@@ -24,6 +24,7 @@ Notes:
   --since/--until filter session start time. Date-only filters use local 00:00; dayBoundary does not apply to projects.
   Unknown or invalid stored start times do not match time filters.
   --short only affects projects that do not match projectAliases.
+  With --short, unaliased projects with the same basename appear as separate rows with the same name; omit --short to tell them apart by repo_path.
 
 Examples:
   somniloq projects --config default --since 30d --short
