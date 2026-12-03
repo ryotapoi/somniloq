@@ -2,6 +2,17 @@
 
 English · [日本語](CHANGELOG.ja.md)
 
+## v0.14.9 — 2026-12-03
+
+### Fixed
+
+- A normal Codex import keeps messages that exist only in a rollout path now reused by a different conversation. The earlier conversation retains the text it saved from that path, and the other conversation's messages are saved under its own ID.
+- An import that overlaps `search` or `show` no longer fails with `SQLITE_BUSY` while committing. SQLite connections wait up to 5 seconds for readers to release their locks.
+
+### Changed
+
+- README now states that somniloq supports macOS and Linux only.
+
 ## v0.14.8 — 2026-12-03
 
 ### Fixed

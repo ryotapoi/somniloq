@@ -21,7 +21,7 @@ description: 同じ操作 lock を使う Codex・Claude Code の差分 import �
 以下の対応を照合した Go の commit は、リポジトリのルートで次のコマンドから取得できる。件名の直後の改行まで含めて照合する。
 
 ```sh
-git rev-parse --verify 'HEAD^{/^refactor: drop redundant cursor checks in locked imports
+git rev-parse --verify 'HEAD^{/^fix: wait for SQLite readers during import commits
 }'
 ```
 

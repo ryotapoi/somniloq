@@ -13,26 +13,6 @@
 
 ## タスク
 
-### v0.14.9 fresh-review の対応
-
-- [x] Codex の通常 import で、別の会話に再利用されたパス由来の発言を残す
-
-  会話 A の rollout 二つを取り込んだ後、一方のパスを会話 B の rollout に置き換え、A のもう一方に追記して通常 import すると、置き換えたパスにしかなかった A の発言が消える。同じパスが今回の走査で別の会話 ID に属するときは、そのパスから以前に取り込んだ発言を元の会話に残す（[保存する証拠](../docs/requirements.md#保存する証拠)）。B の発言は B に取り込む。
-
-  完了条件は、上の操作を合成ログと一時 DB で再現し、本人原文の物理順に沿った発言番号を詳細 `search` と `show` で確かめること。置き換えたパスと残ったパスの順に A の旧発言が 1、2 番、A の追記が 3 番、B の発言が B の 1 番として、それぞれ一度ずつ現れる。
-
-- [x] search・show と重なった import が SQLITE_BUSY で失敗しないようにする
-
-  通常の SQLite 接続に `busy_timeout` を 5 秒設定する。読み取りロックが短時間で解放されれば、import は待ってから会話を確定する。別接続で読み取りを保持し、解放後の取り込み成功と本文の保存を回帰テストで確認する。
-
-- [x] Windows をサポートしないことを明記する
-
-  Windows で `C:\Users\me\history.db` のような絶対パスを DB に指定すると、SQLite の URI が不正になって失敗する（`internal/core/db.go:86`）。Windows 用の lock の実装（`internal/core/operation_lock_windows.go`）はあるが、リリース手順・CI・README に Windows の配布や動作確認はない。利用者は Windows をサポートしないと決めた。
-
-  完了条件: README（日英）に動作対象（macOS・Linux）を書く。
-
-  Windows 用の lock の実装は残す。
-
 ### v0.15.0 migrate の廃止と旧履歴の変換
 
 - [ ] 旧 DB の移行（migrate）をなくす
