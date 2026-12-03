@@ -45,15 +45,7 @@
 
   完了条件: migrate のコマンド・実装・テスト・fixture・形式検証・文書（`docs/migration.md`、README、help、skill）を消し、ADR 0026 を superseded にして、共通 gate が通る。
 
-  未決: すでに移行した DB に残る旧履歴（legacy REF での search・show）の読み取りも消すか、残すか。消す場合、移行済み DB を使っている人への案内をどうするか。
-
-- [ ] 移行した旧 Claude Code の sidechain の行を、旧会話の本文から除く
-
-  v0.13.0 の DB に親と同じ sessionId の sidechain の行があると、移行後に旧 REF の show・検索・件数・活動期間にその行が混ざる。v0.13.0 は `is_sidechain = 0` で除いていた（`internal/core/db_messages_summary.go:71`）。旧履歴向けの query で sidechain の行を除く（行は消さない）。
-
-  完了条件: sidechain の行を含む旧履歴で、旧 REF の show・検索・件数・活動期間にその行が出ないことをテストで確かめる。
-
-  未決: 手元の移行済み DB に該当する行があるか（なければ急がない）。「旧 DB の移行（migrate）をなくす」で旧履歴の読み取りも消すなら、このタスクは不要になる。
+  未決: すでに移行した DB に残る旧履歴（legacy REF での search・show）の読み取りも消すか、残すか。残す場合は、v0.13.0 の DB で親と同じ sessionId の sidechain の行が旧 REF の show・検索・件数・活動期間に混ざる問題を、別タスクとして起票する。消す場合、移行済み DB を使っている人への案内をどうするか。
 
 ### 低優先度
 
