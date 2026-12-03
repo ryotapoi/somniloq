@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	"github.com/ryotapoi/somniloq/internal/ingest"
 	"github.com/ryotapoi/somniloq/internal/ingest/codex"
@@ -149,10 +150,7 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 				return result, fmt.Errorf("%s: begin: %w", g.Session.SessionID, err)
 			}
 			t := importTx{tx: tx, inputID: inputID, allowCyclicParents: true}
-			retained := false
-			if missingSavedPath {
-				retained, err = retainMissingCodexRecords(t, root, expected, &g)
-			}
+			retained, err := retainMissingCodexRecords(t, root, paths, &g)
 			if err == nil {
 				err = t.ReplaceSession(ingest.SourceCodex, g.Session.SessionID)
 			}
@@ -383,9 +381,7 @@ func addCodexMembershipDiagnostics(result *ImportResult, messages []ingest.Norma
 	}
 }
 
-// Merge only origins absent from this input's complete scan. Existing origins
-// still use their current canonical snapshot, including edits to empty files.
-func retainMissingCodexRecords(t importTx, root string, scanned map[string]*ImportState, g *codex.Group) (bool, error) {
+func retainMissingCodexRecords(t importTx, root string, ownerPaths []string, g *codex.Group) (bool, error) {
 	rows, err := t.tx.Query(`SELECT uuid, identity, parent_uuid, role, content, blocks_json, timestamp,
  is_sidechain, origin_path, origin_line, membership, payload_id
  FROM messages WHERE input_id=? AND source=? AND identity=?`, t.inputID, string(ingest.SourceCodex), rootIdentity(g.Session.SessionID))
@@ -401,7 +397,7 @@ func retainMissingCodexRecords(t importTx, root string, scanned map[string]*Impo
 			rows.Close()
 			return false, err
 		}
-		if _, exists := scanned[filepath.Join(root, filepath.FromSlash(m.OriginPath))]; exists {
+		if slices.Contains(ownerPaths, filepath.Join(root, filepath.FromSlash(m.OriginPath))) {
 			continue
 		}
 		if err := json.Unmarshal([]byte(blocks), &m.Blocks); err != nil {
