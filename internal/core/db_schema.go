@@ -68,6 +68,9 @@ CREATE TABLE import_state (
  PRIMARY KEY(input_id,jsonl_path),
  FOREIGN KEY(input_id,source) REFERENCES inputs(id,source)
 );
+`
+
+const revision1Tables = `
 CREATE TABLE migration_origin (
  id INTEGER PRIMARY KEY CHECK(id=1),
  snapshot_sha256 TEXT NOT NULL,
@@ -101,8 +104,13 @@ CREATE TABLE legacy_messages (
  FOREIGN KEY(snapshot_sha256,source,session_id) REFERENCES legacy_sessions(snapshot_sha256,source,session_id)
 );
 CREATE INDEX legacy_messages_session_idx ON legacy_messages(snapshot_sha256,source,session_id);
-PRAGMA user_version=1;
 `
+
+const (
+	emptyRevision   = 0
+	historyRevision = 1
+	currentRevision = 2
+)
 
 type SchemaError struct {
 	Revision int
@@ -134,36 +142,47 @@ func schemaObjects(e execer) ([][3]string, error) {
 }
 
 // Compare the complete declared schema, including indexes and constraints.
-func inspectSchema(e execer) (empty bool, err error) {
+func inspectSchema(e execer) (int, error) {
 	var revision int
-	if err = e.QueryRow(`PRAGMA user_version`).Scan(&revision); err != nil {
-		return false, err
+	if err := e.QueryRow(`PRAGMA user_version`).Scan(&revision); err != nil {
+		return 0, err
 	}
 	objects, err := schemaObjects(e)
 	if err != nil {
-		return false, err
+		return 0, err
 	}
-	if revision == 0 && len(objects) == 0 {
-		return true, nil
+	if revision == emptyRevision && len(objects) == 0 {
+		return emptyRevision, nil
 	}
-	if revision != 1 {
-		return false, &SchemaError{Revision: revision, Reason: "unsupported revision"}
+	var expectedSQL string
+	switch revision {
+	case historyRevision:
+		expectedSQL = schema + revision1Tables
+	case currentRevision:
+		expectedSQL = schema
+	default:
+		return 0, &SchemaError{Revision: revision, Reason: "unsupported revision"}
 	}
 	expected, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	defer expected.Close()
 	expected.SetMaxOpenConns(1)
-	if _, err = expected.Exec(schema); err != nil {
-		return false, err
+	if _, err = expected.Exec(expectedSQL); err != nil {
+		return 0, err
 	}
 	want, err := schemaObjects(expected)
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	if !reflect.DeepEqual(objects, want) {
-		return false, &SchemaError{Revision: revision, Reason: "unknown shape"}
+		return 0, &SchemaError{Revision: revision, Reason: "unknown shape"}
 	}
-	return false, nil
+	return revision, nil
+}
+
+func setCurrentRevision(e execer) error {
+	_, err := e.Exec(fmt.Sprintf("PRAGMA user_version=%d", currentRevision))
+	return err
 }

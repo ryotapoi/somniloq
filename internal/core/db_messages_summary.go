@@ -9,17 +9,15 @@ import (
 
 // MessageRow carries the original block and physical provenance of a body row.
 type MessageRow struct {
-	UUID        string
-	Role        string
-	Content     string
-	Timestamp   string
-	Blocks      []string
-	Number      int
-	OriginPath  string
-	OriginLine  int
-	PayloadID   string
-	Provenance  string
-	LegacyRowID int64
+	UUID       string
+	Role       string
+	Content    string
+	Timestamp  string
+	Blocks     []string
+	Number     int
+	OriginPath string
+	OriginLine int
+	PayloadID  string
 }
 
 // GetMessages returns source body messages by canonical number, with rowid
@@ -60,21 +58,8 @@ func messageFilterSQL(filter MessageFilter) (string, []any) {
 
 func (d *DB) CountSessionMessages(session SessionRow, filter MessageFilter) (int, error) {
 	condition, filterArgs := messageFilterSQL(filter)
-	var query string
-	args := []any{}
-	if session.InputID == LegacyInputID {
-		key, source, identity, err := parseREF(session.REF)
-		if err != nil {
-			return 0, err
-		}
-
-		query = `SELECT count(*) FROM legacy_messages WHERE snapshot_sha256=? AND source=? AND session_id=? AND (source IN ('codex','claude_code') OR COALESCE(is_sidechain,0)=0)`
-		args = append(args, strings.TrimPrefix(key, "legacy:"), source, identity)
-	} else {
-		query = `SELECT count(*) FROM messages WHERE input_id=? AND source=? AND identity=? AND membership='body' AND (source IN ('codex','claude_code') OR is_sidechain=0)`
-		args = append(args, session.InputID, session.Source, session.Identity)
-	}
-	args = append(args, filterArgs...)
+	query := `SELECT count(*) FROM messages WHERE input_id=? AND source=? AND identity=? AND membership='body' AND (source IN ('codex','claude_code') OR COALESCE(is_sidechain,0)=0)`
+	args := append([]any{session.InputID, session.Source, session.Identity}, filterArgs...)
 	var count int
 	if err := d.execer().QueryRow(query+condition, args...).Scan(&count); err != nil {
 		return 0, fmt.Errorf("count messages: %w", err)
@@ -84,25 +69,10 @@ func (d *DB) CountSessionMessages(session SessionRow, filter MessageFilter) (int
 
 func (d *DB) GetSessionMessagesFiltered(session SessionRow, filter MessageFilter, limit *int, offset int) ([]MessageRow, error) {
 	condition, filterArgs := messageFilterSQL(filter)
-	var query string
-	args := []any{}
-	operation := "get messages"
-	if session.InputID == LegacyInputID {
-		key, source, identity, err := parseREF(session.REF)
-		if err != nil {
-			return nil, err
-		}
-
-		query = `SELECT uuid,role,content,COALESCE(timestamp,''),'null',number,'',0,'','legacy_saved',legacy_rowid FROM legacy_messages WHERE snapshot_sha256=? AND source=? AND session_id=? AND (source IN ('codex','claude_code') OR COALESCE(is_sidechain,0)=0)`
-		args = append(args, strings.TrimPrefix(key, "legacy:"), source, identity)
-		query += condition + ` ORDER BY number`
-		operation = "get legacy messages"
-	} else {
-		query = `SELECT uuid, role, content, timestamp, blocks_json, number, origin_path, origin_line, payload_id, 'source_record', 0 FROM messages WHERE input_id=? AND source=? AND identity=? AND membership='body' AND (source IN ('codex','claude_code') OR is_sidechain=0)`
-		args = append(args, session.InputID, session.Source, session.Identity)
-		query += condition + ` ORDER BY CASE WHEN number > 0 THEN 0 ELSE 1 END, number, rowid`
-	}
-	args = append(args, filterArgs...)
+	query := `SELECT uuid, role, content, timestamp, blocks_json, number, origin_path, origin_line, payload_id
+		FROM messages WHERE input_id=? AND source=? AND identity=? AND membership='body' AND (source IN ('codex','claude_code') OR COALESCE(is_sidechain,0)=0)` +
+		condition + ` ORDER BY CASE WHEN number > 0 THEN 0 ELSE 1 END, number, rowid`
+	args := append([]any{session.InputID, session.Source, session.Identity}, filterArgs...)
 	if limit != nil {
 		query += ` LIMIT ? OFFSET ?`
 		args = append(args, *limit, offset)
@@ -112,9 +82,9 @@ func (d *DB) GetSessionMessagesFiltered(session SessionRow, filter MessageFilter
 	}
 	rows, err := d.execer().Query(query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("%s: query: %w", operation, err)
+		return nil, fmt.Errorf("get messages: query: %w", err)
 	}
-	return scanMessages(rows, operation)
+	return scanMessages(rows, "get messages")
 }
 
 func scanMessages(rows *sql.Rows, operation string) ([]MessageRow, error) {
@@ -124,7 +94,7 @@ func scanMessages(rows *sql.Rows, operation string) ([]MessageRow, error) {
 	for rows.Next() {
 		var m MessageRow
 		var blocksJSON string
-		if err := rows.Scan(&m.UUID, &m.Role, &m.Content, &m.Timestamp, &blocksJSON, &m.Number, &m.OriginPath, &m.OriginLine, &m.PayloadID, &m.Provenance, &m.LegacyRowID); err != nil {
+		if err := rows.Scan(&m.UUID, &m.Role, &m.Content, &m.Timestamp, &blocksJSON, &m.Number, &m.OriginPath, &m.OriginLine, &m.PayloadID); err != nil {
 			return nil, fmt.Errorf("%s: scan row: %w", operation, err)
 		}
 		if err := json.Unmarshal([]byte(blocksJSON), &m.Blocks); err != nil {

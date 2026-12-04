@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
-	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -45,12 +44,24 @@ type execer interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-func OpenDB(dsn string) (*DB, error) { return openDatabase(dsn, false) }
+type databaseMode int
+
+const (
+	readDatabase databaseMode = iota
+	writeDatabase
+	upgradeDatabase
+)
+
+func OpenDB(path string) (*DB, error) { return openDatabase(path, writeDatabase) }
 
 // OpenDBRead requires an existing supported DB and never initializes it.
-func OpenDBRead(path string) (*DB, error) { return openDatabase(path, true) }
+func OpenDBRead(path string) (*DB, error) { return openDatabase(path, readDatabase) }
 
-func openDatabase(path string, readOnly bool) (*DB, error) {
+// OpenDBForImport opens a DB for differential import under the operation lock.
+func OpenDBForImport(path string) (*DB, error) { return openDatabase(path, upgradeDatabase) }
+
+func openDatabase(path string, mode databaseMode) (*DB, error) {
+	readOnly := mode == readDatabase
 	dsn := path
 	if readOnly {
 		if _, err := os.Stat(path); err != nil {
@@ -93,36 +104,56 @@ func openDatabase(path string, readOnly bool) (*DB, error) {
 	}
 	// Each SQLite :memory: connection is a separate database. Keep schema checks and queries on one connection.
 	db.SetMaxOpenConns(1)
-	fail := func(err error) (*DB, error) { db.Close(); return nil, err }
-	empty, err := inspectSchema(db)
+	opened := &DB{db: db}
+	if err := opened.prepareSchema(path, mode); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return opened, nil
+}
+
+func (d *DB) prepareSchema(path string, mode databaseMode) error {
+	const historyUpgradeHint = "run somniloq import with the same --config value before using this database"
+	revision, err := inspectSchema(d.db)
+	if err != nil || revision == currentRevision {
+		return err
+	}
+	if mode == readDatabase || (revision == historyRevision && mode != upgradeDatabase) {
+		switch revision {
+		case historyRevision:
+			return &SchemaError{Revision: revision, Reason: historyUpgradeHint}
+		default:
+			return &SchemaError{Revision: revision, Reason: "empty database"}
+		}
+	}
+
+	tx, err := d.Begin()
 	if err != nil {
-		return fail(err)
+		return err
 	}
-	if empty {
-		if readOnly {
-			return fail(&SchemaError{Revision: 0, Reason: "empty database"})
-		}
-		tx, err := db.Begin()
-		if err != nil {
-			return fail(err)
-		}
-		// Recheck inside the same transaction that initializes the schema.
-		empty, err = inspectSchema(tx)
-		if err == nil && empty {
-			_, err = tx.Exec(schema)
-		}
-		if err != nil {
-			tx.Rollback()
-			return fail(err)
-		}
-		if err = tx.Commit(); err != nil {
-			return fail(err)
-		}
+	defer tx.Rollback()
+	revision, err = inspectSchema(tx)
+	if err != nil {
+		return err
 	}
-	if _, err = db.Exec("PRAGMA foreign_keys=ON"); err != nil {
-		return fail(fmt.Errorf("enable foreign keys: %w", err))
+	switch revision {
+	case emptyRevision:
+		_, err = tx.Exec(schema)
+	case historyRevision:
+		if mode != upgradeDatabase {
+			return &SchemaError{Revision: revision, Reason: historyUpgradeHint}
+		}
+		err = tx.convertHistory(path)
+	case currentRevision:
+		return tx.Commit()
 	}
-	return &DB{db: db}, nil
+	if err != nil {
+		return err
+	}
+	if err := setCurrentRevision(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (d *DB) Close() error {

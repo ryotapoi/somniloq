@@ -22,12 +22,12 @@ func TestImportLockProcessHelper(t *testing.T) {
 	if path == "" {
 		return
 	}
-	open := func() (*core.DB, error) {
+	open := func(full bool) (*core.DB, error) {
 		fmt.Fprintln(os.Stdout, "ready")
 		if _, err := bufio.NewReader(os.Stdin).ReadString('\n'); err != nil {
 			return nil, err
 		}
-		return openDB(path)
+		return openDB(path, full)
 	}
 	var args []string
 	if os.Getenv("SOMNILOQ_IMPORT_LOCK_CODEX_FULL") == "1" {
@@ -98,14 +98,14 @@ func TestImportOperationLockBeforeOpenAcrossProcesses(t *testing.T) {
 				args = append(args, "--full", "--yes")
 			}
 			opened := false
-			code, err := importConfiguredCmd(args, func() (*core.DB, error) { opened = true; return nil, errors.New("must not open") }, config{DB: path}, strings.NewReader(""), io.Discard, io.Discard, false)
+			code, err := importConfiguredCmd(args, func(bool) (*core.DB, error) { opened = true; return nil, errors.New("must not open") }, config{DB: path}, strings.NewReader(""), io.Discard, io.Discard, false)
 			if code != 1 || !errors.Is(err, core.ErrOperationBusy) || opened {
 				t.Fatalf("args=%v code=%d err=%v opened=%v", args, code, err, opened)
 			}
 		}
 	}
 	other := filepath.Join(t.TempDir(), "other.db")
-	code, err := importConfiguredCmd(nil, func() (*core.DB, error) { return openDB(other) }, config{DB: other}, strings.NewReader(""), io.Discard, io.Discard, false)
+	code, err := importConfiguredCmd(nil, func(bool) (*core.DB, error) { return openDB(other, false) }, config{DB: other}, strings.NewReader(""), io.Discard, io.Discard, false)
 	if code != 0 || err != nil {
 		t.Fatalf("other DB: %d %v", code, err)
 	}
@@ -114,7 +114,7 @@ func TestImportOperationLockBeforeOpenAcrossProcesses(t *testing.T) {
 	if err := cmd.Wait(); err != nil {
 		t.Fatal(err)
 	}
-	code, err = importConfiguredCmd(nil, func() (*core.DB, error) { return openDB(path) }, config{DB: path}, strings.NewReader(""), io.Discard, io.Discard, false)
+	code, err = importConfiguredCmd(nil, func(bool) (*core.DB, error) { return openDB(path, false) }, config{DB: path}, strings.NewReader(""), io.Discard, io.Discard, false)
 	if code != 0 || err != nil {
 		t.Fatalf("after success: %d %v", code, err)
 	}
@@ -128,7 +128,7 @@ func TestImportOperationLockBeforeOpenAcrossProcesses(t *testing.T) {
 		t.Fatalf("after kill: %v", err)
 	}
 	lock.Close()
-	code, err = importConfiguredCmd(nil, func() (*core.DB, error) { return nil, errors.New("open failed") }, config{DB: path}, strings.NewReader(""), io.Discard, io.Discard, false)
+	code, err = importConfiguredCmd(nil, func(bool) (*core.DB, error) { return nil, errors.New("open failed") }, config{DB: path}, strings.NewReader(""), io.Discard, io.Discard, false)
 	if code != 1 || err == nil {
 		t.Fatalf("open failure: %d %v", code, err)
 	}

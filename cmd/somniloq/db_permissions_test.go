@@ -26,7 +26,7 @@ func TestOpenDB_DirectoryPermissions(t *testing.T) {
 	first := filepath.Join(parent, "new")
 	second := filepath.Join(first, "nested")
 	path := filepath.Join(second, "somniloq.db")
-	db, err := openDB(path)
+	db, err := openDB(path, false)
 	if err != nil {
 		t.Fatal(err)
 	}

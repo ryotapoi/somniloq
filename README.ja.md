@@ -46,9 +46,9 @@ import は通常・`--full` や source を問わず、正規化した DB パス�
 
 Codex の取り込みは rollout の本人会話と継承文脈を区別する。最初の有効な session metadata で本人を固定し、明示された直接親 ID は親が後着しても保持する。text block、元 path・物理行、元の発言日時（未知を含む）、1 始まりの発言番号を保存する。同じ本人の複数 rollout は相対 path・物理行順に並べ、前方の内容が変われば差分取り込みでも順序を再構築する。子本人の完全 REF を指定すればその会話を読める。show は元の発言番号と原文 blocks を返します。
 
-新 DB は schema revision 1。通常コマンドは旧形式・非対応 DB（以前の root-only revision 1 shape を含む）を変更せず拒否する。元ログから取り込む場合は新しい DB を使う。read コマンドは未存在 DB を作成せず拒否する。
+新しい DB は schema revision 2。v0.14 の DB を使うには、検索・表示や `--full` の前に、その DB を指定している同じ設定で `somniloq import --config NAME_OR_PATH` を実行する。旧履歴があるときは、変換前のコピーを `<db>.pre-v0.15.0` に作り、同名のファイルがあれば停止する。以前の root-only revision 1 など非対応の形式では、新しい DB に元ログを取り込む。読み取りコマンドは未存在の DB を拒否する。
 
-通常 import が同じ本人 ID の新しい Codex 会話を保存すると、一覧・詳細の `search` は旧会話を候補から外す。保存済みの旧会話を読むには、その legacy REF を直接 `show` に渡す。
+変換した会話は通常の REF を持ち、`--full` 後も残る。検索結果の `input` は null。元ログから取り込んだ同じ会話は別の結果として並ぶ。変換後の REF は `search` で取得できる。
 
 フラグ・出力形式は `somniloq <command> --help` を参照。`projects`、`search`、`show` は `--format tsv|json` に対応する。show と search の JSON は envelope、projects は配列。session なし search は本文抜粋を含まないまとまり一覧。Claude Code の子・孫は root と sessionId を共有しても独立した本人 REF で取り込み・検索・閲覧でき、本人 sidechain の原文も保持する。直接親は同一物理ファイルの Agent/Task call と構造化結果を厳密に照合し、path の root 所属とは区別する。Claude Code・Codex では、走査・初期読み取りが不完全な入力は前回保存の本文・関係・cursor を保持する。Cursor Agent は読めた transcript を 1 ファイルずつ確定するので、走査の一部に失敗しても読めた transcript は更新される。その後の Codex の失敗では対象会話を保持し、他入力の取り込みを続ける。`--full` の失敗時は対象入力を変更しない。`search --session REF PATTERN` は共通 resolver で指定本人と確定子孫だけを検索し、祖先・兄弟・root 所属だけの子を含めない。Go regexp の全一致箇所を返す。複数 -e、全 pattern を固定文字列にする -F、本文集合全体の --all AND を指定できる。
 

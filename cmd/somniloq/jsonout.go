@@ -37,7 +37,6 @@ type showMessageJSON struct {
 	Blocks        []string `json:"blocks"`
 	ParentREF     *string  `json:"parentRef"`
 	RootREF       *string  `json:"rootRef"`
-	Provenance    string   `json:"provenance"`
 }
 type page[T any] struct {
 	Items      []T  `json:"items"`
@@ -76,7 +75,7 @@ func nullableString(value string) *string {
 func newShowMessageJSON(session core.SessionRow, message core.MessageRow) showMessageJSON {
 	return showMessageJSON{REF: session.REF, MessageNumber: message.Number, Role: message.Role,
 		Timestamp: nullableString(message.Timestamp), Text: message.Content, Blocks: message.Blocks,
-		ParentREF: nullableString(session.ParentREF), RootREF: nullableString(session.RootREF), Provenance: message.Provenance}
+		ParentREF: nullableString(session.ParentREF), RootREF: nullableString(session.RootREF)}
 }
 
 // writeJSON encodes v as indented JSON. HTML escaping is disabled so message

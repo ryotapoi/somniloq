@@ -95,8 +95,7 @@ func (c SearchCandidates) accepts(s searchOwner) bool {
 
 func (d *DB) searchOwners() ([]searchOwner, error) {
 	rows, err := d.execer().Query(`SELECT s.input_id,i.input_key,s.source,s.identity,s.session_id,s.parent_identity,s.root_identity,i.root,s.repo_path,s.custom_title,s.imported_at FROM sessions s JOIN inputs i ON i.id=s.input_id
- UNION ALL SELECT -1,'legacy:'||snapshot_sha256,source,session_id,session_id,'','',NULL,repo_path,custom_title,imported_at FROM legacy_sessions
- WHERE source<>'codex' OR session_id NOT IN (SELECT session_id FROM sessions WHERE source='codex')`)
+`)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +107,10 @@ func (d *DB) searchOwners() ([]searchOwner, error) {
 		if err := rows.Scan(&s.InputID, &key, &s.Source, &s.Identity, &s.SessionID, &s.ParentIdentity, &s.RootIdentity, &s.input, &s.project, &s.title, &s.imported); err != nil {
 			return nil, err
 		}
-		s.REF = savedREF(key, s.Source, s.Identity)
+		s.REF = IdentityREF(key, s.Source, s.Identity)
+		if s.input != nil && *s.input == savedHistoryRoot {
+			s.input = nil
+		}
 		if s.project != nil {
 			s.RepoPath = *s.project
 		}
@@ -139,7 +141,7 @@ func (d *DB) readOwnerTimes(owners []searchOwner) error {
 		byREF[s.REF] = i
 	}
 	rows, err := d.execer().Query(`SELECT i.input_key,m.source,m.identity,m.timestamp FROM messages m JOIN inputs i ON i.id=m.input_id WHERE m.membership='body' AND (m.source IN ('codex','claude_code') OR COALESCE(m.is_sidechain,0)=0)
- UNION ALL SELECT 'legacy:'||snapshot_sha256,source,session_id,timestamp FROM legacy_messages WHERE source IN ('codex','claude_code') OR COALESCE(is_sidechain,0)=0`)
+`)
 	if err != nil {
 		return err
 	}
@@ -147,16 +149,13 @@ func (d *DB) readOwnerTimes(owners []searchOwner) error {
 	for rows.Next() {
 		var key, id string
 		var source Source
-		var raw *string
+		var raw string
 		if err := rows.Scan(&key, &source, &id, &raw); err != nil {
 			return err
 		}
-		if raw == nil {
-			continue
-		}
-		if i, ok := byREF[savedREF(key, source, id)]; ok {
-			updateKnownTime(&owners[i].first, *raw, false)
-			updateKnownTime(&owners[i].last, *raw, true)
+		if i, ok := byREF[IdentityREF(key, source, id)]; ok {
+			updateKnownTime(&owners[i].first, raw, false)
+			updateKnownTime(&owners[i].last, raw, true)
 		}
 	}
 	return rows.Err()
@@ -179,8 +178,8 @@ func (d *DB) candidateBodies(owners []searchOwner, filter SessionFilter) ([]sear
 	}
 	q := `WITH candidates AS (SELECT json_extract(value,'$[0]') k,json_extract(value,'$[1]') src,json_extract(value,'$[2]') id FROM json_each(?)), bodies AS (
  SELECT c.k,m.source,m.identity,m.role,m.content,m.timestamp,m.number FROM candidates c JOIN inputs i ON i.input_key=c.k JOIN messages m ON m.input_id=i.id AND m.source=c.src AND m.identity=c.id WHERE m.membership='body' AND (m.source IN ('codex','claude_code') OR COALESCE(m.is_sidechain,0)=0)
- UNION ALL SELECT c.k,m.source,m.session_id,m.role,m.content,m.timestamp,m.number FROM candidates c JOIN legacy_messages m ON m.snapshot_sha256=substr(c.k,8) AND m.source=c.src AND m.session_id=c.id WHERE m.source IN ('codex','claude_code') OR COALESCE(m.is_sidechain,0)=0)
- SELECT k,source,identity,role,content,COALESCE(timestamp,''),number FROM bodies m`
+)
+ SELECT k,source,identity,role,content,timestamp,number FROM bodies m`
 	conditions, args := timeFilterConditions(filter, messageTimestampColumn)
 	if len(conditions) > 0 {
 		q += " WHERE " + strings.Join(conditions, " AND ")
@@ -200,7 +199,7 @@ func (d *DB) candidateBodies(owners []searchOwner, filter SessionFilter) ([]sear
 		if err := rows.Scan(&key, &source, &id, &b.role, &b.content, &b.timestamp, &b.number); err != nil {
 			return nil, err
 		}
-		b.ref = savedREF(key, source, id)
+		b.ref = IdentityREF(key, source, id)
 		bodies = append(bodies, b)
 	}
 	return bodies, rows.Err()

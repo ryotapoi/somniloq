@@ -15,11 +15,10 @@ import (
 const showUsageLine = "somniloq show [--config NAME_OR_PATH] REF... [--descendants] [--role user|assistant] [--messages A:B] [--since VALUE] [--until VALUE] [--day-boundary HH:MM] [--limit N] [--offset N] [--tail N] [--one-line] [--format tsv|json]"
 const showHelpDetails = `Output (TSV/JSON):
   Envelope: items, total, count, limit, offset, hasMore, nextOffset.
-  Each item: ref, messageNumber, role, timestamp, text, blocks, parentRef, rootRef, provenance.
+  Each item: ref, messageNumber, role, timestamp, text, blocks, parentRef, rootRef.
   TSV begins with # page metadata and a fixed header; null is \N and strings are reversibly escaped (controls as \xhh, ESC as \x1b).
 Notes:
   Full REF values are required. Selectors are expanded in input order and duplicates removed.
-  You can open a retained legacy REF directly even when search excludes it.
   --descendants includes confirmed descendants in parent-first order.
   Filter original messages by role, inclusive number range A:B (A: and :B allowed), and their own timestamp.
   Dates use the local day boundary; --until dates include that day. Datetimes require RFC3339 with timezone (offset hours 00-23, minutes 00-59).

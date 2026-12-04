@@ -102,7 +102,7 @@ func runCommand(args []string, in io.Reader, out, errOut io.Writer, isTTY bool) 
 	open := func() (*core.DB, error) { return core.OpenDBRead(cfg.DB) }
 	switch command {
 	case "import":
-		return importConfiguredCmd(commandArgs, func() (*core.DB, error) { return openDB(cfg.DB) }, cfg, in, out, errOut, isTTY)
+		return importConfiguredCmd(commandArgs, func(full bool) (*core.DB, error) { return openDB(cfg.DB, full) }, cfg, in, out, errOut, isTTY)
 	case "show":
 		return showCmd(commandArgs, open, cfg, out, errOut)
 	case "search":
@@ -216,11 +216,15 @@ func flagConsumesValue(f *flag.Flag) bool {
 	return !ok || !boolFlag.IsBoolFlag()
 }
 
-func openDB(dbPath string) (*core.DB, error) {
+func openDB(dbPath string, full bool) (*core.DB, error) {
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
 		return nil, fmt.Errorf("create db directory: %w", err)
 	}
-	db, err := core.OpenDB(dbPath)
+	open := core.OpenDBForImport
+	if full {
+		open = core.OpenDB
+	}
+	db, err := open(dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}

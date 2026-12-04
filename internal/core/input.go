@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/ryotapoi/somniloq/internal/ingest"
 )
@@ -98,15 +97,6 @@ func parseREF(ref string) (key string, source Source, sessionID string, err erro
 		return "", "", "", &REFError{}
 	}
 	parts := strings.Split(ref, ":")
-	if len(parts) == 5 && parts[0] == "slq1" && parts[1] == "legacy" {
-		digest, e := hex.DecodeString(parts[2])
-		data, de := base64.RawURLEncoding.DecodeString(parts[4])
-		src := Source(parts[3])
-		if e != nil || len(digest) != 32 || hex.EncodeToString(digest) != parts[2] || de != nil || len(data) == 0 || !utf8.Valid(data) || !validSource(src) || LegacyREF(parts[2], src, string(data)) != ref {
-			return invalid()
-		}
-		return "legacy:" + parts[2], src, string(data), nil
-	}
 	if len(parts) != 4 || parts[0] != "slq1" || len(parts[1]) != 64 {
 		return invalid()
 	}
@@ -133,7 +123,7 @@ func parseREF(ref string) (key string, source Source, sessionID string, err erro
 }
 
 func (d *DB) EnsureInput(input Input) (int64, error) {
-	if !validSource(input.Source) || input.Root == "" {
+	if !validSource(input.Source) || input.Root == "" || input.Root == savedHistoryRoot {
 		return 0, fmt.Errorf("invalid input source/root")
 	}
 	return ensureInput(d.db, input)

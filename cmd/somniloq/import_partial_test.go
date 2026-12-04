@@ -64,7 +64,7 @@ func testCodexOwnerRolloutRecovery(t *testing.T, metadata, originalA, brokenA st
 		t.Fatal(err)
 	}
 	cfg := config{DB: filepath.Join(dir, "import.db"), Inputs: []core.Input{{Source: core.SourceCodex, Root: root}}}
-	open := func() (*core.DB, error) { return openDB(cfg.DB) }
+	open := func(bool) (*core.DB, error) { return openDB(cfg.DB, false) }
 	write := func(name, data string) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
@@ -82,7 +82,7 @@ func testCodexOwnerRolloutRecovery(t *testing.T, metadata, originalA, brokenA st
 	}
 	assertBody := func(want ...string) {
 		t.Helper()
-		db, err := open()
+		db, err := open(false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -174,7 +174,7 @@ func TestImportConfiguredCmdRetainsSummaryAndEarlierDiagnosticOnFatalError(t *te
 		}
 	}
 	var out, errOut bytes.Buffer
-	code, err := importConfiguredCmd(nil, staticDB(db), config{DB: filepath.Join(t.TempDir(), "test.db"), Inputs: []core.Input{{Source: core.SourceCodex, Root: root}}}, strings.NewReader(""), &out, &errOut, false)
+	code, err := importConfiguredCmd(nil, staticImportDB(db), config{DB: filepath.Join(t.TempDir(), "test.db"), Inputs: []core.Input{{Source: core.SourceCodex, Root: root}}}, strings.NewReader(""), &out, &errOut, false)
 	if code != 1 || err == nil || !strings.Contains(err.Error(), "d: begin: sql: database is closed") {
 		t.Fatalf("exit=%d err=%v", code, err)
 	}
@@ -204,7 +204,7 @@ not json
 	}
 	defer db.Close()
 	var errOut bytes.Buffer
-	code, err := importConfiguredCmd(nil, staticDB(db), config{DB: filepath.Join(t.TempDir(), "test.db"), Inputs: []core.Input{{Source: core.SourceCodex, Root: root}}}, strings.NewReader(""), failWriter{}, &errOut, false)
+	code, err := importConfiguredCmd(nil, staticImportDB(db), config{DB: filepath.Join(t.TempDir(), "test.db"), Inputs: []core.Input{{Source: core.SourceCodex, Root: root}}}, strings.NewReader(""), failWriter{}, &errOut, false)
 	if code != 1 || !errors.Is(err, errFailWriter) {
 		t.Fatalf("exit=%d err=%v", code, err)
 	}

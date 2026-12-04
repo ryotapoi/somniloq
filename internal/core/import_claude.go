@@ -236,7 +236,7 @@ func (owner *claudeOwnerSnapshot) retainMissingMessages(saved []MessageRow, root
 			nextNumber++
 			m.Number = nextNumber
 		}
-		messages = append(messages, MessageRow{UUID: m.UUID, Role: m.Role, Content: m.Content, Timestamp: m.Timestamp, Blocks: m.Blocks, Number: m.Number, OriginPath: m.OriginPath, OriginLine: m.OriginLine, PayloadID: m.PayloadID, Provenance: "source_record"})
+		messages = append(messages, MessageRow{UUID: m.UUID, Role: m.Role, Content: m.Content, Timestamp: m.Timestamp, Blocks: m.Blocks, Number: m.Number, OriginPath: m.OriginPath, OriginLine: m.OriginLine, PayloadID: m.PayloadID})
 	}
 	return messages
 }

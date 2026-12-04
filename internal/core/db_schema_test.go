@@ -16,11 +16,10 @@ func TestOpenDB_ReopenPreservesSchemaAndMessageRows(t *testing.T) {
 	var beforeRowID, beforeVersion int
 	must(t, db.db.QueryRow(`SELECT rowid FROM messages WHERE uuid='first'`).Scan(&beforeRowID))
 	must(t, db.db.QueryRow(`PRAGMA schema_version`).Scan(&beforeVersion))
-	var revision, receipts int
+	var revision int
 	must(t, db.db.QueryRow(`PRAGMA user_version`).Scan(&revision))
-	must(t, db.db.QueryRow(`SELECT COUNT(*) FROM migration_origin`).Scan(&receipts))
-	if revision != 1 || receipts != 0 {
-		t.Fatalf("revision/receipts = %d/%d", revision, receipts)
+	if revision != currentRevision {
+		t.Fatalf("revision = %d", revision)
 	}
 	must(t, db.Close())
 	db, err = OpenDB(path)

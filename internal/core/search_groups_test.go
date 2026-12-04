@@ -41,14 +41,10 @@ func TestSearchGroupsCandidatesAndMetadata(t *testing.T) {
 		_, err := db.db.Exec(`INSERT INTO messages(input_id,source,identity,session_id,uuid,role,content,timestamp,number) VALUES(?,?,?,?,?,'user',?,?,1)`, m.input, m.source, m.id, m.id, m.id, m.content, m.stamp)
 		must(t, err)
 	}
-	digest := strings.Repeat("a", 64)
-	_, err := db.db.Exec(`INSERT INTO legacy_sessions(snapshot_sha256,source,session_id,repo_path,imported_at) VALUES(?,'codex','root','/parent/App','2026-10-04T10:00:00Z')`, digest)
-	must(t, err)
-	_, err = db.db.Exec(`INSERT INTO legacy_messages(legacy_rowid,snapshot_sha256,uuid,source,session_id,role,content,timestamp,number) VALUES(1,?,'saved','codex','root','user','alpha beta','',1)`, digest)
-	must(t, err)
 	query := func(c SearchCandidates, filter SessionFilter, patterns []string, all bool) []SearchGroup {
 		t.Helper()
 		var matcher *PatternMatcher
+		var err error
 		if len(patterns) > 0 {
 			matcher, err = CompilePatterns(patterns, false)
 			must(t, err)
@@ -58,7 +54,7 @@ func TestSearchGroupsCandidatesAndMetadata(t *testing.T) {
 		return items
 	}
 	items := query(SearchCandidates{}, SessionFilter{}, nil, false)
-	if len(items) != 7 {
+	if len(items) != 6 {
 		t.Fatalf("all groups: %+v", items)
 	}
 	if items[0].Source != SourceClaudeCode || items[1].REF != IdentityREF(strings.Repeat("a", 64), SourceCodex, `["root"]`) {
@@ -77,7 +73,7 @@ func TestSearchGroupsCandidatesAndMetadata(t *testing.T) {
 		all       bool
 		want      int
 	}{
-		{SearchCandidates{}, []string{"alpha", "beta"}, true, 4},
+		{SearchCandidates{}, []string{"alpha", "beta"}, true, 3},
 		{SearchCandidates{Projects: []string{"Other"}}, []string{"alpha", "beta"}, true, 0},
 		{SearchCandidates{Projects: []string{"Other"}}, []string{"beta"}, false, 2},
 		{SearchCandidates{Projects: []string{"parent"}}, nil, false, 0},

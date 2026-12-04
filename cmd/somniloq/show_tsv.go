@@ -42,7 +42,7 @@ func showTSVNullable(value *string) string {
 	return showTSVString(*value)
 }
 func writeShowTSV(out io.Writer, page showJSON) error {
-	if err := writePageTSVHeader(out, page, "ref\tmessageNumber\trole\ttimestamp\ttext\tblocks\tparentRef\trootRef\tprovenance"); err != nil {
+	if err := writePageTSVHeader(out, page, "ref\tmessageNumber\trole\ttimestamp\ttext\tblocks\tparentRef\trootRef"); err != nil {
 		return err
 	}
 	for _, m := range page.Items {
@@ -54,7 +54,7 @@ func writeShowTSV(out io.Writer, page showJSON) error {
 			}
 			blocks = showTSVJSON(data)
 		}
-		fields := []string{showTSVString(m.REF), strconv.Itoa(m.MessageNumber), showTSVString(m.Role), showTSVNullable(m.Timestamp), showTSVString(m.Text), blocks, showTSVNullable(m.ParentREF), showTSVNullable(m.RootREF), showTSVString(m.Provenance)}
+		fields := []string{showTSVString(m.REF), strconv.Itoa(m.MessageNumber), showTSVString(m.Role), showTSVNullable(m.Timestamp), showTSVString(m.Text), blocks, showTSVNullable(m.ParentREF), showTSVNullable(m.RootREF)}
 		if _, err := fmt.Fprintln(out, strings.Join(fields, "\t")); err != nil {
 			return err
 		}

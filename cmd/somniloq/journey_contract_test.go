@@ -98,7 +98,7 @@ func TestConfiguredFixtureJourneys(t *testing.T) {
 		before[selected] = page["items"].([]any)
 		for _, raw := range before[selected] {
 			item := raw.(map[string]any)
-			journeyFields(t, item, "ref messageNumber role timestamp text blocks parentRef rootRef provenance")
+			journeyFields(t, item, "ref messageNumber role timestamp text blocks parentRef rootRef")
 			if item["parentRef"] != nil || item["rootRef"] != nil {
 				t.Fatalf("missing parent fabricated: %v", item)
 			}
@@ -227,8 +227,8 @@ func TestConfiguredFixtureJourneys(t *testing.T) {
 			}
 			for i, item := range shown {
 				body := item.(map[string]any)
-				journeyFields(t, body, "ref messageNumber role timestamp text blocks parentRef rootRef provenance")
-				if _, ok := body["blocks"].([]any); !ok || body["provenance"] != "source_record" {
+				journeyFields(t, body, "ref messageNumber role timestamp text blocks parentRef rootRef")
+				if _, ok := body["blocks"].([]any); !ok {
 					t.Fatal(body)
 				}
 				for key, value := range expected[selected][i] {

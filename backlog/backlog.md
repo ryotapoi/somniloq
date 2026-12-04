@@ -21,7 +21,7 @@
 
   完了条件: migrate のコマンド・実装・テスト・fixture・形式検証（`specs/migration/`、`.agents/skills/verify-formal-migration/`）を消す。文書は `docs/migration.md`、README、help、skill に加え、`AGENTS.md` の移行の案内、`docs/requirements.md` の専用 migrate の条件、`docs/verification.md` の移行の形式検証と ADR 0026 への参照、`docs/cli-contract.md` の `migrate` の終了値と移行手順へのリンクを消すか改める。新しい ADR を 1 つ書き（migrate の廃止と、次のタスクの旧履歴を `import` の中で一度だけ変換する方針。ADR 0026 にある専用 backfill を提供しない判断も引き継ぐ）、ADR 0026 をそれで superseded にし、食い違う ADR 0021（19 行目）・0023（13 行目）を直す。共通 gate が通る。旧履歴の変換は次のタスクで扱い、このタスクの対象にしない。
 
-- [ ] 移行済み DB の旧履歴を、通常の形式へ変換して旧テーブルをなくす
+- [x] 移行済み DB の旧履歴を、通常の形式へ変換して旧テーブルをなくす
 
   手元の DB には、移行で入った旧履歴が `legacy_sessions`・`legacy_messages` に残り、入力未知の会話として `search`・`show` が通常の会話と別の経路で読んでいる。旧履歴には元ログも通常の会話にも残っていない会話があり、その分は DB が唯一の記録になる。旧履歴を通常のテーブルへ変換し、旧テーブルと旧履歴を読む経路・旧 REF をなくす。元ログを読み直さないので、旧履歴にない値は通常の形式で動くように作ってよい。正しい元ログを持つ人は、元ログから取り込み直せばよい。
 

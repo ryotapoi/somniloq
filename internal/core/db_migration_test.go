@@ -41,7 +41,7 @@ func TestOpenDB_RejectsUnsupportedWithoutMutation(t *testing.T) {
 			must(t, raw.Close())
 			before, err := os.ReadFile(path)
 			must(t, err)
-			for _, open := range []func(string) (*DB, error){OpenDB, OpenDBRead} {
+			for _, open := range []func(string) (*DB, error){OpenDB, OpenDBRead, OpenDBForImport} {
 				db, err := open(path)
 				if db != nil {
 					db.Close()

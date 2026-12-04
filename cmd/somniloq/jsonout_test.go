@@ -84,12 +84,12 @@ func TestShowCmd_FormatJSON(t *testing.T) {
 			}
 			for _, raw := range items {
 				item := raw.(map[string]any)
-				for _, key := range []string{"ref", "messageNumber", "role", "timestamp", "text", "blocks", "parentRef", "rootRef", "provenance"} {
+				for _, key := range []string{"ref", "messageNumber", "role", "timestamp", "text", "blocks", "parentRef", "rootRef"} {
 					if _, ok := item[key]; !ok {
 						t.Fatalf("missing %s: %v", key, item)
 					}
 				}
-				if len(item) != 9 || item["provenance"] != "source_record" {
+				if len(item) != 8 {
 					t.Fatalf("item: %v", item)
 				}
 			}

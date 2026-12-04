@@ -28,7 +28,7 @@ func TestImportConfiguredCmd_ConfirmationIOErrorDoesNotOpenDB(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			opened := false
-			open := func() (*core.DB, error) {
+			open := func(bool) (*core.DB, error) {
 				opened = true
 				return nil, errors.New("openDB must not be called after confirmation I/O error")
 			}
@@ -87,7 +87,7 @@ func TestImportConfiguredCmd_FullConfirmation(t *testing.T) {
 			oldPath := writeSession("old", "old content")
 			writeSession("kept", "kept content")
 			dbPath := filepath.Join(dir, "somniloq.db")
-			open := func() (*core.DB, error) { return core.OpenDB(dbPath) }
+			open := func(bool) (*core.DB, error) { return core.OpenDB(dbPath) }
 			cfg := config{DB: dbPath, Inputs: []core.Input{{Source: core.SourceClaudeCode, Root: projectsDir}}}
 
 			var seedOut, seedErrOut bytes.Buffer
@@ -103,9 +103,9 @@ func TestImportConfiguredCmd_FullConfirmation(t *testing.T) {
 			}
 
 			openCalls := 0
-			countedOpen := func() (*core.DB, error) {
+			countedOpen := func(bool) (*core.DB, error) {
 				openCalls++
-				return open()
+				return open(false)
 			}
 			var out, errOut bytes.Buffer
 			code, err = importConfiguredCmd(append(tt.args, "--source", "claude-code"), countedOpen, cfg, strings.NewReader(tt.input), &out, &errOut, tt.isTTY)
@@ -133,7 +133,7 @@ func TestImportConfiguredCmd_FullConfirmation(t *testing.T) {
 				t.Errorf("openDB calls = %d, want %d", openCalls, wantOpenCalls)
 			}
 
-			db, err := open()
+			db, err := open(false)
 			if err != nil {
 				t.Fatalf("reopen DB: %v", err)
 			}
@@ -193,7 +193,7 @@ func TestImportConfiguredCmd_OutputIncludesUnparsedLines(t *testing.T) {
 	}
 
 	var out, errOut bytes.Buffer
-	code, err := importConfiguredCmd([]string{"--source", "claude-code"}, staticDB(db), config{DB: filepath.Join(t.TempDir(), "test.db"), Inputs: []core.Input{{Source: core.SourceClaudeCode, Root: dir}}}, strings.NewReader(""), &out, &errOut, false)
+	code, err := importConfiguredCmd([]string{"--source", "claude-code"}, staticImportDB(db), config{DB: filepath.Join(t.TempDir(), "test.db"), Inputs: []core.Input{{Source: core.SourceClaudeCode, Root: dir}}}, strings.NewReader(""), &out, &errOut, false)
 	if err != nil {
 		t.Fatalf("importConfiguredCmd: %v", err)
 	}
@@ -231,7 +231,7 @@ func TestImportConfiguredCmd_ErrorStderrWriteFailure(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	code, err := importConfiguredCmd([]string{"--source", "claude-code"}, staticDB(db), config{DB: filepath.Join(t.TempDir(), "test.db"), Inputs: []core.Input{{Source: core.SourceClaudeCode, Root: projectsPath}}}, strings.NewReader(""), &out, failWriter{}, false)
+	code, err := importConfiguredCmd([]string{"--source", "claude-code"}, staticImportDB(db), config{DB: filepath.Join(t.TempDir(), "test.db"), Inputs: []core.Input{{Source: core.SourceClaudeCode, Root: projectsPath}}}, strings.NewReader(""), &out, failWriter{}, false)
 	if code != 1 {
 		t.Errorf("exit code = %d, want 1", code)
 	}
@@ -260,7 +260,7 @@ func TestImportConfiguredCmd_UnparsedStderrWriteFailure(t *testing.T) {
 	}
 
 	var out bytes.Buffer
-	code, err := importConfiguredCmd([]string{"--source", "claude-code"}, staticDB(db), config{DB: filepath.Join(t.TempDir(), "test.db"), Inputs: []core.Input{{Source: core.SourceClaudeCode, Root: dir}}}, strings.NewReader(""), &out, failWriter{}, false)
+	code, err := importConfiguredCmd([]string{"--source", "claude-code"}, staticImportDB(db), config{DB: filepath.Join(t.TempDir(), "test.db"), Inputs: []core.Input{{Source: core.SourceClaudeCode, Root: dir}}}, strings.NewReader(""), &out, failWriter{}, false)
 	if code != 1 {
 		t.Errorf("exit code = %d, want 1", code)
 	}
@@ -290,7 +290,7 @@ func TestImportConfiguredCmd_CursorAgentRootWiring(t *testing.T) {
 	}
 
 	var out, errOut bytes.Buffer
-	code, err := importConfiguredCmd([]string{"--source", "cursor-agent"}, staticDB(db), config{DB: filepath.Join(t.TempDir(), "test.db"), Inputs: []core.Input{{Source: core.SourceCursorAgent, Root: cursorRoot}}}, strings.NewReader(""), &out, &errOut, false)
+	code, err := importConfiguredCmd([]string{"--source", "cursor-agent"}, staticImportDB(db), config{DB: filepath.Join(t.TempDir(), "test.db"), Inputs: []core.Input{{Source: core.SourceCursorAgent, Root: cursorRoot}}}, strings.NewReader(""), &out, &errOut, false)
 	if err != nil || code != 0 {
 		t.Fatalf("importConfiguredCmd = %d, %v (stderr: %q)", code, err, errOut.String())
 	}
@@ -331,7 +331,7 @@ func TestImportConfiguredCmd_ScanErrorExitsNonZero(t *testing.T) {
 	t.Cleanup(func() { os.Chmod(badDir, 0o755) })
 
 	var out, errOut bytes.Buffer
-	code, err := importConfiguredCmd([]string{"--source", "claude-code"}, staticDB(db), config{DB: filepath.Join(t.TempDir(), "test.db"), Inputs: []core.Input{{Source: core.SourceClaudeCode, Root: dir}}}, strings.NewReader(""), &out, &errOut, false)
+	code, err := importConfiguredCmd([]string{"--source", "claude-code"}, staticImportDB(db), config{DB: filepath.Join(t.TempDir(), "test.db"), Inputs: []core.Input{{Source: core.SourceClaudeCode, Root: dir}}}, strings.NewReader(""), &out, &errOut, false)
 	if err != nil {
 		t.Fatalf("importConfiguredCmd: %v", err)
 	}
@@ -373,7 +373,7 @@ func TestImportConfiguredCmd_FullRootFileAndMissingRoot(t *testing.T) {
 				t.Fatal(err)
 			}
 			dbPath := filepath.Join(dir, "somniloq.db")
-			open := func() (*core.DB, error) { return core.OpenDB(dbPath) }
+			open := func(bool) (*core.DB, error) { return core.OpenDB(dbPath) }
 			cfg := config{DB: dbPath, Inputs: []core.Input{{Source: fixture.source, Root: root}}}
 			var out, errOut bytes.Buffer
 			runImport := func(args ...string) int {
@@ -388,7 +388,7 @@ func TestImportConfiguredCmd_FullRootFileAndMissingRoot(t *testing.T) {
 			}
 			readHistory := func() (*core.SessionRow, []core.MessageRow, *core.ImportState) {
 				t.Helper()
-				db, err := open()
+				db, err := open(false)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -458,7 +458,7 @@ func TestImportConfiguredCmd_RejectsUnexpectedArgumentsBeforeSideEffects(t *test
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			open := func() (*core.DB, error) {
+			open := func(bool) (*core.DB, error) {
 				t.Fatal("DB must not be opened for unexpected arguments")
 				return nil, nil
 			}
@@ -484,7 +484,7 @@ func TestImportConfiguredCmd_RejectsUnexpectedArgumentsBeforeSideEffects(t *test
 func TestImportConfiguredCmdRejectsInvalidSelectorsBeforeOpeningDB(t *testing.T) {
 	for _, args := range [][]string{{"--source", "unknown"}, {"--input", ""}, {"--db", "unused"}} {
 		opened := false
-		open := func() (*core.DB, error) { opened = true; return nil, errors.New("unexpected DB open") }
+		open := func(bool) (*core.DB, error) { opened = true; return nil, errors.New("unexpected DB open") }
 		code, _ := importConfiguredCmd(args, open, config{}, strings.NewReader(""), &bytes.Buffer{}, &bytes.Buffer{}, false)
 		if code != 2 || opened {
 			t.Fatalf("args %v: code %d opened %t", args, code, opened)

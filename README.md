@@ -46,9 +46,9 @@ When import fails after scanning starts, stdout retains the partial summary with
 
 Codex import keeps each conversation's own messages separate from inherited context. The first valid session metadata identifies the conversation; an explicit parent ID is retained even if the parent arrives later. Text blocks, their source path and line, original timestamps (including unknown values), and one-based message numbers are stored. Multiple rollouts for the same conversation are ordered by relative path and physical line; incremental import rebuilds that order when earlier content changes. Use a child's full REF to read its own conversation. `show` returns original message numbers and text blocks.
 
-New databases use schema revision 1. Normal commands reject legacy or unsupported databases, including the earlier root-only revision 1 shape, without modifying them. Use a new database for a fresh import. Read commands reject missing databases without creating them.
+New databases use schema revision 2. To upgrade a v0.14 database, run `somniloq import --config NAME_OR_PATH` with the same configuration that points to that database before using search, show, or `--full`. If the database contains saved history, import first writes a copy to `<db>.pre-v0.15.0` and stops if that path already exists. Unsupported shapes, including the earlier root-only revision 1 shape, require a new database and a fresh import. Read commands reject missing databases.
 
-When import saves a current Codex conversation with the same session ID as a legacy Codex conversation, both forms of `search` exclude the legacy conversation. To read the saved legacy conversation, pass its legacy REF directly to `show`.
+Converted conversations have ordinary REFs and stay available after `--full`. Their search result has a null `input`. A conversation reimported from its original log appears separately. Use `search` to find the new REFs.
 
 `projects` TSV has two columns without a header and uses the same reversible string escapes as `search` and `show`: backslash/tab/LF/CR as `\\` / `\t` / `\n` / `\r`, and other C0/DEL/C1 controls as `\xhh` (ESC as `\x1b`). Decode once, left to right, restoring `\xhh` as a Unicode code point. Stored values and JSON strings are preserved.
 

@@ -53,3 +53,7 @@ func newOutlineTestDB(t *testing.T) *core.DB {
 func staticDB(db *core.DB) func() (*core.DB, error) {
 	return func() (*core.DB, error) { return db, nil }
 }
+
+func staticImportDB(db *core.DB) func(bool) (*core.DB, error) {
+	return func(bool) (*core.DB, error) { return db, nil }
+}

@@ -20,7 +20,7 @@ type SessionResolution struct {
 
 // ResolveSession resolves a full REF within its input and source namespace.
 // Descendants include Self in parent-first DFS order, with siblings sorted by REF.
-// Legacy and Cursor sessions remain independent.
+// Cursor sessions remain independent.
 func (d *DB) ResolveSession(ref string) (*SessionResolution, error) {
 	return d.NewSessionResolver().Resolve(ref, true)
 }
@@ -57,7 +57,7 @@ func (r *SessionResolver) Resolve(ref string, descendants bool) (*SessionResolut
 	if err != nil || self == nil {
 		return nil, err
 	}
-	if self.InputID < 0 || self.Source == SourceCursorAgent {
+	if self.Source == SourceCursorAgent {
 		self.ParentREF, self.RootREF = "", ""
 		result := &SessionResolution{Self: *self, GroupKey: ref, RepresentativeREF: ref, Members: []SessionRow{*self}}
 		if descendants {
@@ -203,7 +203,7 @@ func resolveSessionGroups(sessions []SessionRow) []*SessionResolution {
 	namespaces := map[string][]SessionRow{}
 	results := []*SessionResolution{}
 	for _, s := range sessions {
-		if s.InputID < 0 || s.Source == SourceCursorAgent {
+		if s.Source == SourceCursorAgent {
 			root := s
 			results = append(results, &SessionResolution{Self: s, Root: &root, GroupKey: s.REF, RepresentativeREF: s.REF, Members: []SessionRow{s}})
 			continue

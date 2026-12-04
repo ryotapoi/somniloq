@@ -86,7 +86,7 @@ func TestShowOriginalFixtureContract(t *testing.T) {
 			}
 			for i, want := range c.Utterances {
 				item := got.Items[i]
-				if item.REF != selected || item.MessageNumber != want.Number || item.Text != want.Text || item.Role != want.Role || !reflect.DeepEqual(item.Timestamp, want.Timestamp) || item.Provenance != "source_record" {
+				if item.REF != selected || item.MessageNumber != want.Number || item.Text != want.Text || item.Role != want.Role || !reflect.DeepEqual(item.Timestamp, want.Timestamp) {
 					t.Fatalf("item: %+v want %+v", item, want)
 				}
 				if strings.Contains(c.Path, "agent-unresolved") && (item.ParentREF != nil || item.RootREF == nil || *item.RootREF != ref(src, `["cc-root"]`)) {
@@ -210,37 +210,9 @@ func TestShowOriginalFixtureContract(t *testing.T) {
 	}
 }
 
-func TestShowJSONRawAndLegacySaved(t *testing.T) {
-	db, err := core.OpenDB(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	tx, err := db.Begin()
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest := strings.Repeat("a", 64)
-	if _, err = tx.Exec(`INSERT INTO legacy_sessions(snapshot_sha256,source,session_id,imported_at) VALUES(?,'codex','old','now')`, digest); err != nil {
-		t.Fatal(err)
-	}
-	if _, err = tx.Exec(`INSERT INTO legacy_messages(legacy_rowid,snapshot_sha256,uuid,source,session_id,role,content,timestamp,number) VALUES(1,?,'old','codex','old','assistant',?,NULL,7)`, digest, "  <tag>\n raw\t "); err != nil {
-		t.Fatal(err)
-	}
-	if err = tx.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	var out, diag bytes.Buffer
-	code, err := showCmd([]string{"--format", "json", core.LegacyREF(digest, core.SourceCodex, "old")}, staticDB(db), config{}, &out, &diag)
-	if code != 0 || err != nil {
-		t.Fatalf("%d %v", code, err)
-	}
-	items := decodeShowItems(t, out.Bytes())
-	item := items[0].(map[string]any)
-	if item["messageNumber"] != float64(7) || item["text"] != "  <tag>\n raw\t " || item["blocks"] != nil || item["timestamp"] != nil || item["parentRef"] != nil || item["rootRef"] != nil || item["provenance"] != "legacy_saved" {
-		t.Fatalf("legacy: %v", item)
-	}
+func TestShowJSONRaw(t *testing.T) {
 	for _, blocks := range [][]string{nil, {}, {" raw\n", "<tag>"}} {
-		item := newShowMessageJSON(core.SessionRow{REF: "ref"}, core.MessageRow{Number: 9, Content: " raw\n\n<tag>", Timestamp: "bad-time", Blocks: blocks, Provenance: "source_record"})
+		item := newShowMessageJSON(core.SessionRow{REF: "ref"}, core.MessageRow{Number: 9, Content: " raw\n\n<tag>", Timestamp: "bad-time", Blocks: blocks})
 		if item.Timestamp == nil || *item.Timestamp != "bad-time" || item.MessageNumber != 9 || !reflect.DeepEqual(item.Blocks, blocks) || item.Text != " raw\n\n<tag>" {
 			t.Fatalf("raw: %+v", item)
 		}

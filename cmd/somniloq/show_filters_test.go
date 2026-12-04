@@ -136,12 +136,12 @@ func TestShowTSVWireFormatAndWriteErrors(t *testing.T) {
 	text := "\\N\t\n\r"
 	stamp := "bad"
 	ref := "ref"
-	p := showJSON{Items: []showMessageJSON{{REF: ref, MessageNumber: 7, Role: "user", Timestamp: &stamp, Text: text, Blocks: []string{}, Provenance: "source_record"}, {REF: ref, MessageNumber: 9, Role: "assistant", Blocks: nil, Provenance: "legacy_saved"}}, Total: 2, Count: 2}
+	p := showJSON{Items: []showMessageJSON{{REF: ref, MessageNumber: 7, Role: "user", Timestamp: &stamp, Text: text, Blocks: []string{}}, {REF: ref, MessageNumber: 9, Role: "assistant", Blocks: nil}}, Total: 2, Count: 2}
 	var out bytes.Buffer
 	if err := writeShowTSV(&out, p); err != nil {
 		t.Fatal(err)
 	}
-	want := "# page\t{\"total\":2,\"count\":2,\"limit\":null,\"offset\":0,\"hasMore\":false,\"nextOffset\":null}\nref\tmessageNumber\trole\ttimestamp\ttext\tblocks\tparentRef\trootRef\tprovenance\nref\t7\tuser\tbad\t\\\\N\\t\\n\\r\t[]\t\\N\t\\N\tsource_record\nref\t9\tassistant\t\\N\t\t\\N\t\\N\t\\N\tlegacy_saved\n"
+	want := "# page\t{\"total\":2,\"count\":2,\"limit\":null,\"offset\":0,\"hasMore\":false,\"nextOffset\":null}\nref\tmessageNumber\trole\ttimestamp\ttext\tblocks\tparentRef\trootRef\nref\t7\tuser\tbad\t\\\\N\\t\\n\\r\t[]\t\\N\t\\N\nref\t9\tassistant\t\\N\t\t\\N\t\\N\t\\N\n"
 	if out.String() != want {
 		t.Fatalf("TSV: %q", out.String())
 	}
@@ -155,7 +155,7 @@ func TestShowTSVWireFormatAndWriteErrors(t *testing.T) {
 		t.Fatalf("blocks: %q", out.String())
 	}
 	row := strings.Split(strings.Split(out.String(), "\n")[2], "\t")
-	if len(row) != 9 || row[4] != `\x1b[2J\x9b` {
+	if len(row) != 8 || row[4] != `\x1b[2J\x9b` {
 		t.Fatalf("row: %q", row)
 	}
 	var blocks []string
@@ -194,9 +194,8 @@ func TestShowConfiguredBoundaryAndNanoPrecision(t *testing.T) {
 	}
 }
 
-func TestShowLegacySelectionPages(t *testing.T) {
-	digest := strings.Repeat("a", 64)
-	a, b := core.LegacyREF(digest, core.SourceCodex, "a"), core.LegacyREF(digest, core.SourceCursorAgent, "b")
+func TestShowMultipleSelectionPages(t *testing.T) {
+	a, b := fixtureREF(core.SourceCodex, "a"), fixtureREF(core.SourceCursorAgent, "b")
 	for _, tc := range []struct {
 		name          string
 		flags         []string
@@ -214,30 +213,29 @@ func TestShowLegacySelectionPages(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			tx, err := db.Begin()
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, row := range []struct{ source, id string }{{"codex", "a"}, {"cursor_agent", "b"}, {"codex", "unselected"}} {
-				if _, err := tx.Exec(`INSERT INTO legacy_sessions(snapshot_sha256,source,session_id,imported_at) VALUES(?,?,?,'now')`, digest, row.source, row.id); err != nil {
+			for _, row := range []struct {
+				source core.Source
+				id     string
+			}{{core.SourceCodex, "a"}, {core.SourceCursorAgent, "b"}, {core.SourceCodex, "unselected"}} {
+				inputID := testInputID(t, db, row.source)
+				if err := db.UpsertSession(inputID, core.SessionMeta{Source: row.source, SessionID: row.id}, "now"); err != nil {
 					t.Fatal(err)
 				}
 				for _, n := range []int{3, 1, 2} {
-					if row.source == "codex" && n == 2 {
+					if row.source == core.SourceCodex && n == 2 {
 						continue
 					}
 					role := "user"
 					if n == 3 {
 						role = "assistant"
 					}
-					sidechain := n == 2
-					if _, err := tx.Exec(`INSERT INTO legacy_messages(snapshot_sha256,uuid,source,session_id,role,content,number,is_sidechain) VALUES(?,?,?,?,?,?,?,?)`, digest, row.source+row.id+fmt.Sprint(n), row.source, row.id, role, row.id+fmt.Sprint(n), n, sidechain); err != nil {
+					if err := db.InsertMessage(inputID, core.NormalizedMessage{
+						Source: row.source, SessionID: row.id, UUID: row.id + fmt.Sprint(n),
+						Role: role, Content: row.id + fmt.Sprint(n), Number: n, IsSidechain: n == 2,
+					}); err != nil {
 						t.Fatal(err)
 					}
 				}
-			}
-			if err := tx.Commit(); err != nil {
-				t.Fatal(err)
 			}
 			flags := tc.flags
 			var out, diag bytes.Buffer

@@ -25,6 +25,8 @@ const importHelpDetails = `Output:
   Codex records with a boundary but no ordinal are retained as unresolved, without a body number.
 
 Notes:
+  Run differential import first to upgrade a v0.14 database. If it contains saved
+  history, import copies it to <db>.pre-v0.15.0 before converting the history.
   Default import is differential. Use --full to rebuild only selected inputs, preserving other inputs.
   Differential import retains history from missing Codex rollouts and old Claude conversations
   whose log session ID changed. Successful --full rebuilds from current logs and may remove that history.
@@ -67,7 +69,7 @@ func newImportFlagSet() (*flag.FlagSet, importFlags) {
 }
 
 // importConfiguredCmd opens the DB only after argument validation and confirmation.
-func importConfiguredCmd(args []string, openDB func() (*core.DB, error), cfg config, in io.Reader, out, errOut io.Writer, isTTY bool) (int, error) {
+func importConfiguredCmd(args []string, openDB func(full bool) (*core.DB, error), cfg config, in io.Reader, out, errOut io.Writer, isTTY bool) (int, error) {
 	fs, f := newImportFlagSet()
 	setUsage(fs, "Import Claude Code, Codex, and Cursor Agent session logs from JSONL files", "somniloq import [--config NAME_OR_PATH] [--source "+importSourcePipeList()+"] [flags]", importHelpDetails)
 	if code, ok := parseFlags(fs, errOut, args); !ok {
@@ -116,7 +118,7 @@ func importConfiguredCmd(args []string, openDB func() (*core.DB, error), cfg con
 	}
 	defer lock.Close()
 
-	db, err := openDB()
+	db, err := openDB(*f.full)
 	if err != nil {
 		return 1, err
 	}

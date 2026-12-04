@@ -24,9 +24,6 @@ const searchHelpDetails = `Search lists saved work groups, without body snippets
   Full paths in an expanded alias group match the whole saved repo_path literally.
   Candidates are selected before body matching. Members lists the full group;
   matchedMembers lists candidate members, including members without a pattern hit.
-  If a current Codex conversation has the same session ID as a legacy Codex
-  conversation, search excludes the legacy REF before applying filters or matching text.
-  This also applies to --session. Use show to open a retained legacy REF.
   Root project/title are not filled from children. Dates use all members' known own-body times.
   Sort: lastAt descending, unknown last, group key ascending. Default unlimited; only explicit --limit caps results.
   JSON: {items,total,count,limit,offset,hasMore,nextOffset}.

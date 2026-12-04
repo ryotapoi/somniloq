@@ -238,12 +238,7 @@ func TestSessionMetadataResolverPreservesRelationsAndFullAggregates(t *testing.T
 	must(t, db.InsertMessage(cursorInput, NormalizedMessage{Source: SourceCursorAgent, SessionID: "cursor", UUID: "cursor-body", Role: "user", Content: "cursor body"}))
 	cursor, err := db.GetSession(cursorInput, SourceCursorAgent, "cursor")
 	must(t, err)
-	digest := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	_, err = db.db.Exec(`INSERT INTO legacy_sessions(snapshot_sha256,source,session_id,imported_at) VALUES (?,'codex','saved','now')`, digest)
-	must(t, err)
-	_, err = db.db.Exec(`INSERT INTO legacy_messages(legacy_rowid,snapshot_sha256,uuid,source,session_id,role,content,number) VALUES (1,?,'saved','codex','saved','user','日本語',1)`, digest)
-	must(t, err)
-	selected := []string{relationREF(root, SourceCodex, "child"), claudeREF(claude, "cc-root", "child"), claudeREF(claude, "cc-root", "unresolved"), LegacyREF(digest, SourceCodex, "saved"), cursor.REF}
+	selected := []string{relationREF(root, SourceCodex, "child"), claudeREF(claude, "cc-root", "child"), claudeREF(claude, "cc-root", "unresolved"), cursor.REF}
 	compare := func() {
 		t.Helper()
 		must(t, db.ReadSnapshot(func(snapshot *DB) error {
