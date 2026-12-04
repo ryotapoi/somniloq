@@ -2,6 +2,17 @@
 
 [English](CHANGELOG.md) · 日本語
 
+## v0.15.0 — 2026-12-04
+
+### 変更（互換性のない変更）
+
+- `migrate` コマンドを廃止した。以前の版の DB を専用コマンドでコピーする方法はなくなった。
+- 新しい DB は schema revision 2 を使う。`search`・`show`・`import --full` は v0.14 の DB を終了 2 で拒否し、同じ設定で先に `somniloq import` を実行するよう案内する。その差分 import が DB を一度だけ更新する。以前の移行で保存した旧履歴があれば、import は先に DB を `<db>.pre-v0.15.0` にコピーし、そのパスが既にあれば停止する。Claude Code・Codex・Cursor Agent の旧履歴は、source ごとの予約入力に属する通常の会話になり、発言番号を保ち、各発言の本文を 1 つの block として返す。発言のない旧会話は消える。
+- 旧 REF（`slq1:legacy:...`）は拒否する。更新後に `search` が返す REF を使う。
+- `show` は `provenance` を返さなくなった。TSV は列が 1 つ減る。
+- `search` の一覧で、旧履歴から変換した会話の `input` は null になる。`import --full` はこれらの会話を消さない。
+- import のロックのメッセージを「another import is running for this database」に変えた。
+
 ## v0.14.9 — 2026-12-03
 
 ### 修正

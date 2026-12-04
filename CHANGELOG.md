@@ -2,6 +2,17 @@
 
 English · [日本語](CHANGELOG.ja.md)
 
+## v0.15.0 — 2026-12-04
+
+### Changed (breaking)
+
+- Removed the `migrate` command. Databases created by earlier versions are no longer copied by a dedicated command.
+- New databases use schema revision 2. `search`, `show`, and `import --full` reject a v0.14 database with exit 2 and ask you to run `somniloq import` with the same configuration first. That differential import upgrades the database once. If the database contains saved history from an earlier migration, import first copies it to `<db>.pre-v0.15.0` and stops if that path already exists. Saved history for Claude Code, Codex, and Cursor Agent becomes normal conversations under a reserved input per source, keeps its message numbers, and returns each message's text as one block. Saved conversations without messages are dropped.
+- Legacy REFs (`slq1:legacy:...`) are rejected. Use the REFs that `search` returns after the upgrade.
+- `show` no longer returns `provenance`. TSV output has one column fewer.
+- In `search` list items, `input` is null for conversations converted from saved history. `import --full` does not remove them.
+- The import lock message now reads "another import is running for this database".
+
 ## v0.14.9 — 2026-12-03
 
 ### Fixed
