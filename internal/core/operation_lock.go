@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 )
 
-var ErrOperationBusy = errors.New("another import or migration is running for this database")
+var ErrOperationBusy = errors.New("another import is running for this database")
 
 // LockOperation must be acquired before opening the database or reading inputs,
 // and held until the operation finishes. Closing the file releases the lock;

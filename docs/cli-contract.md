@@ -8,7 +8,7 @@ source の CLI・設定値は `claude-code` / `codex` / `cursor-agent`、DB・JS
 
 source 固有 identity は空白なし JSON 配列の UTF8（JSON string escaping を用い HTML escape なし）。Codex/Cursor は `[sessionId]`、Claude root は `[sessionId]`、Claude 子・孫は `[rootSessionId,agentId]`。Claude は一つの root 内の agentId を使うため root と同じ sessionId を持つ子を潰さない。同じ identity を別入力では統合しない。
 
-REF は `slq1:INPUT_KEY:SOURCE:BASE64URL_IDENTITY`。Base64 は padding なし RFC4648 URL alphabet。path・name・DB rowid をREFに露出しない。完全 REF のみ受理し、短縮・裸IDは受理しない（曖昧選択を防ぐ）。同入力の再処理・別DBで同じrootから構築した場合に安定する。root移動・identity変更でREFは変わる。未知入力の旧保存値は [legacy REF](migration.md) を使い、通常REFと混同しない。存在しないREFはexit 2。
+REF は `slq1:INPUT_KEY:SOURCE:BASE64URL_IDENTITY`。Base64 は padding なし RFC4648 URL alphabet。path・name・DB rowid をREFに露出しない。完全 REF のみ受理し、短縮・裸IDは受理しない（曖昧選択を防ぐ）。同入力の再処理・別DBで同じrootから構築した場合に安定する。root移動・identity変更でREFは変わる。入力が不明な旧履歴の REF は `slq1:legacy:SNAPSHOT_SHA256:SOURCE:BASE64URL_SESSION_ID`。snapshot の SHA-256 は小文字 64 桁の hex、session ID は UTF-8 文字列を padding なしの Base64 URL で符号化する。存在しないREFはexit 2。
 
 ## 出力
 
@@ -26,7 +26,7 @@ REF は `slq1:INPUT_KEY:SOURCE:BASE64URL_IDENTITY`。Base64 は padding なし R
 
 一覧project/titleは存在するrootの値のみ、子から推測しない。欠落rootではnull。`search` と `show` の TSV は先頭 `# page\t` の後に同envelopeのitemsを除くcompact JSON、一行header、その後itemごと一行。列順は上表field順。nullは `\N`、配列はcompact JSON、文字列はbackslash→`\\`、tab→`\t`、LF→`\n`、CR→`\r` を優先してescapeし、それ以外の C0（U+0000–U+001F）、DEL（U+007F）、C1（U+0080–U+009F）は小文字2桁の `\xhh`（ESC は `\x1b`）で返す。復元は左から右へ一回だけ行い、`\\` / `\t` / `\n` / `\r` を対応文字に、`\xhh` を同値の Unicode code point に戻す（C1 は raw byte ではなく UTF-8 の文字）。復元結果を再度escape解釈しない。元の literal `\x1b` は `\\x1b`、literal `\N` は `\\N` となり、null は列全体が `\N` の場合のみ。配列の JSON は C0 を JSON escape、DEL/C1 を `\u007f` / `\u00hh` にし、TSV escape を重ねず JSON decode で元の値に戻す。JSON一行textもtextだけ短縮、blocksは原文のまま。JSON/TSVは本文抜粋を一覧に載せない。
 
-`search` と `show` は成功時に0（0件含む）、入力・設定・REF・非対応DBの拒否に2、I/O失敗に1を返す。ただし Unix では、読み手が先に閉じたパイプに標準出力を書き込むと、`somniloq` は `SIGPIPE` で終了する。診断はstderr、結果はstdoutに分ける。`migrate` の終了値とsummaryは [移行手順](migration.md#成功失敗と出力) に従う。表示用現在時刻を日時unknownに代入しない。
+`search` と `show` は成功時に0（0件含む）、入力・設定・REF・非対応DBの拒否に2、I/O失敗に1を返す。ただし Unix では、読み手が先に閉じたパイプに標準出力を書き込むと、`somniloq` は `SIGPIPE` で終了する。診断はstderr、結果はstdoutに分ける。表示用現在時刻を日時unknownに代入しない。
 
 `projects --format json` は `{project,sessionCount}` の配列を返す。既定 TSV は header と page 行を持たず、`project` と `session_count` の2列を行ごとに返す。project は上記の `search`・`show` の文字列と同じ可逆 TSV escape と一回の復元規則を用いる。JSON の project 文字列には TSV の escape を適用しない。alias と `--short` による表示名の規則は TSV と JSON で共通で、`--short` では alias に一致しない project の basename が重なると同名の行が複数並ぶ。project を一意に識別するには `--short` を付けない。
 

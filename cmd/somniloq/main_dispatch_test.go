@@ -14,7 +14,7 @@ import (
 
 func TestMainDispatchMissingDefaultConfig(t *testing.T) {
 	home := t.TempDir()
-	for _, command := range []string{"import", "migrate", "search", "show", "projects"} {
+	for _, command := range []string{"import", "search", "show", "projects"} {
 		code, stdout, stderr := runSomniloqMain(t, home, command)
 		explicitCode, explicitOut, explicitErr := runSomniloqMain(t, home, command, "--config", "default")
 		if code != 2 || stdout != "" || !strings.Contains(stderr, "missing config") || !strings.Contains(stderr, configSetupHint) || code != explicitCode || stdout != explicitOut || stderr != explicitErr {
@@ -27,7 +27,7 @@ func TestMainDispatchMissingDefaultConfig(t *testing.T) {
 }
 
 func TestMainDispatchHelpAndVersionWithoutConfig(t *testing.T) {
-	for _, command := range []string{"import", "migrate", "show", "search", "projects"} {
+	for _, command := range []string{"import", "show", "search", "projects"} {
 		code, _, stderr := runSomniloqMain(t, t.TempDir(), command, "--help")
 		if code != 0 || !strings.Contains(stderr, "Usage:") {
 			t.Fatalf("%s help: %d %q", command, code, stderr)
@@ -97,7 +97,6 @@ func TestExtractCommandConfigPreservesFlagValues(t *testing.T) {
 		{"search", []string{"--project", "--config", "--config", "chosen"}, []string{"--project", "--config"}},
 		{"import", []string{"--source", "--config", "--config", "chosen"}, []string{"--source", "--config"}},
 		{"import", []string{"--input", "--config", "--config", "chosen"}, []string{"--input", "--config"}},
-		{"migrate", []string{"--from", "--config", "--config", "chosen"}, []string{"--from", "--config"}},
 	} {
 		t.Run(tc.command+"/"+tc.args[0], func(t *testing.T) {
 			value := ""
@@ -184,15 +183,12 @@ func TestMainDispatchDefaultEquivalence(t *testing.T) {
 	if code != 0 {
 		t.Fatal(stderr)
 	}
-	for _, args := range [][]string{{"import"}, {"projects"}, {"search", "--format", "json"}, {"show", "bare"}, {"migrate"}} {
+	for _, args := range [][]string{{"import"}, {"projects"}, {"search", "--format", "json"}, {"show", "bare"}} {
 		code, stdout, stderr := runSomniloqMain(t, home, args...)
 		explicit := append([]string{"--config", "default"}, args...)
 		explicitCode, explicitOut, explicitErr := runSomniloqMain(t, home, explicit...)
 		if code != explicitCode || stdout != explicitOut || stderr != explicitErr || strings.Contains(stderr, "missing config") {
 			t.Fatalf("%v: omitted=%d %q %q explicit=%d %q %q", args, code, stdout, stderr, explicitCode, explicitOut, explicitErr)
-		}
-		if args[0] == "migrate" && !strings.Contains(stderr, "missing --from") {
-			t.Fatalf("migrate did not reach argument validation: %q", stderr)
 		}
 	}
 	for _, args := range [][]string{{"search", "--config="}, {"--config=", "search"}, {"search", "--config"}} {

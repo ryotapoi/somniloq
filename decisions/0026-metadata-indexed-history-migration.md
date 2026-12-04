@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0027-retire-standalone-migration.md
 ---
 
 # ADR 0026: metadata 所属確認と単一本文読み取りによる旧履歴置換

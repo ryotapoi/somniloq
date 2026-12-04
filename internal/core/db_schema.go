@@ -111,7 +111,7 @@ type SchemaError struct {
 
 func (e *SchemaError) Error() string {
 	if e.Revision == 0 {
-		return "unsupported database schema (revision 0); use migrate --config NAME_OR_PATH --from PATH for a legacy-v013 snapshot, or use a new database"
+		return "unsupported database schema (revision 0); use a new database"
 	}
 	return fmt.Sprintf("unsupported database schema (revision %d): %s", e.Revision, e.Reason)
 }

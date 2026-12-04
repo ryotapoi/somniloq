@@ -389,8 +389,7 @@
     },
     "equal_results_for": [
       "incremental_import",
-      "full_reprocess",
-      "migrate_replacement"
+      "full_reprocess"
     ],
     "same_final_files_required": true
   }

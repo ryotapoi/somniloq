@@ -12,7 +12,6 @@ import (
 
 // Ordinary Codex imports retain raw parent evidence even when cyclic so the
 // relation resolver can diagnose it without discarding valid owner bodies.
-// Dedicated migration keeps the strict writer default.
 func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter, importedAt string, full bool) (*ImportResult, error) {
 	adapter = adapter.ForImportPass()
 	files, scanErrs := adapter.ScanFiles(root)

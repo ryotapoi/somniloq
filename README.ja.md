@@ -34,22 +34,21 @@ somniloq show --config default REF --messages 12:18 # 発言番号で読む
 |----------|------|
 | `config init` | DB を開かず TOML 設定を作成する。 |
 | `import` | 新しいログを取り込む。`--input PATH` の繰り返しで root を選び、`--source claude-code`、`codex`、`cursor-agent` で source を絞る。 |
-| `migrate` | 固定した既知の旧 DB snapshot を別 DB に移し、残存 Codex ログから正常解析した本人と同じ ID の旧履歴を置換する。 |
 | `projects` | プロジェクトとセッション件数を一覧する。 |
 | `search` | pattern なしで一覧し、語・期間・入力・source・project から作業のまとまりを選ぶ。既知 REF は全一致詳細で探す。 |
 | `show` | 複数会話の原文を TSV / JSON で取得し、発言フィルタ・ページ・一行表示を選ぶ。 |
 
 `import` は差分取り込み。複数 input 条件は OR、source 条件とは交差する。差分取り込みは欠落した Codex rollout の履歴と、ログの session ID が変わった Claude の旧会話を保持する。**`--full` は選択入力の会話・差分状態だけを現在のログから再構築し、他入力を保持する。** その旧履歴は除去され得るため、対象入力の元ログが残っていることを確認して使う。確認プロンプトは `--yes` で省略でき、非対話環境では `--yes` が必須。
 
-import と migrate は通常・`--full` や source を問わず、正規化した DB パスに対応する lock で操作全体を排他する。同じ lock を使う後発の操作は DB を開いたりログを読んだりする前に、待機せずに stderr に `another import or migration is running for this database`（別の取込・移行が実行中）を表示して終了 1 となる。別 DB は独立して実行できる。`<db>.lock` sidecar は残るため削除しない。操作の終了・失敗・プロセス終了で lock は解放される。lock 導入前の版と同時に実行する場合や、ハードリンクなどで同じ DB を別のパスから開き、それぞれが異なる lock ファイルを使う場合は、操作は排他されず、同時実行の保証の対象外となる。
+import は通常・`--full` や source を問わず、正規化した DB パスに対応する lock で操作全体を排他する。同じ lock を使う後発の importは DB を開いたりログを読んだりする前に、待機せずに stderr に `another import is running for this database`（別の取込が実行中）を表示して終了 1 となる。別 DB は独立して実行できる。`<db>.lock` sidecar は残るため削除しない。操作の終了・失敗・プロセス終了で lock は解放される。lock 導入前の版と同時に実行する場合や、ハードリンクなどで同じ DB を別のパスから開き、それぞれが異なる lock ファイルを使う場合は、操作は排他されず、同時実行の保証の対象外となる。
 
 走査開始後に取り込みが失敗した場合も、stdout に途中集計を表示し、確定済みのファイルだけを取り込み成功として数える。失敗理由は stderr に表示し、終了コードは 1。
 
 Codex の取り込みは rollout の本人会話と継承文脈を区別する。最初の有効な session metadata で本人を固定し、明示された直接親 ID は親が後着しても保持する。text block、元 path・物理行、元の発言日時（未知を含む）、1 始まりの発言番号を保存する。同じ本人の複数 rollout は相対 path・物理行順に並べ、前方の内容が変われば差分取り込みでも順序を再構築する。子本人の完全 REF を指定すればその会話を読める。show は元の発言番号と原文 blocks を返します。
 
-新 DB は schema revision 1。通常コマンドは旧形式・非対応 DB（以前の root-only revision 1 shape を含む）を変更せず拒否する。既知の旧形式は `somniloq migrate --config archive --from ./archive-snapshot.db` で移せる。設定の `db` を未存在または空の移行先にし、残存 Codex ログの全 root を設定する。元は sidecar のない固定 standalone snapshot にする。同じ snapshot と完了 receipt がある移行先には再実行できる。正常解析できた Codex 本人は本人本文0件でも同じ ID の Codex 旧履歴を置換し、継承文脈は文脈として保存する。別 ID の旧行は物理行が一致しても保持する。現ログに本人 ID がない履歴・他 source は保持し、legacy REF で参照できる。正常0件も置換に数えて終了0、処理失敗があれば終了1。JSON summary と stderr で結果を示す。移行中の正常な追記と新しい子ログは、移行後に同じ設定で通常 import を成功させて取り込む。移行中は既存ログの編集・削除・移動を行わない。詳細は [移行契約](docs/migration.md) を参照。read コマンドは未存在 DB を作成せず拒否する。
+新 DB は schema revision 1。通常コマンドは旧形式・非対応 DB（以前の root-only revision 1 shape を含む）を変更せず拒否する。元ログから取り込む場合は新しい DB を使う。read コマンドは未存在 DB を作成せず拒否する。
 
-通常 import が同じ本人 ID の新しい Codex 会話を保存すると、一覧・詳細の `search` は旧会話を候補から外す。移行が確定するまでは、保存しておいた旧 REF を直接 `show` に渡して旧本文を読める。
+通常 import が同じ本人 ID の新しい Codex 会話を保存すると、一覧・詳細の `search` は旧会話を候補から外す。保存済みの旧会話を読むには、その legacy REF を直接 `show` に渡す。
 
 フラグ・出力形式は `somniloq <command> --help` を参照。`projects`、`search`、`show` は `--format tsv|json` に対応する。show と search の JSON は envelope、projects は配列。session なし search は本文抜粋を含まないまとまり一覧。Claude Code の子・孫は root と sessionId を共有しても独立した本人 REF で取り込み・検索・閲覧でき、本人 sidechain の原文も保持する。直接親は同一物理ファイルの Agent/Task call と構造化結果を厳密に照合し、path の root 所属とは区別する。Claude Code・Codex では、走査・初期読み取りが不完全な入力は前回保存の本文・関係・cursor を保持する。Cursor Agent は読めた transcript を 1 ファイルずつ確定するので、走査の一部に失敗しても読めた transcript は更新される。その後の Codex の失敗では対象会話を保持し、他入力の取り込みを続ける。`--full` の失敗時は対象入力を変更しない。`search --session REF PATTERN` は共通 resolver で指定本人と確定子孫だけを検索し、祖先・兄弟・root 所属だけの子を含めない。Go regexp の全一致箇所を返す。複数 -e、全 pattern を固定文字列にする -F、本文集合全体の --all AND を指定できる。
 

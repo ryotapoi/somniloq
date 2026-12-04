@@ -17,7 +17,7 @@ DB は import 時点のスナップショットで、自動更新されません
 somniloq import --config default
 ```
 
-- 同じ DB への import・migrate が実行中なら、後発操作は待機せず終了 1 になります。実行中の操作が終わってから再実行してください。`<db>.lock` は削除しません。
+- 同じ DB への import が実行中なら、後発の import は待機せず終了 1 になります。実行中の操作が終わってから再実行してください。`<db>.lock` は削除しません。
 - 設定がないときは、エラーが作成案内を返します。自動生成はしません。`somniloq config init` で作ります。
 - `--full` は選択した入力を現在のログから再構築し、元ログが残っていない履歴を消し得ます。元ログが残っているか確認してから実行します。
 
@@ -48,7 +48,6 @@ somniloq show --config default <REF> --messages 12:18
 somniloq --help
 somniloq config init --help
 somniloq import --help
-somniloq migrate --help
 somniloq search --help
 somniloq show --help
 somniloq projects --help

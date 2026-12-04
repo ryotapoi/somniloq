@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -17,9 +16,6 @@ import (
 
 type FileReport struct {
 	Path     string
-	Info     os.FileInfo
-	Data     []byte
-	Hash     [sha256.Size]byte
 	Failures ingest.SnapshotFailures
 }
 
@@ -58,13 +54,6 @@ func (c *collector) InsertMessage(m ingest.NormalizedMessage) error {
 func (c *collector) UpsertImportState(s ingest.ImportState) error { c.state = s; return nil }
 func (c *collector) Commit() error                                { return nil }
 func (c *collector) Rollback() error                              { return nil }
-
-// BuildGroups reads full snapshots so edits to earlier rollouts renumber the
-// entire owner rather than append records in import encounter order. Expected
-// cursors bound new diagnostics; nil reports all failures.
-func (a Adapter) BuildGroups(root string, paths []string, importedAt string, expected map[string]*ingest.ImportState) ([]Group, []error) {
-	return a.buildGroups(root, paths, importedAt, false, expected)
-}
 
 // HashFile streams the whole rollout without retaining its body. The caller
 // can reuse buf across files when checking saved import cursors.
@@ -143,79 +132,12 @@ func readImportOwner(path string) (string, error) {
 	}
 }
 
-// BuildMigrationGroups preserves every rollout and rejects incomplete ownership evidence.
-// Ordinary imports intentionally continue to accept partially parsed snapshots.
-func (a Adapter) BuildMigrationGroups(root string, paths []string, importedAt string) ([]Group, []error) {
-	return a.buildGroups(root, paths, importedAt, true, nil)
-}
-
-// BuildMigrationIndex reads only through the first valid owner metadata.
-// Body validation and content hashes belong to the later per-owner snapshot.
-func (a Adapter) BuildMigrationIndex(root string, paths []string, importedAt string) ([]Group, []error) {
-	paths = append([]string(nil), paths...)
-	sort.Strings(paths)
-	var groups []Group
-	var errs []error
-	indexes := map[string]int{}
-	resolve := memoizeRepoResolver(a.resolveRepoPath)
-	for _, path := range paths {
-		meta, err := readMigrationOwner(path)
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if meta == nil {
-			continue
-		}
-		meta.RepoPath = resolve(meta.CWD)
-		index, ok := indexes[meta.SessionID]
-		if !ok {
-			index = len(groups)
-			indexes[meta.SessionID] = index
-			groups = append(groups, Group{Session: *meta})
-		}
-		g := &groups[index]
-		g.Files++
-		g.Reports = append(g.Reports, FileReport{Path: path})
-	}
-	return groups, errs
-}
-
-func readMigrationOwner(path string) (*ingest.SessionMeta, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	defer file.Close()
-	reader := bufio.NewReader(file)
-	nonempty := false
-	for {
-		line, readErr := reader.ReadBytes('\n')
-		if len(bytes.TrimSpace(line)) != 0 {
-			nonempty = true
-			rec, parseErr := ParseRecord(line)
-			if parseErr == nil && rec.Type == "session_meta" {
-				if meta, err := parseSessionMeta(rec); err == nil {
-					return meta, nil
-				}
-			}
-		}
-		if readErr != nil {
-			if readErr != io.EOF {
-				return nil, fmt.Errorf("%s: %w", path, readErr)
-			}
-			if nonempty {
-				return nil, fmt.Errorf("%s: message_owner_unknown: no valid owner metadata", path)
-			}
-			return nil, nil
-		}
-	}
-}
-
-func (a Adapter) buildGroups(root string, paths []string, importedAt string, strict bool, expected map[string]*ingest.ImportState) ([]Group, []error) {
+// BuildGroups reads full snapshots so edits to earlier rollouts renumber the
+// entire owner rather than append records in import encounter order. Expected
+// cursors bound new diagnostics; nil reports all failures.
+func (a Adapter) BuildGroups(root string, paths []string, importedAt string, expected map[string]*ingest.ImportState) ([]Group, []error) {
 	resolveRepoPath := memoizeRepoResolver(a.resolveRepoPath)
 	paths = append([]string(nil), paths...)
-	boundaries := map[string]*int{}
 	sort.Slice(paths, func(i, j int) bool {
 		x, _ := filepath.Rel(root, paths[i])
 		y, _ := filepath.Rel(root, paths[j])
@@ -225,27 +147,7 @@ func (a Adapter) buildGroups(root string, paths []string, importedAt string, str
 	indexes := map[string]int{}
 	var errs []error
 	for _, path := range paths {
-		var info os.FileInfo
-		var data []byte
-		var err error
-		if strict {
-			file, openErr := os.Open(path)
-			if openErr != nil {
-				errs = append(errs, fmt.Errorf("%s: %w", path, openErr))
-				continue
-			}
-			info, err = file.Stat()
-			if err == nil {
-				// Keep ReadFile's size-based allocation while recording the
-				// identity of the same open file whose bytes we parse.
-				buffer := bytes.NewBuffer(make([]byte, 0, info.Size()+bytes.MinRead))
-				_, err = buffer.ReadFrom(file)
-				data = buffer.Bytes()
-			}
-			file.Close()
-		} else {
-			data, err = os.ReadFile(path)
-		}
+		data, err := os.ReadFile(path)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", path, err))
 			continue
@@ -256,26 +158,8 @@ func (a Adapter) buildGroups(root string, paths []string, importedAt string, str
 		h.path = path
 		hasBody := false
 		var unfinishedTail int64
-		lineNumber := 0
-		var strictErr error
 		_, err = ingest.ForEachLine(bytes.NewReader(data), -1, func(line []byte) error {
-			var outcome ingest.LineResult
-			var err error
-			if strict {
-				lineNumber++
-				trimmed := bytes.TrimSpace(line)
-				var rec *RawRecord
-				var parseErr error
-				if len(trimmed) != 0 {
-					rec, parseErr = ParseRecord(trimmed)
-				}
-				if e := h.validateMigrationRecord(rec); e != nil && strictErr == nil {
-					strictErr = fmt.Errorf("%s:%d: %w", path, lineNumber, e)
-				}
-				outcome, err = h.handleParsedLine(c, line, rec, parseErr)
-			} else {
-				outcome, err = h.HandleLine(c, line)
-			}
+			outcome, err := h.HandleLine(c, line)
 			if err != nil {
 				return err
 			}
@@ -287,7 +171,7 @@ func (a Adapter) buildGroups(root string, paths []string, importedAt string, str
 			}
 			return nil
 		})
-		if hasBody || (strict && h.meta != nil) {
+		if hasBody {
 			c.state = ingest.ImportState{JSONLPath: path, Source: ingest.SourceCodex, FileSize: int64(len(data)), LastOffset: int64(len(data)) - unfinishedTail, ImportedAt: importedAt}
 		}
 		if c.meta == nil {
@@ -297,14 +181,10 @@ func (a Adapter) buildGroups(root string, paths []string, importedAt string, str
 			errs = append(errs, fmt.Errorf("%s: %w", path, err))
 			continue
 		}
-		if strict && h.failures.Count > 0 && strictErr == nil {
-			strictErr = h.failures.First
-		}
 		sum := sha256.Sum256(data)
-		report := FileReport{Path: path, Info: info, Hash: sum, Failures: h.failures}
-		report.Data = data
-		if c.meta == nil || (!strict && c.state.JSONLPath == "" && h.failures.Count > 0) {
-			g := Group{Files: 1, Err: strictErr, Reports: []FileReport{report}}
+		report := FileReport{Path: path, Failures: h.failures}
+		if c.meta == nil || (c.state.JSONLPath == "" && h.failures.Count > 0) {
+			g := Group{Files: 1, Reports: []FileReport{report}}
 			if c.meta != nil {
 				g.Session.SessionID = c.meta.SessionID
 			}
@@ -320,18 +200,6 @@ func (a Adapter) buildGroups(root string, paths []string, importedAt string, str
 		}
 		g := &groups[index]
 		g.Files++
-		if strictErr != nil {
-			g.Err = strictErr
-		}
-		if strict {
-			if old, ok := boundaries[id]; ok {
-				if (old == nil) != (h.historyStart == nil) || (old != nil && h.historyStart != nil && *old != *h.historyStart) {
-					g.Err = fmt.Errorf("%s: conflicting inheritance boundaries", path)
-				}
-			} else {
-				boundaries[id] = h.historyStart
-			}
-		}
 		if g.Session.ParentSessionID != c.meta.ParentSessionID {
 			g.Err = fmt.Errorf("%s: conflicting explicit parent references", id)
 		}
@@ -343,9 +211,6 @@ func (a Adapter) buildGroups(root string, paths []string, importedAt string, str
 		}
 		g.Reports = append(g.Reports, report)
 		for _, m := range c.messages {
-			if strict && m.Membership == "unresolved" {
-				g.Err = fmt.Errorf("%s:%d: explicit inheritance boundary with missing ordinal", path, m.OriginLine)
-			}
 			rel, _ := filepath.Rel(root, path)
 			m.OriginPath = filepath.ToSlash(rel)
 			g.Messages = append(g.Messages, m)
@@ -404,41 +269,4 @@ func samePayload(a, b ingest.NormalizedMessage) bool {
 		}
 	}
 	return true
-}
-
-func (h *fileHandler) validateMigrationRecord(rec *RawRecord) error {
-	if rec == nil {
-		return nil // The handler records malformed JSON, including unfinished tails.
-	}
-	// Only later metadata can conflict with an owner; the handler validates
-	// the first record after this check, before applying it.
-	if rec.Type == "session_meta" && h.meta != nil {
-		meta, err := parseSessionMeta(rec)
-		if err != nil {
-			return nil
-		}
-		var payload SessionMetaPayload
-		if err := json.Unmarshal(rec.Payload, &payload); err != nil {
-			return nil
-		}
-		if meta.SessionID != h.meta.SessionID {
-			if meta.SessionID != h.meta.ParentSessionID {
-				return fmt.Errorf("conflicting owner metadata")
-			}
-			return nil // Embedded direct-parent metadata does not change the owner boundary.
-		}
-		if meta.ParentSessionID != h.meta.ParentSessionID {
-			return fmt.Errorf("conflicting explicit parent references")
-		}
-		if (payload.HistoryStart == nil) != (h.historyStart == nil) || (payload.HistoryStart != nil && h.historyStart != nil && *payload.HistoryStart != *h.historyStart) {
-			return fmt.Errorf("conflicting inheritance boundaries")
-		}
-	}
-	if rec.Type == "response_item" && h.meta == nil {
-		payload, err := parseResponseItem(rec)
-		if err == nil && isConversationMessage(payload) {
-			return fmt.Errorf("message_owner_unknown: conversation message before owner metadata")
-		}
-	}
-	return nil
 }

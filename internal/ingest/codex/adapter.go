@@ -17,12 +17,6 @@ func NewAdapter(resolveRepoPath ingest.RepoResolver) Adapter {
 	return Adapter{resolveRepoPath: resolveRepoPath}
 }
 
-// NewMigrationAdapter shares repository resolutions across the index and
-// per-owner body passes of one Migrate call.
-func NewMigrationAdapter(resolveRepoPath ingest.RepoResolver) Adapter {
-	return Adapter{resolveRepoPath: memoizeRepoResolver(resolveRepoPath)}
-}
-
 // ForImportPass shares repository lookups across per-owner body loads while
 // keeping a later import free to observe repository changes.
 func (a Adapter) ForImportPass() Adapter {
@@ -52,22 +46,15 @@ type fileHandler struct {
 }
 
 func (h *fileHandler) HandleLine(tx ingest.ImportTransaction, line []byte) (ingest.LineResult, error) {
-	trimmed := bytes.TrimSpace(line)
-	if len(trimmed) == 0 {
-		return h.handleParsedLine(tx, line, nil, nil)
-	}
-	rec, perr := ParseRecord(trimmed)
-	return h.handleParsedLine(tx, line, rec, perr)
-}
-
-func (h *fileHandler) handleParsedLine(tx ingest.ImportTransaction, line []byte, rec *RawRecord, perr error) (ingest.LineResult, error) {
 	h.lineNumber++
 	defer func() { h.byteOffset += int64(len(line)) }()
-	if rec == nil && perr == nil {
+	trimmed := bytes.TrimSpace(line)
+	if len(trimmed) == 0 {
 		return ingest.LineResult{Outcome: ingest.LineIgnored}, nil
 	}
-	if perr != nil {
-		return h.unparsed(perr), nil
+	rec, err := ParseRecord(trimmed)
+	if err != nil {
+		return h.unparsed(err), nil
 	}
 
 	if rec.Type == "session_meta" {

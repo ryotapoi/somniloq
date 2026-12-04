@@ -104,12 +104,8 @@ func TestImportOperationLockBeforeOpenAcrossProcesses(t *testing.T) {
 			}
 		}
 	}
-	code, err := migrateCmd([]string{"--from", filepath.Join(t.TempDir(), "missing")}, config{DB: path}, io.Discard, io.Discard)
-	if code != 1 || !errors.Is(err, core.ErrOperationBusy) {
-		t.Fatalf("migrate busy: %d %v", code, err)
-	}
 	other := filepath.Join(t.TempDir(), "other.db")
-	code, err = importConfiguredCmd(nil, func() (*core.DB, error) { return openDB(other) }, config{DB: other}, strings.NewReader(""), io.Discard, io.Discard, false)
+	code, err := importConfiguredCmd(nil, func() (*core.DB, error) { return openDB(other) }, config{DB: other}, strings.NewReader(""), io.Discard, io.Discard, false)
 	if code != 0 || err != nil {
 		t.Fatalf("other DB: %d %v", code, err)
 	}

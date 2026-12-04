@@ -84,34 +84,23 @@ func TestCodexPayloadDedupKeepsFirstMessageAndNumbers(t *testing.T) {
 		t.Fatal(err)
 	}
 	adapter := NewAdapter(func(s string) string { return s })
-	for _, build := range []struct {
-		name string
-		fn   func(string, []string, string) ([]Group, []error)
-	}{
-		{"import", func(root string, paths []string, at string) ([]Group, []error) {
-			return adapter.BuildGroups(root, paths, at, nil)
-		}},
-		{"migration", adapter.BuildMigrationGroups},
-	} {
-		t.Run(build.name, func(t *testing.T) {
-			groups, errs := build.fn(filepath.Dir(path), []string{path}, "")
-			if len(errs) != 0 || len(groups) != 1 || groups[0].Err != nil {
-				t.Fatalf("groups=%+v errors=%v", groups, errs)
-			}
-			messages := groups[0].Messages
-			if len(messages) != 3 {
-				t.Fatalf("messages=%+v", messages)
-			}
-			for i, want := range []string{"first", "second", "third"} {
-				if messages[i].Content != want || messages[i].Number != i+1 || messages[i].OriginLine != 2*i+2 {
-					t.Fatalf("message %d: %+v", i, messages[i])
-				}
-			}
-		})
+	groups, errs := adapter.BuildGroups(filepath.Dir(path), []string{path}, "", nil)
+	if len(errs) != 0 || len(groups) != 1 || groups[0].Err != nil {
+		t.Fatalf("groups=%+v errors=%v", groups, errs)
 	}
+	messages := groups[0].Messages
+	if len(messages) != 3 {
+		t.Fatalf("messages=%+v", messages)
+	}
+	for i, want := range []string{"first", "second", "third"} {
+		if messages[i].Content != want || messages[i].Number != i+1 || messages[i].OriginLine != 2*i+2 {
+			t.Fatalf("message %d: %+v", i, messages[i])
+		}
+	}
+
 }
 
-func TestImportIndexGroupsLateOwnersWithoutBodyBytes(t *testing.T) {
+func TestImportIndexGroupsLateOwners(t *testing.T) {
 	root := t.TempDir()
 	contents := map[string]string{
 		"a.jsonl": "{broken}\n" + `{"type":"session_meta","payload":{"id":"shared"}}` + "\n",
@@ -130,13 +119,6 @@ func TestImportIndexGroupsLateOwnersWithoutBodyBytes(t *testing.T) {
 	groups, errs := NewAdapter(func(s string) string { return s }).BuildImportIndex(paths)
 	if len(errs) != 0 || len(groups) != 3 || groups[0].Session.SessionID != "shared" || len(groups[0].Reports) != 2 || groups[1].Session.SessionID != "" || groups[2].Session.SessionID != "" {
 		t.Fatalf("groups=%+v errors=%v", groups, errs)
-	}
-	for _, group := range groups {
-		for _, report := range group.Reports {
-			if report.Data != nil {
-				t.Fatal("index retained rollout body")
-			}
-		}
 	}
 }
 

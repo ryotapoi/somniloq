@@ -61,62 +61,6 @@ func TestDatabaseLiteralSpecialCharacterPaths(t *testing.T) {
 	}
 }
 
-func TestMigrateLiteralSpecialCharacterPaths(t *testing.T) {
-	for _, queryDestination := range []bool{false, true} {
-		name := "special source and destination"
-		if queryDestination {
-			name = "destination appends query to source"
-		}
-		t.Run(name, func(t *testing.T) {
-			ordinary := makeLegacySnapshot(t, legacySnapshotSchema+`INSERT INTO sessions(source,session_id,imported_at) VALUES('codex','s',''); INSERT INTO messages(uuid,source,session_id,role,content,timestamp) VALUES('u','codex','s','user','saved','');`)
-			from := ordinary
-			destination := ordinary + "?mode=rwc#100%25"
-			if !queryDestination {
-				from = ordinary + "?source#100%25"
-				must(t, os.Rename(ordinary, from))
-				destination = filepath.Join(t.TempDir(), "target.db?mode=ro#100%25")
-			}
-			before, err := os.ReadFile(from)
-			must(t, err)
-			var firstDigest string
-			for attempt := 0; attempt < 2; attempt++ {
-				result, err := Migrate(from, destination, nil)
-				must(t, err)
-				if result.CopyPerformed != (attempt == 0) {
-					t.Fatalf("attempt %d copied=%v", attempt, result.CopyPerformed)
-				}
-				if attempt == 0 {
-					firstDigest = result.SnapshotSHA256
-				} else if result.SnapshotSHA256 != firstDigest {
-					t.Fatal("retry digest changed")
-				}
-				db, err := OpenDBRead(destination)
-				must(t, err)
-				var content string
-				must(t, db.db.QueryRow("SELECT content FROM legacy_messages").Scan(&content))
-				if content != "saved" {
-					t.Fatalf("content = %q", content)
-				}
-				must(t, db.Close())
-				assertDBFileMode(t, destination, 0600)
-				after, err := os.ReadFile(from)
-				must(t, err)
-				if !bytes.Equal(before, after) {
-					t.Fatal("snapshot bytes changed")
-				}
-				for _, suffix := range []string{"-wal", "-shm", "-journal"} {
-					if _, err := os.Lstat(from + suffix); !os.IsNotExist(err) {
-						t.Fatalf("source sidecar %s: %v", suffix, err)
-					}
-				}
-			}
-			db, err := OpenDBRead(destination)
-			must(t, err)
-			must(t, db.Close())
-		})
-	}
-}
-
 func TestDatabaseSymlinkParentPathIdentity(t *testing.T) {
 	for _, name := range []string{"sessions.db", "sessions.db?mode=ro#100%25"} {
 		for _, relative := range []bool{false, true} {
