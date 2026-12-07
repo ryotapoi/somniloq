@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import tempfile
 
@@ -123,7 +124,24 @@ def main():
         if destination.read_text(encoding="utf-8") != output:
             raise SystemExit("THIRD-PARTY-NOTICES.txt is outdated; regenerate it.")
     else:
-        destination.write_text(output, encoding="utf-8")
+        temporary = tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=destination.parent,
+            prefix=f".{destination.name}.", delete=False,
+        )
+        temporary_path = Path(temporary.name)
+        try:
+            with temporary:
+                temporary.write(output)
+            try:
+                permissions = stat.S_IMODE(destination.stat().st_mode)
+            except FileNotFoundError:
+                creation_mask = os.umask(0o777)
+                os.umask(creation_mask)
+                permissions = 0o666 & ~creation_mask
+            temporary_path.chmod(permissions)
+            temporary_path.replace(destination)
+        finally:
+            temporary_path.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
