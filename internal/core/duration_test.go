@@ -27,6 +27,8 @@ func TestParseTimeRef(t *testing.T) {
 		{"RFC3339 maximum positive offset", "2026-03-29T00:00:37+23:59", time.UTC, time.Date(2026, 3, 28, 0, 1, 37, 0, time.UTC), false, false},
 		{"RFC3339 maximum negative offset", "2026-03-28T00:00:37-23:59", time.UTC, time.Date(2026, 3, 28, 23, 59, 37, 0, time.UTC), false, false},
 		{"RFC3339 fractional offset datetime", "2026-03-29T00:00:37.123+09:00", time.UTC, time.Date(2026, 3, 28, 15, 0, 37, 123000000, time.UTC), false, false},
+		{"RFC3339 single-digit hour", "2026-10-01T1:23:45Z", time.UTC, time.Time{}, false, true},
+		{"RFC3339 fractional comma", "2026-10-01T01:23:45,1Z", time.UTC, time.Time{}, false, true},
 		{"RFC3339 invalid positive offset minute", "2026-03-28T15:00:37+09:60", time.UTC, time.Time{}, false, true},
 		{"RFC3339 invalid positive offset hour", "2026-03-28T15:00:37+24:00", time.UTC, time.Time{}, false, true},
 		{"RFC3339 invalid negative offset minute", "2026-03-28T15:00:37-09:60", time.UTC, time.Time{}, false, true},

@@ -329,24 +329,9 @@ func parseShowTime(value string, upper bool, boundary dayBoundary, loc *time.Loc
 		}
 		return boundary.onDate(date, offset, loc), nil
 	}
-	t, err := parseRFC3339Time(value)
+	t, err := core.ParseRFC3339Argument(value)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("invalid show datetime %q: require date or RFC3339 with timezone", value)
-	}
-	return t, nil
-}
-func parseRFC3339Time(value string) (time.Time, error) {
-	t, err := time.Parse(time.RFC3339Nano, value)
-	if err != nil {
-		return time.Time{}, err
-	}
-	// time.Parse normalizes offset hours of 24 and minutes of 60.
-	// Inspect the original offset only after its syntax has been parsed.
-	if !strings.HasSuffix(value, "Z") {
-		offset := value[len(value)-6:]
-		if offset[1:3] >= "24" || offset[4:6] >= "60" {
-			return time.Time{}, fmt.Errorf("invalid RFC3339 offset %q", offset)
-		}
 	}
 	return t, nil
 }

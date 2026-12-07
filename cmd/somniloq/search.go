@@ -93,7 +93,7 @@ func newSearchFlagSet() (*flag.FlagSet, searchFlags) {
 func searchCandidateFilter(f searchFlags, cfg config) (core.SearchCandidates, error) {
 	c := cfg.searchProjects(*f.project)
 	if *f.importedSince != "" {
-		t, err := parseRFC3339Time(*f.importedSince)
+		t, err := core.ParseRFC3339Argument(*f.importedSince)
 		if err != nil {
 			return c, fmt.Errorf("invalid --imported-since: require RFC3339 with timezone")
 		}

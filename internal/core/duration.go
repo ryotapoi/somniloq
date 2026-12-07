@@ -8,6 +8,25 @@ import (
 	"time"
 )
 
+// ParseRFC3339Argument parses an RFC3339 datetime supplied as a command argument.
+func ParseRFC3339Argument(value string) (time.Time, error) {
+	t, err := time.Parse(time.RFC3339Nano, value)
+	if err != nil {
+		return time.Time{}, err
+	}
+	// time.Parse accepts single-digit hours, fractional commas, and out-of-range offsets.
+	if value[len("2006-01-02T15")] != ':' || value[len("2006-01-02T15:04:05")] == ',' {
+		return time.Time{}, fmt.Errorf("invalid RFC3339 datetime %q", value)
+	}
+	if !strings.HasSuffix(value, "Z") {
+		offset := value[len(value)-6:]
+		if offset[1:3] >= "24" || offset[4:6] >= "60" {
+			return time.Time{}, fmt.Errorf("invalid RFC3339 offset %q", offset)
+		}
+	}
+	return t, nil
+}
+
 // ParseTimeRef parses a time reference that is either a relative duration
 // ("24h", "7d") or an absolute date/datetime ("2026-03-28", "2026-03-28T15:00",
 // "2026-03-28T15:00:00Z"). Dates and minute-precision datetimes are
@@ -16,16 +35,8 @@ import (
 // component) was provided.
 func ParseTimeRef(s string, now time.Time, loc *time.Location) (time.Time, bool, error) {
 	if strings.Contains(s, "-") {
-		if t, err := time.Parse(time.RFC3339, s); err == nil {
-			// time.Parse accepts offset hours of 24 and minutes of 60.
-			// Validate the original offset before accepting the normalized time.
-			if strings.HasSuffix(s, "Z") {
-				return t, false, nil
-			}
-			offset := s[len(s)-6:]
-			if offset[1:3] < "24" && offset[4:6] < "60" {
-				return t, false, nil
-			}
+		if t, err := ParseRFC3339Argument(s); err == nil {
+			return t, false, nil
 		}
 		if t, err := time.ParseInLocation("2006-01-02T15:04", s, loc); err == nil {
 			return t, false, nil
