@@ -72,7 +72,19 @@ func (tx *writeTx) backupHistory(destination string) error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	temp, err := os.CreateTemp(filepath.Dir(destination), ".somniloq-backup-*")
+	parent, _ := filepath.Split(destination)
+	if !filepath.IsAbs(parent) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return err
+		}
+		parent = cwd + string(filepath.Separator) + parent
+	}
+	resolvedParent, err := filepath.EvalSymlinks(parent)
+	if err != nil {
+		return err
+	}
+	temp, err := os.CreateTemp(resolvedParent, ".somniloq-backup-*")
 	if err != nil {
 		return err
 	}
@@ -80,11 +92,7 @@ func (tx *writeTx) backupHistory(destination string) error {
 	if err := temp.Close(); err != nil {
 		return err
 	}
-	absolute, err := filepath.Abs(temp.Name())
-	if err != nil {
-		return err
-	}
-	uri := (&url.URL{Scheme: "file", Path: absolute}).String()
+	uri := (&url.URL{Scheme: "file", Path: temp.Name()}).String()
 	if err := tx.conn.Raw(func(conn any) error {
 		backup, err := conn.(interface {
 			NewBackup(string) (*sqlite.Backup, error)

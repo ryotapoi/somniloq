@@ -3,6 +3,7 @@ package core
 import (
 	"bytes"
 	"database/sql"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,8 +81,42 @@ func TestHistoryUpgradeTransactions(t *testing.T) {
 			}
 		})
 	}
+	t.Run("backup follows a symlink before resolving its parent", func(t *testing.T) {
+		root := testTempDir(t)
+		child := filepath.Join(root, "actual", "child")
+		parent := filepath.Join(root, "actual", "only")
+		must(t, os.MkdirAll(child, 0o700))
+		must(t, os.Mkdir(parent, 0o700))
+		must(t, os.Symlink(child, filepath.Join(root, "link")))
+		physicalPath := filepath.Join(parent, "session.db")
+		raw, err := sql.Open("sqlite", physicalPath)
+		must(t, err)
+		_, err = raw.Exec(string(oldSchema) + saved)
+		must(t, err)
+		must(t, raw.Close())
+
+		t.Chdir(root)
+		db, err := OpenDBForImport("link/../only/session.db")
+		must(t, err)
+		defer db.Close()
+		var content string
+		must(t, db.db.QueryRow(`SELECT content FROM messages WHERE uuid='m'`).Scan(&content))
+		if content != "preserve" {
+			t.Fatalf("converted content = %q", content)
+		}
+
+		backupPath := physicalPath + ".pre-v0.15.0"
+		backup, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: backupPath, RawQuery: "mode=ro"}).String())
+		must(t, err)
+		defer backup.Close()
+		must(t, backup.QueryRow(`SELECT content FROM legacy_messages WHERE uuid='m'`).Scan(&content))
+		if content != "preserve" {
+			t.Fatalf("backup content = %q", content)
+		}
+	})
 	t.Run("backup includes committed WAL data with private permissions", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "session.db")
+		t.Chdir(t.TempDir())
+		const path = "session.db"
 		raw, err := sql.Open("sqlite", path)
 		must(t, err)
 		defer raw.Close()
