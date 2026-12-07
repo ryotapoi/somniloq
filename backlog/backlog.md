@@ -507,13 +507,11 @@
 
   根拠: `specs/import-concurrency/ImportConcurrency.tla:267`、`specs/import-concurrency/check.sh:50,67-68`、D2-r1-F5。
 
-- [ ] 計測 helper の追記モードが失敗した後も元の入力から測る
+- [x] 計測 helper の追記モードが失敗した後も元の入力から測る
 
   2 つの計測 helper の measure は、追記モードで原本のログを書き換え、元に戻すのはループが正常に終わった後だけ。途中で例外や中断が起きると追記済みのファイルが残り、次の measure はそれを原本として読んで件数不一致で止まる。prepare からやり直すまで計測できない。
 
   完了条件: 追記モードが途中で止まった後に measure だけを再実行しても、元の入力から計測する。
-
-  未決の問い: 復元を確実にするか、各モードの入力を固定の原本から作り直すか。
 
   根拠: `cache/diagnostic-retention-measure.py:84,98`、`cache/claude-import-memory-measure.py:74,91`、D3-r1-F4。
 

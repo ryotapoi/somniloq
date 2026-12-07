@@ -44,25 +44,28 @@ def run(binary, config):
         raise RuntimeError('fixture was not scanned')
     return {'wall': round(elapsed, 4), 'cpu': round(usage.ru_utime + usage.ru_stime, 4), 'rss': usage.ru_maxrss, 'stdout': outpath.read_text().strip(), 'stderr': errpath.read_text().strip()}
 
+def session_contents(source, shape, i):
+    if source == 'claude-code':
+        record = {'type':'user','uuid':'m-0','sessionId':f'session-{i}','timestamp':'2026-01-01T00:00:00Z','message':{'role':'user','content':'x'*256}}
+        lines = json.dumps(record) + '\n'
+    else:
+        lines = json.dumps({'type':'session_meta','payload':{'id':f'session-{i}'}}) + '\n'
+        record = {'type':'response_item','timestamp':'2026-01-01T00:00:00Z','payload':{'type':'message','role':'user','content':[{'type':'input_text','text':'x'*256}]}}
+        lines += json.dumps(record) + '\n'
+    if shape == 'malformed':
+        lines += 'bad\n' * 100000
+    else:
+        for j in range(1,1000):
+            if source == 'claude-code': record['uuid'] = f'm-{j}'
+            lines += json.dumps(record) + '\n'
+    return lines.encode()
+
 def fixture(source, shape):
     directory = BASE / (source + '-' + shape)
     root = directory / 'logs' / 'project'
     root.mkdir(parents=True, exist_ok=True)
     for i in range(4):
-        if source == 'claude-code':
-            record = {'type':'user','uuid':'m-0','sessionId':f'session-{i}','timestamp':'2026-01-01T00:00:00Z','message':{'role':'user','content':'x'*256}}
-            lines = json.dumps(record) + '\n'
-        else:
-            lines = json.dumps({'type':'session_meta','payload':{'id':f'session-{i}'}}) + '\n'
-            record = {'type':'response_item','timestamp':'2026-01-01T00:00:00Z','payload':{'type':'message','role':'user','content':[{'type':'input_text','text':'x'*256}]}}
-            lines += json.dumps(record) + '\n'
-        if shape == 'malformed':
-            lines += 'bad\n' * 100000
-        else:
-            for j in range(1,1000):
-                if source == 'claude-code': record['uuid'] = f'm-{j}'
-                lines += json.dumps(record) + '\n'
-        (root / f'session-{i}.jsonl').write_text(lines)
+        (root / f'session-{i}.jsonl').write_bytes(session_contents(source, shape, i))
     config = directory / 'config.toml'
     config.write_text(f'db = "{directory / "run.db"}"\n[[inputs]]\nsource = "{source}"\nroot = "{root.parent}"\n')
     return directory, config
@@ -81,9 +84,9 @@ elif sys.argv[1] == 'measure':
             directory = BASE / (source + '-' + shape)
             config = directory / 'config.toml'
             target = directory / 'logs/project/session-0.jsonl'
-            original = target.read_bytes()
+            original = session_contents(source, shape, 0)
             for mode in ['fresh','append','unchanged']:
-                if mode == 'append': target.write_bytes(original + b'bad\n' * 10)
+                target.write_bytes(original + b'bad\n' * 10 if mode == 'append' else original)
                 for trial in range(-1,3):
                     results = []
                     for binary in (['baseline','candidate'] if trial % 2 == 0 else ['candidate','baseline']):
@@ -95,7 +98,6 @@ elif sys.argv[1] == 'measure':
                         results.append(result)
                         if trial >= 0: print(json.dumps({'source':source,'shape':shape,'mode':mode,'trial':trial,'binary':binary, **result}), flush=True)
                     if results[0]['stderr'] != results[1]['stderr']: raise RuntimeError(('diagnostics differ',results))
-                target.write_bytes(original)
 elif sys.argv[1] == 'allocations':
     import io, tarfile
     commit = '452f7935eb7e2a5d586df1a686874872cfea6f0d'
