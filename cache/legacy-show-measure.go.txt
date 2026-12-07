@@ -104,6 +104,7 @@ func main() {
 								must(plans.Scan(&id, &parent, &unused, &detail))
 								fmt.Fprintln(os.Stderr, total, side, detail)
 							}
+							must(plans.Err())
 							must(plans.Close())
 							plans, e = db.Query("EXPLAIN QUERY PLAN SELECT count(*) FROM legacy_messages WHERE "+where+` AND (source IN ('codex','claude_code') OR COALESCE(is_sidechain,0)=0)`, args...)
 							must(e)
@@ -113,6 +114,7 @@ func main() {
 								must(plans.Scan(&id, &parent, &unused, &detail))
 								fmt.Fprintln(os.Stderr, total, side, "count", detail)
 							}
+							must(plans.Err())
 							must(plans.Close())
 							start = time.Now()
 						}

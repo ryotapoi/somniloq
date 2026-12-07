@@ -25,8 +25,13 @@ func main() {
 			for rows.Next() {
 				var a, b, c int
 				var detail string
-				rows.Scan(&a, &b, &c, &detail)
+				if err := rows.Scan(&a, &b, &c, &detail); err != nil {
+					panic(err)
+				}
 				fmt.Println(column, query, detail)
+			}
+			if err := rows.Err(); err != nil {
+				panic(err)
 			}
 			rows.Close()
 		}

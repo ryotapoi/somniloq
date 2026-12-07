@@ -283,7 +283,7 @@
 
   根拠: `cache/diagnostic-retention-measure.py:141`、D3-r1-F1。
 
-- [ ] query plan を出す helper で走査のエラーを検査する
+- [x] query plan を出す helper で走査のエラーを検査する
 
   Codex の owner 走査の plan helper は plan 行の読み取りエラーを捨て、走査後のエラーも確かめない。legacy show の helper の 2 つの EXPLAIN ループは走査後のエラーを確かめない。SQLite の走査が途中で止まると、欠けた plan を正常に出力し、記録者が完全な plan として索引の判断に使う。
 
