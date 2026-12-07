@@ -595,7 +595,7 @@
 
   根拠: `internal/core/search_groups.go:169-206,231,281-282,299`、B2-r1-F10。
 
-- [ ] Cursor Agent の取り込みで会話行の upsert を一度にする
+- [x] Cursor Agent の取り込みで会話行の upsert を一度にする
 
   Cursor Agent の取り込みは、受理した発言ごとに同じ内容の会話行の upsert を実行する。2 回目以降は取り込み時刻を同じ値で上書きするだけで結果を変えない。発言の数だけ SQL 文がおよそ倍になる（定数倍）。普通の使い方で起きる。
 

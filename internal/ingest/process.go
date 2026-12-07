@@ -28,8 +28,8 @@ const (
 	// blank lines, metadata buffered for a later flush, or record types the
 	// source deliberately does not import.
 	LineIgnored LineOutcome = iota
-	// LineWroteBody means the line wrote a sessions row. It is reported per
-	// line, so returning it repeatedly is expected.
+	// LineWroteBody means the line was accepted and a session row is guaranteed
+	// to exist for the file. The handler may return it for each accepted line.
 	LineWroteBody
 	// LineUnparsed means the line could not be parsed or normalized and was
 	// dropped. ProcessJSONL counts these so imports can report them.

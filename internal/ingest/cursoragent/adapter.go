@@ -93,11 +93,12 @@ func transcriptSessionID(path string) (string, bool) {
 }
 
 type fileHandler struct {
-	path       string
-	sessionID  string
-	importedAt string
-	lineNumber int
-	bodyNumber int
+	path            string
+	sessionID       string
+	importedAt      string
+	lineNumber      int
+	bodyNumber      int
+	sessionUpserted bool
 }
 
 func (h *fileHandler) Begin(path string, offset int64) error {
@@ -135,12 +136,18 @@ func (h *fileHandler) HandleLine(tx ingest.ImportTransaction, line []byte) (inge
 	if normalized == nil {
 		return ingest.LineResult{Outcome: ingest.LineIgnored}, nil
 	}
+	if !h.sessionUpserted {
+		if err := tx.UpsertSession(normalized.Session, h.importedAt); err != nil {
+			return ingest.LineResult{}, fmt.Errorf("upsert session: %w", err)
+		}
+		h.sessionUpserted = true
+	}
 	if hasBody {
 		h.bodyNumber++
 		normalized.Message.Number = h.bodyNumber
-	}
-	if err := ingest.PersistMessage(tx, normalized, h.importedAt); err != nil {
-		return ingest.LineResult{}, err
+		if err := tx.InsertMessage(normalized.Message); err != nil {
+			return ingest.LineResult{}, fmt.Errorf("insert message: %w", err)
+		}
 	}
 	return ingest.LineResult{Outcome: ingest.LineWroteBody}, nil
 }
