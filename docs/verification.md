@@ -7,8 +7,7 @@
 CI は `go.mod` が指定する Go version を使い、変更種別にかかわらず次を実行する。ローカルでも同じコマンドで成功を確認する。
 
 ```bash
-unformatted="$(find . -name '*.go' -type f -print0 | xargs -0 gofmt -l)"
-test -z "$unformatted" || { echo "$unformatted"; exit 1; }
+bash scripts/check-format.sh
 
 go test -count=1 ./...
 go vet ./...

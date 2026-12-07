@@ -25,9 +25,7 @@ jobs:
           cache: true
 
       - name: Check formatting
-        run: |
-          unformatted="$(find . -name '*.go' -type f -print0 | xargs -0 gofmt -l)"
-          test -z "$unformatted" || { echo "$unformatted"; exit 1; }
+        run: bash scripts/check-format.sh
 
       - name: Run tests
         run: go test -count=1 ./...

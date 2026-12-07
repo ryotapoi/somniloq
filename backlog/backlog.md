@@ -215,7 +215,7 @@
 
   根拠: `internal/core/import_claude.go:269`、C2-r1-F7。
 
-- [ ] format gate でファイル列挙のエラーを失敗にする
+- [x] format gate でファイル列挙のエラーを失敗にする
 
   format gate はパイプでファイルを列挙するが、GitHub Actions の既定の shell は pipefail を付けないので、列挙が読めないディレクトリで失敗しても gate は成功する。その中の Go ファイルを確かめないまま通る。stderr に Permission denied は出る。わざと作らないと起きない。
 
