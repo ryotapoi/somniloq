@@ -48,9 +48,10 @@ for name, limit in CASES:
                 stderr = process.stderr.read()
             if code:
                 raise RuntimeError((command, code, stderr))
+            output_size = destination.stat().st_size
+            if output_size > 256 * 1024 * 1024:
+                raise RuntimeError(('output too large', name, output_size))
             data = destination.read_bytes()
-            if len(data) > 256 * 1024 * 1024:
-                raise RuntimeError(('output too large', name, len(data)))
             page = json.loads(data)
             rec = {'case': name, 'limit': limit, 'round': round_number, 'side': side,
                    'wall_ms': round(wall_ms, 3), 'cpu_ms': round((usage.ru_utime + usage.ru_stime) * 1000, 3),

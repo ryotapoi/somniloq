@@ -645,7 +645,7 @@
 
   根拠: `specs/import-concurrency/ImportConcurrency.tla:6,30,50`、D2-r1-F4。
 
-- [ ] 検索の計測 helper で出力の上限を読み込む前に確かめる
+- [x] 検索の計測 helper で出力の上限を読み込む前に確かめる
 
   検索の計測 helper は出力ファイル全体を読んでから 256 MiB の上限と比べるので、上限を超える出力も全量をメモリに読んでから拒否し、メモリ不足なら MemoryError で止まる。比較対象が 256 MiB を超える出力をしたときだけ起きる。
 
