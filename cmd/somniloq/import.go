@@ -14,11 +14,12 @@ import (
 const importHelpDetails = `Output:
   Imported <imported> files (<scanned> scanned, <skipped> skipped, <failed> failed, <unparsed> unparsed lines)
 
+  imported: files processed successfully, including files that required no database writes.
   scanned: JSONL files discovered for the selected source(s).
   skipped: unchanged files skipped by differential import.
   failed: files that were discovered but could not be imported.
   unparsed lines: broken JSON or malformed payload lines. Deliberately ignored record types are not counted.
-  On failure after scanning starts, the partial summary is printed; only committed files count as imported.
+  On failure after scanning starts, the partial summary is printed.
   Import failure reasons are printed to stderr and the exit code is 1.
   Another import on the same DB is rejected immediately, before DB open or input reads.
   Parse/normalization diagnostics: up to five file:line: error entries are printed to stderr.

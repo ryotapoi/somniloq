@@ -47,13 +47,11 @@
 
   根拠: `internal/ingest/claudecode/snapshot.go:120-135`、`decisions/0023-source-evidence-and-ingest-boundaries.md:11`、C2-r1-F9。
 
-- [ ] import の imported の説明を今の数え方に揃える
+- [x] import の imported の説明を今の数え方に揃える
 
   import が途中で失敗したときの部分概要で、DB に何も書かなかったファイル（Cursor Agent の本文行のない transcript、Codex の metadata と壊れた行だけの rollout）が imported に数えられる。help の "only committed files count as imported" を字義どおりに読むと挙動と食い違う。DB の内容は正しい。利用者は、コードを変えず、エラーなく処理し終えたファイルを数える今の挙動に説明を揃えると決めた。
 
   完了条件: help と `docs/cli-contract.md` の imported の説明が、エラーなく処理し終えたファイルを数えると読める。
-
-  未決の問い: `docs/cli-contract.md` には今 imported の説明が見当たらない。説明を足すか、help だけを直すか。
 
   根拠: `cmd/somniloq/import.go:21`、`internal/core/import_codex.go:107-114`、`internal/core/import.go:257-265`、C1-r1-F2、C3-r1-F5。
 

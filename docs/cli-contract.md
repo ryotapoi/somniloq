@@ -12,6 +12,8 @@ REF は `slq1:INPUT_KEY:SOURCE:BASE64URL_IDENTITY`。Base64 は padding なし R
 
 ## 出力
 
+`import` の概要の `imported` は、ファイル単位の処理が正常に完了した件数。DB への書き込みが不要だったファイルも含む。個々の行が解析できなくても、ファイルの処理が正常に完了すれば数える。走査開始後に失敗した場合も stdout に同じ定義で途中集計を表示する。失敗理由は stderr に表示し、終了コードは 1。
+
 `search` と `show` は既定 TSV、JSON は UTF-8 object で、同じ envelope `{items,total,count,limit,offset,hasMore,nextOffset}` を使う。totalはfilter後page前、countはitems数、limitは無制限null、nextOffsetは続きがあればoffset+count、なければnull。limit=0ではhasMoreはoffset<total、nextOffset=null（進まないpageを自動反復しない）。末尾超過もtotalを返す。件数と items は同じ read transaction で取得する。
 
 一覧既定は全件（limit=null）、明示limitだけが上限。offsetのみでは整列済み結果の残り全件を返す。last既知の降順→未知は最後→まとまりkey辞書順。詳細/showは既定無制限。詳細は会話REF辞書順→番号→箇所。showは指定した REF の順序。表示日時は既知raw値、不正rawはそのまま、未知null。blocks は空の配列でも `[]`、booleanとintegerは型を保つ。`search` と `show` の JSON item は以下の全 field を常に持ち、省略しない。
