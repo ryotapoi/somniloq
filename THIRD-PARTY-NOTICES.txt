@@ -3058,16 +3058,6 @@ THE SOFTWARE.
 
 出典: libc_windows.go
 
-// write-only
-		// Check if the user bit is enabled in file permission
-
-出典: libc_windows.go
-
-// read-only
-		// Check if the user bit is enabled in file permission
-
-出典: libc_windows.go
-
 /*-
  * Copyright (c) 1990 The Regents of the University of California.
  * All rights reserved.

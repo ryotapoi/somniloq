@@ -30,7 +30,7 @@ def main():
     modules = {}
     notices = {}
     source_notice_patterns = {
-        "modernc.org/libc": r"\bcopyright(?:\s|\()|\bpermission\b|\blicen[cs]e\b",
+        "modernc.org/libc": r"\bcopyright(?:\s|\()|\blicen[cs]e\b",
         "modernc.org/sqlite": r"\bcopyright\s+(?:\([cC]\)|\d{4})|\bSPDX-License-Identifier:",
     }
     embedded = {name: {} for name in source_notice_patterns}
