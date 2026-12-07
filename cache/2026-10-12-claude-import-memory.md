@@ -48,7 +48,7 @@ mkdir -p .tmp/claude-performance/baseline-source
 git archive 5a684691ce521d754c406ffe2637a7e41a9469ce | tar -x -C .tmp/claude-performance/baseline-source
 (cd .tmp/claude-performance/baseline-source && go build -o ../baseline ./cmd/somniloq)
 go build -o .tmp/claude-performance/candidate ./cmd/somniloq
-python3 cache/claude-import-memory-measure.py prepare 32
+python3 cache/claude-import-memory-measure.py prepare
 python3 cache/claude-import-memory-measure.py measure baseline candidate > .tmp/claude-performance/results.jsonl
 ```
 

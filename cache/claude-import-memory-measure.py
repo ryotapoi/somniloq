@@ -1,6 +1,7 @@
 import json, os, pathlib, shutil, subprocess, sys, time
 # Generated measurement helper; run from the repository root.
 BASE = pathlib.Path.cwd() / '.tmp/claude-performance'
+FIXTURE_COUNT = 32
 MAX_RSS = 512 * 1024 * 1024
 MAX_SECONDS = 30
 
@@ -51,17 +52,18 @@ def session_contents(shape, i):
         lines.append(json.dumps({'type':'user', 'uuid':f'm-{j}', 'sessionId':f'session-{i}', 'timestamp':'2026-01-01T00:00:00Z', 'message':{'role':'user', 'content':content}}, separators=(',', ':')) + '\n')
     return ''.join(lines).encode()
 
-def fixture(shape, count=32):
+def fixture(shape):
     root = BASE / shape / 'logs'
     (root / 'project').mkdir(parents=True, exist_ok=True)
-    for i in range(count):
+    for i in range(FIXTURE_COUNT):
         (root / 'project' / f'session-{i}.jsonl').write_bytes(session_contents(shape, i))
     return root
 
 if sys.argv[1] == 'prepare':
-    count = int(sys.argv[2])
+    if len(sys.argv) != 2:
+        sys.exit('prepare takes no arguments')
     for shape in ['text', 'tools']:
-        root = fixture(shape, count)
+        root = fixture(shape)
         config = BASE / shape / 'config.toml'
         config.write_text(f'db = "{BASE / shape / "run.db"}"\n[[inputs]]\nsource = "claude-code"\nroot = "{root}"\n')
         for suffix in ['', '-wal', '-shm']:
@@ -81,6 +83,9 @@ elif sys.argv[1] == 'measure':
                 target.write_bytes(original + (json.dumps({'type':'assistant', 'uuid':'new', 'sessionId':'session-0', 'timestamp':'2026-01-02T00:00:00Z', 'message':{'role':'assistant','content':'small appended response'}}) + '\n').encode())
             else:
                 target.write_bytes(original)
+            imported = 1 if mode == 'append' else 0
+            skipped = FIXTURE_COUNT - imported
+            expected = f'Imported {imported} files ({FIXTURE_COUNT} scanned, {skipped} skipped, 0 failed, 0 unparsed lines)'
             for trial in range(-1, 5):
                 order = binaries if trial % 2 == 0 else list(reversed(binaries))
                 for binary in order:
@@ -88,7 +93,6 @@ elif sys.argv[1] == 'measure':
                         (BASE / shape / ('run.db' + suffix)).unlink(missing_ok=True)
                     shutil.copyfile(BASE / shape / 'seed.db', BASE / shape / 'run.db')
                     result = run(binary, config)
-                    expected = f'Imported {0 if mode == "unchanged" else 1} files (32 scanned, {32 if mode == "unchanged" else 31} skipped, 0 failed, 0 unparsed lines)'
                     if result['stdout'] != expected:
                         raise RuntimeError(result)
                     if trial >= 0:

@@ -515,13 +515,11 @@
 
   根拠: `cache/diagnostic-retention-measure.py:84,98`、`cache/claude-import-memory-measure.py:74,91`、D3-r1-F4。
 
-- [ ] 計測 helper の prepare と measure の件数を一つの値にする
+- [x] 計測 helper の prepare と measure の件数を一つの値にする
 
   Claude import のメモリ計測 helper の prepare は引数の件数だけ fixture を上書きし、余分なファイルを消さない。measure は期待する出力に 32 件を固定で持つ。32 以外を渡すと、新しい作業場所では件数不一致で止まり、以前 32 件で準備した場所では指定と違う 32 件のまま計測が通る。
 
   完了条件: 件数が一つの値になり、prepare と measure の両方がそれを使う。
-
-  未決の問い: 固定の 32 にする（引数をなくす）か、件数を measure に引き継ぐか。
 
   根拠: `cache/claude-import-memory-measure.py:55`、D3-r1-F6。
 
