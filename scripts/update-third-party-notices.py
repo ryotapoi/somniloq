@@ -53,6 +53,7 @@ def main():
             env={**env, "GOBIN": str(bin_dir), "GOOS": host_os, "GOARCH": host_arch},
         )
         go_licenses = bin_dir / ("go-licenses.exe" if host_os == "windows" else "go-licenses")
+        scanned_source_paths = set()
         for target in TARGETS:
             goos, goarch = target.split("/")
             target_env = {**env, "GOOS": goos, "GOARCH": goarch, "CGO_ENABLED": "0"}
@@ -77,6 +78,9 @@ def main():
                 if name not in source_notice_patterns:
                     continue
                 path = Path(filename)
+                if path in scanned_source_paths:
+                    continue
+                scanned_source_paths.add(path)
                 label = path.relative_to(modules[name]["Dir"]).as_posix()
                 for match in re.finditer(
                     r"(?m)^[ \t]*(?://[^\n]*(?:\n[ \t]*//[^\n]*)*|/\*[\s\S]*?\*/)",
