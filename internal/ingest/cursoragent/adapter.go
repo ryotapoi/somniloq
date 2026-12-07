@@ -1,6 +1,7 @@
 package cursoragent
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -62,7 +63,7 @@ func (Adapter) ProcessFile(newTransaction NewImportTransaction, path string, off
 				tx.Rollback()
 				return nil, fmt.Errorf("read last saved message number: %w", err)
 			}
-			h.bodyNumber = max(h.bodyNumber, lastNumber)
+			h.bodyNumber = lastNumber
 		}
 		return tx, nil
 	}, ingest.SourceCursorAgent, h, path, offset, importedAt)
@@ -111,20 +112,18 @@ func (h *fileHandler) Begin(path string, offset int64) error {
 		return err
 	}
 	defer f.Close()
-	_, err = ingest.ForEachLine(io.LimitReader(f, offset), -1, func(line []byte) error {
-		if len(line) > 0 && line[len(line)-1] == '\n' {
-			h.lineNumber++
+	prefix := io.LimitReader(f, offset)
+	var chunk [64 * 1024]byte
+	for {
+		n, err := prefix.Read(chunk[:])
+		h.lineNumber += bytes.Count(chunk[:n], []byte{'\n'})
+		if err == io.EOF {
+			return nil
 		}
-		_, hasBody, _ := classifyLine(line, h.sessionID, path, h.lineNumber)
-		if hasBody {
-			h.bodyNumber++
+		if err != nil {
+			return err
 		}
-		return nil
-	})
-	if err != nil {
-		return err
 	}
-	return nil
 }
 
 func (h *fileHandler) HandleLine(tx ingest.ImportTransaction, line []byte) (ingest.LineResult, error) {

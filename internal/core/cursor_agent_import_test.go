@@ -64,6 +64,45 @@ func TestImport_CursorAgentSkipsFileAfterReadingConcurrentAppend(t *testing.T) {
 	}
 }
 
+func TestImport_CursorAgentResumesAfterTemporaryTruncation(t *testing.T) {
+	db := testDB(t)
+	root := testTempDir(t)
+	path := writeCursorFullFixture(t, root, "session", "first")
+	opts := ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSourceCursorAgent}
+	prefix, err := os.ReadFile(path)
+	must(t, err)
+	_, err = Import(db, opts)
+	must(t, err)
+	inputID := testOnlyInput(t, db)
+	contents := string(prefix) + `{"role":"assistant","message":{"content":[{"type":"text","text":"second"}]}}` + "\n"
+	must(t, os.WriteFile(path, []byte(contents), 0o600))
+	adapter := pausedImportAdapter{cursorFileAdapter: cursoragent.NewAdapter(), phase: "before", wait: func() {
+		must(t, os.Truncate(path, int64(len(prefix)-1)))
+	}}
+	result, err := importCursorInput(db, inputID, root, adapter, "2026-03-28T15:01:00Z", false)
+	must(t, err)
+	if result.FilesImported != 1 || len(result.Errors) != 0 {
+		t.Fatalf("import during truncation = %+v, want one imported file without errors", result)
+	}
+	state, err := db.GetImportState(inputID, path)
+	must(t, err)
+	if state == nil || state.FileSize != int64(len(prefix)) || state.LastOffset != int64(len(prefix)) {
+		t.Fatalf("cursor during truncation = %+v, want size and offset %d", state, len(prefix))
+	}
+
+	must(t, os.WriteFile(path, []byte(contents), 0o600))
+	result, err = Import(db, opts)
+	must(t, err)
+	if result.FilesImported != 1 || len(result.Errors) != 0 {
+		t.Fatalf("import after restoration = %+v, want one imported file without errors", result)
+	}
+	var line, number int
+	must(t, db.db.QueryRow("SELECT origin_line, number FROM messages WHERE input_id = ? AND content = 'second'", inputID).Scan(&line, &number))
+	if line != 2 || number != 2 {
+		t.Errorf("restored message line and number = (%d, %d), want (2, 2)", line, number)
+	}
+}
+
 func TestImport_CursorAgentAppendUpdatesImportedSinceCandidates(t *testing.T) {
 	db := testDB(t)
 	root := testTempDir(t)

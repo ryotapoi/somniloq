@@ -615,13 +615,11 @@
 
   根拠: `internal/ingest/codex/group.go:150,184`、`internal/ingest/snapshot_diagnostics.go`、C3-r1-F11。
 
-- [ ] Cursor Agent の差分 import で処理済みの先頭を再解析しない
+- [x] Cursor Agent の差分 import で処理済みの先頭を再解析しない
 
   Cursor Agent の差分 import は追記のたびに、ファイル先頭から前回の位置までの全行を decode・正規化して行番号と本文番号を数え直す。追記量ではなく transcript 全体の bytes に比例して解析し、追記を繰り返すと累積の作業は追記回数の二乗で増える。普通の使い方で起きる。
 
   完了条件: 差分 import が処理済みの先頭を解析し直さずに番号を続けられる。
-
-  未決の問い: 行数と本文数を cursor と一緒に保存するか、DB から引くか。どちらも取り込み状態の形や ingest と core の境界に及び、旧 cursor の扱いも要りうる。
 
   やめる条件: まず、該当する操作の時間を変更前後で測る（手順は `~/.agents/skills/improve-performance/SKILL.md` に従う）。測って改善効果がない、または読みやすさが悪化するなら直さない。
 
