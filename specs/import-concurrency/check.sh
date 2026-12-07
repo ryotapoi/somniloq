@@ -9,8 +9,8 @@ fi
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 cd "$root"
 tlc=${TLC:-"$HOME/.local/bin/tlc"}
-mkdir -p .tmp
-work=$(mktemp -d "$root/.tmp/import-concurrency.XXXXXX")
+mkdir -p .tmp || exit 2
+work=$(mktemp -d "$root/.tmp/import-concurrency.XXXXXX") || exit 2
 printf 'TLC logs: %s\n' "$work"
 
 result=0
@@ -19,7 +19,7 @@ check() {
     name="$source-$mutation"
     cfg="$work/$name.cfg"
     log="$work/$name.log"
-    cat > "$cfg" <<CONFIG
+    cat > "$cfg" <<CONFIG || exit 2
 INIT Init
 NEXT Next
 CHECK_DEADLOCK FALSE
