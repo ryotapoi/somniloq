@@ -491,7 +491,7 @@
 
   根拠: `internal/ingest/cursoragent/jsonl.go:15-18`、`internal/ingest/cursoragent/adapter.go:77-84,99-113`、C4-r1-F4。
 
-- [ ] go-licenses の版を一か所で持つ
+- [x] go-licenses の版を一か所で持つ
 
   go-licenses の版が CI、`docs/verification.md`、`docs/release.md` の install 手順と、スクリプトの通知ヘッダーの 4 か所に書かれ、スクリプトは PATH 上の go-licenses を版を確かめずに実行する。一部だけを更新したときや、PATH で先に見つかる版が違うときに、ヘッダーの版の記録が実際と食い違う。
 

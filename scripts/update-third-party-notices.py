@@ -12,6 +12,7 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+GO_LICENSES_VERSION = "v2.0.1"
 TARGETS = (
     "darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64",
     "windows/amd64", "windows/arm64",
@@ -43,12 +44,21 @@ def main():
         notices[name + "/LICENSE"] = (Path(modules[name]["Dir"]) / "LICENSE").read_text(encoding="utf-8")
 
     with tempfile.TemporaryDirectory(prefix="somniloq-notices-") as temporary:
+        temporary_dir = Path(temporary).resolve()
+        host_os, host_arch = run("go", "env", "GOHOSTOS", "GOHOSTARCH", env=env).splitlines()
+        bin_dir = temporary_dir / "bin"
+        subprocess.run(
+            ["go", "install", f"github.com/google/go-licenses/v2@{GO_LICENSES_VERSION}"],
+            cwd=ROOT, check=True,
+            env={**env, "GOBIN": str(bin_dir), "GOOS": host_os, "GOARCH": host_arch},
+        )
+        go_licenses = bin_dir / ("go-licenses.exe" if host_os == "windows" else "go-licenses")
         for target in TARGETS:
             goos, goarch = target.split("/")
             target_env = {**env, "GOOS": goos, "GOARCH": goarch, "CGO_ENABLED": "0"}
-            destination = Path(temporary) / goos / goarch
+            destination = temporary_dir / goos / goarch
             subprocess.run(
-                ["go-licenses", "save", "./cmd/somniloq", "--ignore",
+                [str(go_licenses), "save", "./cmd/somniloq", "--ignore",
                  "github.com/ryotapoi/somniloq", "--save_path", str(destination)],
                 cwd=ROOT, check=True, env=target_env,
             )
@@ -110,7 +120,7 @@ def main():
         "go.mod の直接・間接依存と、各対象環境の CLI 依存を収集しています。\n"
         "実際に含まれるコードはビルド対象により異なります。\n"
         "ライセンス原文は以下に保持しています。\n\n"
-        "生成: scripts/update-third-party-notices.py (go-licenses v2.0.1)\n"
+        f"生成: scripts/update-third-party-notices.py (go-licenses {GO_LICENSES_VERSION})\n"
         "収集対象: " + ", ".join(TARGETS) + "\n"
         "Go: " + run("go", "env", "GOVERSION", env=env).strip() + "\n\n"
         "依存モジュール:\n" + "".join(

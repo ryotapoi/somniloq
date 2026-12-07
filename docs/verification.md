@@ -13,12 +13,9 @@ go test -count=1 ./...
 go vet ./...
 go build -o bin/somniloq ./cmd/somniloq
 
-go install github.com/google/go-licenses/v2@v2.0.1
 python3 scripts/update-third-party-notices.py --check
 
 ```
-
-`go install` のインストール先が `PATH` にないと、通知の照合が `go-licenses` を見つけられずに失敗する（[ライセンス通知](release.md#ライセンス通知)）。
 
 限定した package のテストは実装中の確認には使えるが、全体テストの代わりにはしない。
 
