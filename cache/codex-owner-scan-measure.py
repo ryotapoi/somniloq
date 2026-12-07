@@ -1,6 +1,7 @@
 """Reproduce paired Codex owner scans using isolated synthetic logs and a 30-second timeout."""
 
 import pathlib, json, sqlite3, subprocess, time, shutil, hashlib, os
+from contextlib import closing
 B = pathlib.Path('.tmp/codex-owner-scan').resolve()
 B.mkdir(parents=True, exist_ok=True)
 
@@ -8,13 +9,17 @@ def record(i, j):
     return json.dumps({'type': 'response_item', 'timestamp': '2026-01-01T00:00:00Z', 'payload': {'type': 'message', 'id': f'm{i}-{j}', 'role': 'user', 'content': [{'type': 'input_text', 'text': 'x' * 256}]}}, separators=(',', ':')) + '\n'
 
 def digest():
-    c = sqlite3.connect(B / 'run.db')
-    result = []
-    for table in ['sessions', 'messages', 'import_state', 'legacy_sessions', 'legacy_messages']:
-        cols = [r[1] for r in c.execute(f'pragma table_info({table})') if r[1] != 'imported_at']
-        result.append(sorted(c.execute(f"SELECT {','.join(cols)} FROM {table}").fetchall(), key=repr))
-    c.close()
-    return hashlib.sha256(repr(result).encode()).hexdigest()
+    fingerprint = hashlib.sha256()
+    with closing(sqlite3.connect(B / 'run.db')) as c:
+        for table in ['sessions', 'messages', 'import_state', 'legacy_sessions', 'legacy_messages']:
+            columns = list(c.execute(f'PRAGMA table_info({table})'))
+            selected = ','.join(column[1] for column in columns if column[1] != 'imported_at')
+            primary_key = sorted((column[5], column[1]) for column in columns if column[5])
+            order = ','.join(name for _, name in primary_key)
+            fingerprint.update(f'{table}\n'.encode())
+            for row in c.execute(f'SELECT {selected} FROM {table} ORDER BY {order}'):
+                fingerprint.update(f'{row!r}\n'.encode())
+    return fingerprint.hexdigest()
 
 def run(v, mode):
     cmd = [str(B / v), mode, '--config', str(B / 'config.toml')]

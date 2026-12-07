@@ -655,7 +655,7 @@
 
   根拠: `cache/search-line-measure.py:52`、D3-r1-F8。
 
-- [ ] Codex の計測 helper の等値確認を逐次 hash にする
+- [x] Codex の計測 helper の等値確認を逐次 hash にする
 
   Codex の owner 走査の計測 helper は、等値確認で各テーブルの全行、ソートキー、全体の repr、bytes を同時にメモリに持つ。数万件の本文を保存した DB で、各 run 後の検証のメモリと時間が保存行数に比例して増える。CLI の計時には入らない。
 
