@@ -102,7 +102,7 @@ type Adapter interface {
 // FileAdapter imports one file at a time using incremental cursors.
 type FileAdapter interface {
 	Adapter
-	ProcessFile(newTransaction NewImportTransaction, path string, offset, fileSize int64, importedAt string) (ProcessResult, error)
+	ProcessFile(newTransaction NewImportTransaction, path string, offset int64, importedAt string) (ProcessResult, error)
 }
 
 // Identity encodes the source identity without HTML escaping or whitespace.

@@ -11,7 +11,58 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/somniloq/internal/ingest/cursoragent"
 )
+
+func TestImport_CursorAgentSkipsFileAfterReadingConcurrentAppend(t *testing.T) {
+	db := testDB(t)
+	root := testTempDir(t)
+	path := writeCursorFullFixture(t, root, "session", "first")
+	input := Input{Source: SourceCursorAgent, Root: root}
+	opts := ImportOptions{Inputs: []Input{input}, Source: ImportSourceCursorAgent}
+	seed, err := Import(db, opts)
+	must(t, err)
+	if seed.FilesImported != 1 || len(seed.Errors) != 0 {
+		t.Fatalf("seed import = %+v, want one imported file", seed)
+	}
+	inputID := testOnlyInput(t, db)
+	appendLine := func(line string) {
+		t.Helper()
+		f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
+		must(t, err)
+		_, err = f.WriteString(line + "\n")
+		closeErr := f.Close()
+		must(t, err)
+		must(t, closeErr)
+	}
+	appendLine(`{"role":"assistant","message":{"content":[{"type":"text","text":"second"}]}}`)
+	adapter := pausedImportAdapter{FileAdapter: cursoragent.NewAdapter(), phase: "before", wait: func() {
+		appendLine(`{"role":"user","message":{"content":[{"type":"text","text":"third"}]}}`)
+	}}
+	result, err := importCursorInput(db, inputID, root, adapter, "2026-03-28T15:01:00Z", false)
+	must(t, err)
+	if result.FilesImported != 1 || len(result.Errors) != 0 {
+		t.Fatalf("append import = %+v, want one imported file", result)
+	}
+	var content string
+	must(t, db.db.QueryRow("SELECT content FROM messages WHERE input_id = ? AND origin_line = 3", inputID).Scan(&content))
+	if content != "third" {
+		t.Errorf("third line content = %q, want %q", content, "third")
+	}
+	info, err := os.Stat(path)
+	must(t, err)
+	state, err := db.GetImportState(inputID, path)
+	must(t, err)
+	if state == nil || state.FileSize != info.Size() || state.LastOffset != info.Size() {
+		t.Errorf("cursor = %+v, want size and offset %d", state, info.Size())
+	}
+	next, err := Import(db, opts)
+	must(t, err)
+	if next.FilesSkipped != 1 || next.FilesImported != 0 || len(next.Errors) != 0 {
+		t.Errorf("unchanged import = %+v, want one skipped file and zero imported", next)
+	}
+}
 
 func TestImport_CursorAgentAppendUpdatesImportedSinceCandidates(t *testing.T) {
 	db := testDB(t)

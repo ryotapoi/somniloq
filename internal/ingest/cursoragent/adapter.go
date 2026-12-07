@@ -38,13 +38,13 @@ func (Adapter) ScanFiles(rootDir string) ([]string, []error) {
 	})
 }
 
-func (Adapter) ProcessFile(newTransaction ingest.NewImportTransaction, path string, offset, fileSize int64, importedAt string) (ingest.ProcessResult, error) {
+func (Adapter) ProcessFile(newTransaction ingest.NewImportTransaction, path string, offset int64, importedAt string) (ingest.ProcessResult, error) {
 	sessionID, err := SessionIDFromPath(path)
 	if err != nil {
 		return ingest.ProcessResult{}, err
 	}
 	h := &fileHandler{sessionID: sessionID, importedAt: importedAt}
-	return ingest.ProcessJSONL(newTransaction, ingest.SourceCursorAgent, h, path, offset, fileSize, importedAt)
+	return ingest.ProcessJSONL(newTransaction, ingest.SourceCursorAgent, h, path, offset, importedAt)
 }
 
 // SessionIDFromPath extracts the session ID from an accepted transcript path.

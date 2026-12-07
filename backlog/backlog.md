@@ -433,7 +433,7 @@
 
   根拠: `internal/ingest/cursoragent/adapter.go:24,46`、C4-r1-F11。
 
-- [ ] Cursor Agent の cursor に、実際に読んだ範囲のサイズを保存する（追記の場合）
+- [x] Cursor Agent の cursor に、実際に読んだ範囲のサイズを保存する（追記の場合）
 
   Cursor Agent は取り込み前に測ったサイズを cursor に保存し、読み取り位置は後から開いて読んだ範囲から作る。測った後に追記が入ると位置がサイズを超え、次の import で、追記が止まっていてもそのファイルを取り込んだと数える。本文は正しく取り込まれる。Cursor Agent の書き込み中に import したときに偶然重なって起きる。Claude Code と Codex は読んだデータの長さを保存している。
 

@@ -23,7 +23,6 @@ func TestProcessJSONL_NoBodyDoesNotAdvanceOffsetOrCommit(t *testing.T) {
 		ignoredHandler{},
 		path,
 		0,
-		int64(len("metadata\\n")),
 		"2026-07-12T00:00:00Z",
 	)
 	if err != nil {
@@ -53,7 +52,6 @@ func TestProcessJSONL_RetainsFirstFiveLineDiagnosticsInEncounterOrder(t *testing
 		&diagnosticHandler{},
 		path,
 		0,
-		int64(len(contents)),
 		"2026-07-12T00:00:00Z",
 	)
 	if err != nil {
@@ -85,7 +83,6 @@ func TestProcessJSONL_BeginErrorKeepsOffsetWithoutStartingTransaction(t *testing
 		beginErrorHandler{err: wantErr},
 		"unused.jsonl",
 		offset,
-		offset,
 		"2026-07-12T00:00:00Z",
 	)
 	if !errors.Is(err, wantErr) {
@@ -108,7 +105,6 @@ func TestProcessJSONL_ReadErrorAfterBodyKeepsOffsetAndRollsBack(t *testing.T) {
 		handler,
 		"session.jsonl",
 		0,
-		int64(len(line)),
 		"2026-07-12T00:00:00Z",
 		func(string) (readSeekCloser, error) { return reader, nil },
 	)
@@ -220,7 +216,6 @@ func TestProcessJSONL_HandlerErrorDiscardsOutcomeAndRollsBack(t *testing.T) {
 				errorOutcomeHandler{result: tt.result, err: wantErr},
 				path,
 				int64(len(prefix)),
-				int64(len(prefix+line)),
 				"2026-07-12T00:00:00Z",
 			)
 
@@ -293,7 +288,7 @@ func TestProcessJSONL_FinalLineResumeBoundary(t *testing.T) {
 			}
 			tx := &processRecordingTx{}
 			result, err := ProcessJSONL(func() (ImportTransaction, error) { return tx, nil }, SourceClaudeCode,
-				errorOutcomeHandler{result: LineResult{Outcome: tt.outcome}}, path, int64(len(prefix)), int64(len(contents)), "2026-10-01T00:00:00Z")
+				errorOutcomeHandler{result: LineResult{Outcome: tt.outcome}}, path, int64(len(prefix)), "2026-10-01T00:00:00Z")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -372,7 +367,6 @@ func TestProcessJSONL_PersistenceFailureKeepsOffsetAndRollsBack(t *testing.T) {
 				handler,
 				path,
 				offset,
-				int64(len(prefix+line)),
 				"2026-07-12T00:00:00Z",
 			)
 

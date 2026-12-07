@@ -229,7 +229,7 @@ func importFiles(db *DB, inputID int64, adapter ingest.FileAdapter, files []stri
 			}
 			return importTx{tx: tx, inputID: inputID}, nil
 		}
-		pr, perr := adapter.ProcessFile(newTransaction, path, offset, fi.Size(), importedAt)
+		pr, perr := adapter.ProcessFile(newTransaction, path, offset, importedAt)
 		if perr != nil {
 			result.FilesFailed++
 			result.Errors = append(result.Errors, fmt.Errorf("%s: %w", path, perr))
@@ -295,11 +295,7 @@ func replaceCursorInput(db *DB, inputID int64, rootDir string, adapter ingest.Fi
 		return cursorFullTx{importTx{tx: tx, inputID: inputID}}, nil
 	}
 	for _, path := range files {
-		fi, err := os.Stat(path)
-		if err != nil {
-			return fail(fmt.Errorf("%s: stat: %w", path, err))
-		}
-		pr, err := adapter.ProcessFile(newTransaction, path, 0, fi.Size(), importedAt)
+		pr, err := adapter.ProcessFile(newTransaction, path, 0, importedAt)
 		if err != nil {
 			return fail(fmt.Errorf("%s: %w", path, err))
 		}

@@ -33,7 +33,7 @@ func (a pausedImportAdapter) ScanFiles(root string) ([]string, []error) {
 	return a.FileAdapter.ScanFiles(root)
 }
 
-func (a pausedImportAdapter) ProcessFile(newTx ingest.NewImportTransaction, path string, offset, size int64, at string) (ingest.ProcessResult, error) {
+func (a pausedImportAdapter) ProcessFile(newTx ingest.NewImportTransaction, path string, offset int64, at string) (ingest.ProcessResult, error) {
 	if a.phase == "before" {
 		a.wait() // core has selected the old offset, but has not begun saving.
 	}
@@ -47,7 +47,7 @@ func (a pausedImportAdapter) ProcessFile(newTx ingest.NewImportTransaction, path
 			return tx, err
 		}
 	}
-	return a.FileAdapter.ProcessFile(newTx, path, offset, size, at)
+	return a.FileAdapter.ProcessFile(newTx, path, offset, at)
 }
 
 type concurrentImportOutcome struct {

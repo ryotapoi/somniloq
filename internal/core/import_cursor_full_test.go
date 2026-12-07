@@ -3,6 +3,7 @@ package core
 import (
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -66,15 +67,15 @@ func (a cursorFullFailureAdapter) ScanFiles(root string) ([]string, []error) {
 	return a.Adapter.ScanFiles(root)
 }
 
-func (a cursorFullFailureAdapter) ProcessFile(newTx ingest.NewImportTransaction, path string, offset, size int64, at string) (ingest.ProcessResult, error) {
+func (a cursorFullFailureAdapter) ProcessFile(newTx ingest.NewImportTransaction, path string, offset int64, at string) (ingest.ProcessResult, error) {
 	if a.beforeProcess != nil {
 		a.beforeProcess(path)
 	}
-	return a.Adapter.ProcessFile(newTx, path, offset, size, at)
+	return a.Adapter.ProcessFile(newTx, path, offset, at)
 }
 
 func TestCursorFullFailurePreservesInput(t *testing.T) {
-	for _, failure := range []string{"scan", "stat", "read", "session", "message", "cursor", "delete", "commit"} {
+	for _, failure := range []string{"scan", "open", "read", "session", "message", "cursor", "delete", "commit"} {
 		t.Run(failure, func(t *testing.T) {
 			root := testTempDir(t)
 			dbPath := filepath.Join(testTempDir(t), "full.db")
@@ -113,13 +114,13 @@ func TestCursorFullFailurePreservesInput(t *testing.T) {
 			switch failure {
 			case "scan":
 				adapter.scan = func(string) ([]string, []error) { return []string{a}, []error{fmt.Errorf("scan failed")} }
-			case "stat":
-				adapter.scan = func(string) ([]string, []error) { return []string{a, b + "-missing"}, nil }
-			case "read":
+			case "open", "read":
 				adapter.beforeProcess = func(path string) {
 					if path == b {
 						must(t, os.Remove(b))
-						must(t, os.Mkdir(b, 0700))
+						if failure == "read" {
+							must(t, os.Mkdir(b, 0700))
+						}
 					}
 				}
 			case "session", "message", "cursor", "delete":
@@ -147,7 +148,7 @@ func TestCursorFullFailurePreservesInput(t *testing.T) {
 				_, err = db.db.Exec("CREATE TRIGGER reject_full AFTER INSERT ON sessions WHEN NEW.session_id='b' BEGIN SELECT " + fn + "(); END")
 				must(t, err)
 			}
-			if failure == "scan" || failure == "stat" || failure == "read" {
+			if failure == "scan" || failure == "open" || failure == "read" {
 				r, err = replaceCursorInput(db, id, root, adapter, "2026-10-12T00:00:00Z")
 			} else {
 				opts.Full = true
@@ -156,6 +157,9 @@ func TestCursorFullFailurePreservesInput(t *testing.T) {
 			must(t, err)
 			if r.FilesImported != 0 || len(r.Errors) == 0 {
 				t.Fatalf("failed full: %+v", r)
+			}
+			if failure == "open" && !errors.Is(r.Errors[0], os.ErrNotExist) {
+				t.Fatalf("unexpected open failure: %v", r.Errors)
 			}
 			if failure == "commit" && !strings.Contains(r.Errors[0].Error(), "SQLITE_BUSY") {
 				t.Fatalf("unexpected commit failure: %v", r.Errors)
@@ -169,6 +173,8 @@ func TestCursorFullFailurePreservesInput(t *testing.T) {
 			}
 			if failure == "read" {
 				must(t, os.Remove(b))
+			}
+			if failure == "open" || failure == "read" {
 				writeCursorFullFixture(t, root, "b", "new b")
 			}
 			if failure == "session" || failure == "message" || failure == "cursor" || failure == "delete" || failure == "commit" {
