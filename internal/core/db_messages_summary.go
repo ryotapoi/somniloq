@@ -2,12 +2,40 @@ package core
 
 import (
 	"database/sql"
+	"database/sql/driver"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
+
+	"modernc.org/sqlite"
 )
 
 const ownerBodyCondition = `m.membership = 'body' AND (m.source IN ('codex', 'claude_code') OR COALESCE(m.is_sidechain, 0) = 0)`
+
+func init() {
+	sqlite.MustRegisterDeterministicScalarFunction("rfc3339_instant_key", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+		raw, ok := args[0].(string)
+		if !ok || raw == "" {
+			return nil, nil
+		}
+		instant, err := time.Parse(time.RFC3339Nano, raw)
+		if err != nil {
+			return nil, nil
+		}
+		return instantKey(instant), nil
+	})
+}
+
+// UTC timestamp text ceases to sort by instant outside four-digit years.
+// SQLite compares BLOBs bytewise, so place signed seconds in unsigned order first.
+func instantKey(instant time.Time) []byte {
+	var key [12]byte
+	binary.BigEndian.PutUint64(key[:8], uint64(instant.Unix())^(1<<63))
+	binary.BigEndian.PutUint32(key[8:], uint32(instant.Nanosecond()))
+	return key[:]
+}
 
 // MessageRow carries the original block and physical provenance of a body row.
 type MessageRow struct {
@@ -35,7 +63,11 @@ func (d *DB) GetIdentityMessages(inputID int64, source Source, identity string) 
 type MessageFilter struct {
 	Role                 string
 	MinNumber, MaxNumber int
+	Since, Until         *time.Time
 }
+
+const sessionMessagesSQL = ` FROM messages m WHERE input_id=? AND source=? AND identity=? AND ` + ownerBodyCondition
+const messageOrderSQL = ` ORDER BY CASE WHEN number > 0 THEN 0 ELSE 1 END, number, rowid`
 
 func messageFilterSQL(filter MessageFilter) (string, []any) {
 	var clauses []string
@@ -52,6 +84,14 @@ func messageFilterSQL(filter MessageFilter) (string, []any) {
 		clauses = append(clauses, "number <= ?")
 		args = append(args, filter.MaxNumber)
 	}
+	if filter.Since != nil {
+		clauses = append(clauses, "rfc3339_instant_key(m.timestamp) >= ?")
+		args = append(args, instantKey(*filter.Since))
+	}
+	if filter.Until != nil {
+		clauses = append(clauses, "rfc3339_instant_key(m.timestamp) < ?")
+		args = append(args, instantKey(*filter.Until))
+	}
 	if len(clauses) == 0 {
 		return "", args
 	}
@@ -60,10 +100,10 @@ func messageFilterSQL(filter MessageFilter) (string, []any) {
 
 func (d *DB) CountSessionMessages(session SessionRow, filter MessageFilter) (int, error) {
 	condition, filterArgs := messageFilterSQL(filter)
-	query := `SELECT count(*) FROM messages m WHERE input_id=? AND source=? AND identity=? AND ` + ownerBodyCondition
+	query := `SELECT count(*)` + sessionMessagesSQL + condition
 	args := append([]any{session.InputID, session.Source, session.Identity}, filterArgs...)
 	var count int
-	if err := d.execer().QueryRow(query+condition, args...).Scan(&count); err != nil {
+	if err := d.execer().QueryRow(query, args...).Scan(&count); err != nil {
 		return 0, fmt.Errorf("count messages: %w", err)
 	}
 	return count, nil
@@ -71,16 +111,22 @@ func (d *DB) CountSessionMessages(session SessionRow, filter MessageFilter) (int
 
 func (d *DB) GetSessionMessagesFiltered(session SessionRow, filter MessageFilter, limit *int, offset int) ([]MessageRow, error) {
 	condition, filterArgs := messageFilterSQL(filter)
-	query := `SELECT uuid, role, content, timestamp, blocks_json, number, origin_path, origin_line, payload_id
-		FROM messages m WHERE input_id=? AND source=? AND identity=? AND ` + ownerBodyCondition +
-		condition + ` ORDER BY CASE WHEN number > 0 THEN 0 ELSE 1 END, number, rowid`
+	const payloadSQL = `SELECT uuid, role, content, timestamp, blocks_json, number, origin_path, origin_line, payload_id`
+	fromSQL := sessionMessagesSQL + condition
+	var pageSQL string
 	args := append([]any{session.InputID, session.Source, session.Identity}, filterArgs...)
 	if limit != nil {
-		query += ` LIMIT ? OFFSET ?`
+		pageSQL = ` LIMIT ? OFFSET ?`
 		args = append(args, *limit, offset)
 	} else if offset > 0 {
-		query += ` LIMIT -1 OFFSET ?`
+		pageSQL = ` LIMIT -1 OFFSET ?`
 		args = append(args, offset)
+	}
+	query := payloadSQL + fromSQL + messageOrderSQL + pageSQL
+	if pageSQL != "" && (filter.Since != nil || filter.Until != nil) {
+		// If payloads are in the sort projection, SQLite may copy them before OFFSET.
+		query = payloadSQL + ` FROM messages WHERE rowid IN (SELECT rowid` +
+			fromSQL + messageOrderSQL + pageSQL + `)` + messageOrderSQL
 	}
 	rows, err := d.execer().Query(query, args...)
 	if err != nil {

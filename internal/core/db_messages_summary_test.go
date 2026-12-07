@@ -2,7 +2,56 @@ package core
 
 import (
 	"testing"
+	"time"
 )
+
+func TestTimedMessagePageReadsOnlySelectedPayloads(t *testing.T) {
+	db := testDB(t)
+	inputID := testInput(t, db, SourceCodex)
+	session := SessionRow{InputID: inputID, Source: SourceCodex, Identity: rootIdentity("timed")}
+	must(t, db.UpsertSession(inputID, SessionMeta{Source: SourceCodex, SessionID: "timed"}, "now"))
+	stamps := []string{
+		"9999-12-31T23:59:59.999999998Z",
+		"9999-12-31T23:59:59.999999999Z",
+		"9999-12-31T23:59:00-00:01",
+		"9999-12-31T23:59:00.000000001-00:01",
+	}
+	for i, stamp := range stamps {
+		must(t, db.InsertMessage(inputID, NormalizedMessage{
+			Source: SourceCodex, SessionID: "timed", UUID: stamp, Timestamp: stamp,
+			Role: "user", Number: i + 1, Content: "message", Blocks: []string{"message"},
+		}))
+	}
+	_, err := db.db.Exec(`UPDATE messages SET blocks_json = '[' WHERE number <> 2`)
+	must(t, err)
+	since, err := time.Parse(time.RFC3339Nano, stamps[1])
+	must(t, err)
+	until, err := time.Parse(time.RFC3339Nano, stamps[3])
+	must(t, err)
+
+	filter := MessageFilter{Since: &since, Until: &until}
+	count, err := db.CountSessionMessages(session, filter)
+	must(t, err)
+	if count != 2 {
+		t.Fatalf("count = %d, want 2", count)
+	}
+	limit := 1
+	rows, err := db.GetSessionMessagesFiltered(session, filter, &limit, 0)
+	must(t, err)
+	if len(rows) != 1 || rows[0].Number != 2 || rows[0].Timestamp != stamps[1] ||
+		rows[0].Content != "message" || len(rows[0].Blocks) != 1 || rows[0].Blocks[0] != "message" {
+		t.Fatalf("page = %+v, want original message 2", rows)
+	}
+	if _, err := db.GetSessionMessagesFiltered(session, filter, &limit, 1); err == nil {
+		t.Fatal("selected invalid blocks did not fail")
+	}
+	until = until.Add(-time.Nanosecond)
+	rows, err = db.GetSessionMessagesFiltered(session, filter, nil, 0)
+	must(t, err)
+	if len(rows) != 1 || rows[0].Number != 2 {
+		t.Fatalf("date range = %+v, want only message 2", rows)
+	}
+}
 
 func TestMessagesWithoutNumberUseRowidAndPreserveRawTimestamp(t *testing.T) {
 	db := testDB(t)

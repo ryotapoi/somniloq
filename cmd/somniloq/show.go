@@ -104,8 +104,8 @@ func showCmd(args []string, openDB func() (*core.DB, error), cfg config, out, er
 		limit = f.limit
 	}
 	offset := *f.offset
-	filter := core.MessageFilter{Role: *f.role, MinNumber: lo, MaxNumber: hi}
-	usePagedRead := since == nil && until == nil && (tailSet || limit != nil || offset > 0)
+	filter := core.MessageFilter{Role: *f.role, MinNumber: lo, MaxNumber: hi, Since: since, Until: until}
+	usePagedRead := tailSet || limit != nil || offset > 0
 	total := 0
 	selectionCode := 1
 	err = db.ReadSnapshot(func(snapshot *core.DB) error {
@@ -185,30 +185,16 @@ func showCmd(args []string, openDB func() (*core.DB, error), cfg config, out, er
 				return err
 			}
 			for _, m := range messages {
-				if since != nil || until != nil {
-					t, err := time.Parse(time.RFC3339Nano, m.Timestamp)
-					if err != nil || since != nil && t.Before(*since) || until != nil && !t.Before(*until) {
-						continue
-					}
-				}
 				items = append(items, newShowMessageJSON(session, m))
 			}
 		}
+		total = len(items)
 		return nil
 	})
 	if err != nil {
 		return selectionCode, err
 	}
-	var page showJSON
-	if usePagedRead {
-		page = showJSON{Items: items, pageMetadata: newPageMetadata(total, len(items), limit, offset)}
-	} else {
-		if tailSet {
-			limit = f.tail
-			offset = max(len(items)-*f.tail, 0)
-		}
-		page = paginate(items, limit, offset)
-	}
+	page := showJSON{Items: items, pageMetadata: newPageMetadata(total, len(items), limit, offset)}
 	if *f.oneLine {
 		for i := range page.Items {
 			page.Items[i].Text = showFirstLine(page.Items[i].Text)
