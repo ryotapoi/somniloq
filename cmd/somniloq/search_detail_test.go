@@ -208,7 +208,10 @@ func TestSearchDetailValidationBeforeDB(t *testing.T) {
 	}
 }
 func TestSearchDetailTSVEscaping(t *testing.T) {
-	page := searchDetailJSON{Items: []core.SearchOccurrence{{REF: "r", Role: "user", PatternIndexes: []int{1}, MatchText: "a\t\\\r\n\x1b", LineText: "a\t\\\r\n\u009b"}}, Total: 1, Count: 1}
+	page := searchDetailJSON{
+		Items:        []core.SearchOccurrence{{REF: "r", Role: "user", PatternIndexes: []int{1}, MatchText: "a\t\\\r\n\x1b", LineText: "a\t\\\r\n\u009b"}},
+		pageMetadata: pageMetadata{Total: 1, Count: 1},
+	}
 	var out bytes.Buffer
 	if e := writeSearchDetailTSV(&out, page); e != nil {
 		t.Fatal(e)

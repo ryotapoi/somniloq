@@ -39,7 +39,12 @@ type showMessageJSON struct {
 	RootREF       *string  `json:"rootRef"`
 }
 type page[T any] struct {
-	Items      []T  `json:"items"`
+	Items []T `json:"items"`
+	pageMetadata
+}
+type showJSON = page[showMessageJSON]
+
+type pageMetadata struct {
 	Total      int  `json:"total"`
 	Count      int  `json:"count"`
 	Limit      *int `json:"limit"`
@@ -47,23 +52,25 @@ type page[T any] struct {
 	HasMore    bool `json:"hasMore"`
 	NextOffset *int `json:"nextOffset"`
 }
-type showJSON = page[showMessageJSON]
+
+func newPageMetadata(total, count int, limit *int, offset int) pageMetadata {
+	metadata := pageMetadata{Total: total, Count: count, Limit: limit, Offset: offset}
+	metadata.HasMore = offset < total && count < total-offset
+	if metadata.HasMore && count > 0 {
+		next := offset + count
+		metadata.NextOffset = &next
+	}
+	return metadata
+}
 
 func paginate[T any](items []T, limit *int, offset int) page[T] {
-	result := page[T]{Items: []T{}, Total: len(items), Limit: limit, Offset: offset}
 	start := min(offset, len(items))
 	end := len(items)
 	if limit != nil {
 		end = start + min(*limit, end-start)
 	}
-	result.Items = append(result.Items, items[start:end]...)
-	result.Count = len(result.Items)
-	result.HasMore = offset < result.Total && result.Count < result.Total-offset
-	if result.HasMore && result.Count > 0 {
-		next := offset + result.Count
-		result.NextOffset = &next
-	}
-	return result
+	selected := append([]T{}, items[start:end]...)
+	return page[T]{Items: selected, pageMetadata: newPageMetadata(len(items), len(selected), limit, offset)}
 }
 
 func nullableString(value string) *string {

@@ -99,7 +99,6 @@ func showCmd(args []string, openDB func() (*core.DB, error), cfg config, out, er
 	}
 	defer db.Close()
 	items := []showMessageJSON{}
-	var page showJSON
 	var limit *int
 	if flagWasProvided(fs, "limit") {
 		limit = f.limit
@@ -107,6 +106,7 @@ func showCmd(args []string, openDB func() (*core.DB, error), cfg config, out, er
 	offset := *f.offset
 	filter := core.MessageFilter{Role: *f.role, MinNumber: lo, MaxNumber: hi}
 	usePagedRead := since == nil && until == nil && (tailSet || limit != nil || offset > 0)
+	total := 0
 	selectionCode := 1
 	err = db.ReadSnapshot(func(snapshot *core.DB) error {
 		resolver := snapshot.NewSessionMetadataResolver()
@@ -147,13 +147,13 @@ func showCmd(args []string, openDB func() (*core.DB, error), cfg config, out, er
 					return err
 				}
 				counts[i] = count
-				page.Total += count
+				total += count
 			}
 			if tailSet {
 				limit = f.tail
-				offset = max(page.Total-*f.tail, 0)
+				offset = max(total-*f.tail, 0)
 			}
-			remaining := page.Total - min(offset, page.Total)
+			remaining := total - min(offset, total)
 			if limit != nil {
 				remaining = min(remaining, *limit)
 			}
@@ -199,16 +199,9 @@ func showCmd(args []string, openDB func() (*core.DB, error), cfg config, out, er
 	if err != nil {
 		return selectionCode, err
 	}
+	var page showJSON
 	if usePagedRead {
-		page.Items = items
-		page.Count = len(items)
-		page.Limit = limit
-		page.Offset = offset
-		page.HasMore = offset < page.Total && page.Count < page.Total-offset
-		if page.HasMore && page.Count > 0 {
-			next := offset + page.Count
-			page.NextOffset = &next
-		}
+		page = showJSON{Items: items, pageMetadata: newPageMetadata(total, len(items), limit, offset)}
 	} else {
 		if tailSet {
 			limit = f.tail

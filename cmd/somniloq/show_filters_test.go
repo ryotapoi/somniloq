@@ -136,7 +136,13 @@ func TestShowTSVWireFormatAndWriteErrors(t *testing.T) {
 	text := "\\N\t\n\r"
 	stamp := "bad"
 	ref := "ref"
-	p := showJSON{Items: []showMessageJSON{{REF: ref, MessageNumber: 7, Role: "user", Timestamp: &stamp, Text: text, Blocks: []string{}}, {REF: ref, MessageNumber: 9, Role: "assistant", Blocks: nil}}, Total: 2, Count: 2}
+	p := showJSON{
+		Items: []showMessageJSON{
+			{REF: ref, MessageNumber: 7, Role: "user", Timestamp: &stamp, Text: text, Blocks: []string{}},
+			{REF: ref, MessageNumber: 9, Role: "assistant", Blocks: nil},
+		},
+		pageMetadata: pageMetadata{Total: 2, Count: 2},
+	}
 	var out bytes.Buffer
 	if err := writeShowTSV(&out, p); err != nil {
 		t.Fatal(err)

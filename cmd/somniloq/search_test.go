@@ -141,7 +141,10 @@ func TestSearchListValidationBeforeDB(t *testing.T) {
 }
 func TestSearchListTSVNullAndArrays(t *testing.T) {
 	var out bytes.Buffer
-	page := searchGroupJSON{Items: []core.SearchGroup{{REF: "r\x1b", Source: core.SourceCodex, Members: []string{"r\u009b"}, MatchedMembers: []string{"r\x7f"}, MemberCount: 1}}, Total: 1, Count: 1, Limit: newInt(20)}
+	page := searchGroupJSON{
+		Items:        []core.SearchGroup{{REF: "r\x1b", Source: core.SourceCodex, Members: []string{"r\u009b"}, MatchedMembers: []string{"r\x7f"}, MemberCount: 1}},
+		pageMetadata: pageMetadata{Total: 1, Count: 1, Limit: newInt(20)},
+	}
 	if err := writeSearchGroupTSV(&out, page); err != nil {
 		t.Fatal(err)
 	}

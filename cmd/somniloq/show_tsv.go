@@ -42,7 +42,7 @@ func showTSVNullable(value *string) string {
 	return showTSVString(*value)
 }
 func writeShowTSV(out io.Writer, page showJSON) error {
-	if err := writePageTSVHeader(out, page, "ref\tmessageNumber\trole\ttimestamp\ttext\tblocks\tparentRef\trootRef"); err != nil {
+	if err := writePageTSVHeader(out, page.pageMetadata, "ref\tmessageNumber\trole\ttimestamp\ttext\tblocks\tparentRef\trootRef"); err != nil {
 		return err
 	}
 	for _, m := range page.Items {

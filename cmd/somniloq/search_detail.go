@@ -78,7 +78,7 @@ func searchDetailCmd(fs *flag.FlagSet, f searchFlags, openDB func() (*core.DB, e
 	return 0, nil
 }
 func writeSearchDetailTSV(out io.Writer, page searchDetailJSON) error {
-	if err := writePageTSVHeader(out, page, "ref\tmessageNumber\toccurrenceNumber\trole\ttimestamp\tstartByte\tendByte\tpatternIndexes\tmatchText\tlineText"); err != nil {
+	if err := writePageTSVHeader(out, page.pageMetadata, "ref\tmessageNumber\toccurrenceNumber\trole\ttimestamp\tstartByte\tendByte\tpatternIndexes\tmatchText\tlineText"); err != nil {
 		return err
 	}
 	for _, m := range page.Items {

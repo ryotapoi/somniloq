@@ -196,7 +196,7 @@ func searchCmd(args []string, openDB func() (*core.DB, error), cfg config, out, 
 	return 0, nil
 }
 func writeSearchGroupTSV(out io.Writer, page searchGroupJSON) error {
-	if err := writePageTSVHeader(out, page, "ref\tinput\tsource\tproject\ttitle\tstartedAt\tlastAt\timportedAt\tmembers\tmatchedMembers\tmemberCount"); err != nil {
+	if err := writePageTSVHeader(out, page.pageMetadata, "ref\tinput\tsource\tproject\ttitle\tstartedAt\tlastAt\timportedAt\tmembers\tmatchedMembers\tmemberCount"); err != nil {
 		return err
 	}
 	for _, s := range page.Items {
