@@ -140,8 +140,8 @@ func (d *DB) readOwnerTimes(owners []searchOwner) error {
 	for i, s := range owners {
 		byREF[s.REF] = i
 	}
-	rows, err := d.execer().Query(`SELECT i.input_key,m.source,m.identity,m.timestamp FROM messages m JOIN inputs i ON i.id=m.input_id WHERE m.membership='body' AND (m.source IN ('codex','claude_code') OR COALESCE(m.is_sidechain,0)=0)
-`)
+	rows, err := d.execer().Query(`SELECT i.input_key,m.source,m.identity,m.timestamp
+		FROM messages m JOIN inputs i ON i.id=m.input_id WHERE ` + ownerBodyCondition)
 	if err != nil {
 		return err
 	}
@@ -177,7 +177,7 @@ func (d *DB) candidateBodies(owners []searchOwner, filter SessionFilter) ([]sear
 		return nil, err
 	}
 	q := `WITH candidates AS (SELECT json_extract(value,'$[0]') k,json_extract(value,'$[1]') src,json_extract(value,'$[2]') id FROM json_each(?)), bodies AS (
- SELECT c.k,m.source,m.identity,m.role,m.content,m.timestamp,m.number FROM candidates c JOIN inputs i ON i.input_key=c.k JOIN messages m ON m.input_id=i.id AND m.source=c.src AND m.identity=c.id WHERE m.membership='body' AND (m.source IN ('codex','claude_code') OR COALESCE(m.is_sidechain,0)=0)
+ SELECT c.k,m.source,m.identity,m.role,m.content,m.timestamp,m.number FROM candidates c JOIN inputs i ON i.input_key=c.k JOIN messages m ON m.input_id=i.id AND m.source=c.src AND m.identity=c.id WHERE ` + ownerBodyCondition + `
 )
  SELECT k,source,identity,role,content,timestamp,number FROM bodies m`
 	conditions, args := timeFilterConditions(filter, messageTimestampColumn)

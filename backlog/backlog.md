@@ -345,7 +345,7 @@
 
   根拠: `cmd/somniloq/session_resolution.go:11`、A2-r1-F6、B2-r1-F6。
 
-- [ ] 本人本文の SQL 条件を一つにまとめる
+- [x] 本人本文の SQL 条件を一つにまとめる
 
   本人本文の条件式（membership が body で、Codex・Claude Code か sidechain でない）が 3 ファイル 6 か所に写され、MessageCount だけ欠けた形もある。今の adapter では利用者に見える食い違いはないが、条件を変えるときに更新漏れが起きうる。
 

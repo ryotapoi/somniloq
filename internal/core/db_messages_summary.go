@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const ownerBodyCondition = `m.membership = 'body' AND (m.source IN ('codex', 'claude_code') OR COALESCE(m.is_sidechain, 0) = 0)`
+
 // MessageRow carries the original block and physical provenance of a body row.
 type MessageRow struct {
 	UUID       string
@@ -58,7 +60,7 @@ func messageFilterSQL(filter MessageFilter) (string, []any) {
 
 func (d *DB) CountSessionMessages(session SessionRow, filter MessageFilter) (int, error) {
 	condition, filterArgs := messageFilterSQL(filter)
-	query := `SELECT count(*) FROM messages WHERE input_id=? AND source=? AND identity=? AND membership='body' AND (source IN ('codex','claude_code') OR COALESCE(is_sidechain,0)=0)`
+	query := `SELECT count(*) FROM messages m WHERE input_id=? AND source=? AND identity=? AND ` + ownerBodyCondition
 	args := append([]any{session.InputID, session.Source, session.Identity}, filterArgs...)
 	var count int
 	if err := d.execer().QueryRow(query+condition, args...).Scan(&count); err != nil {
@@ -70,7 +72,7 @@ func (d *DB) CountSessionMessages(session SessionRow, filter MessageFilter) (int
 func (d *DB) GetSessionMessagesFiltered(session SessionRow, filter MessageFilter, limit *int, offset int) ([]MessageRow, error) {
 	condition, filterArgs := messageFilterSQL(filter)
 	query := `SELECT uuid, role, content, timestamp, blocks_json, number, origin_path, origin_line, payload_id
-		FROM messages WHERE input_id=? AND source=? AND identity=? AND membership='body' AND (source IN ('codex','claude_code') OR COALESCE(is_sidechain,0)=0)` +
+		FROM messages m WHERE input_id=? AND source=? AND identity=? AND ` + ownerBodyCondition +
 		condition + ` ORDER BY CASE WHEN number > 0 THEN 0 ELSE 1 END, number, rowid`
 	args := append([]any{session.InputID, session.Source, session.Identity}, filterArgs...)
 	if limit != nil {

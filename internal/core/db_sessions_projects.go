@@ -55,8 +55,8 @@ const sessionMetadataSelect = sessionMetadataColumns + `, 0, 0` + sessionMetadat
 
 // OCTET_LENGTH counts UTF-8 bytes, and only body rows count toward size.
 const sessionRowSelect = sessionMetadataColumns + `,
- COUNT(m.uuid) FILTER (WHERE m.membership = 'body'),
- COALESCE(SUM(OCTET_LENGTH(m.content)) FILTER (WHERE m.membership = 'body' AND (m.source IN ('codex','claude_code') OR COALESCE(m.is_sidechain,0) = 0)), 0)` + sessionMetadataFrom + `
+ COUNT(m.uuid) FILTER (WHERE ` + ownerBodyCondition + `),
+ COALESCE(SUM(OCTET_LENGTH(m.content)) FILTER (WHERE ` + ownerBodyCondition + `), 0)` + sessionMetadataFrom + `
  LEFT JOIN messages m ON s.input_id=m.input_id AND s.source=m.source AND s.identity=m.identity`
 
 // rowScanner abstracts *sql.Row and *sql.Rows so scanSessionRow serves both

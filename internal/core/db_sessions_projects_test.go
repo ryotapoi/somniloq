@@ -263,6 +263,23 @@ func TestListSessions_BodySizeCountsBytesIncludingOwnerSidechain(t *testing.T) {
 	}
 }
 
+func TestListSessions_ExcludesCursorAgentSidechainFromBodyAggregates(t *testing.T) {
+	db := testDB(t)
+	inputID := testInput(t, db, SourceCursorAgent)
+	must(t, db.UpsertSession(inputID, SessionMeta{Source: SourceCursorAgent, SessionID: "s1"}, "2026-03-28T15:00:00Z"))
+	must(t, db.InsertMessage(inputID, NormalizedMessage{Source: SourceCursorAgent, UUID: "m1", SessionID: "s1", Role: "user", Content: "hello"}))
+	must(t, db.InsertMessage(inputID, NormalizedMessage{Source: SourceCursorAgent, UUID: "m2", SessionID: "s1", Role: "assistant", Content: "sidechain", IsSidechain: true}))
+
+	rows, err := db.ListSessions(SessionFilter{})
+	must(t, err)
+	if len(rows) != 1 {
+		t.Fatalf("ListSessions returned %d rows, want 1", len(rows))
+	}
+	if rows[0].MessageCount != 1 || rows[0].BodySize != len("hello") {
+		t.Errorf("MessageCount = %d, BodySize = %d, want 1 and %d", rows[0].MessageCount, rows[0].BodySize, len("hello"))
+	}
+}
+
 func TestGetSession_NotFound(t *testing.T) {
 	db := testDB(t)
 
