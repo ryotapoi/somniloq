@@ -225,13 +225,13 @@
 
   根拠: `.github/workflows/ci.yml:29`、`docs/verification.md:10`、D1-r1-F1。
 
-- [ ] format gate の対象から gitignore されたローカルの一時コードを外す
+- [x] format gate の対象から gitignore されたローカルの一時コードを外す
 
   format gate のファイル列挙は .gitignore を見ず、`.tmp/` 配下の Go ファイルも整形確認の対象にする。go test と go vet の `./...` は `.` で始まるディレクトリを除くので、同じ gate の中で対象が食い違う。`.tmp/` に未整形の Go ファイルを置いたままローカルで gate を実行すると、無関係なファイル名で失敗し、原因の切り分けに手間がかかる。
 
   完了条件: `.tmp/` の Go ファイルで format gate が失敗しない。CI とローカル手順が同じ列挙を使う。
 
-  未決の問い: 追跡ファイルの一覧（`git ls-files` 系）で列挙するか、`.tmp` を除外するか。
+  対応: リポジトリ直下の `.tmp/` を走査から除外する。追跡前の通常の Go ファイルは引き続き確認する。
 
   根拠: `.github/workflows/ci.yml:29`、`docs/verification.md:10`、D1-r1-F2。
 
