@@ -230,22 +230,6 @@ func TestImportTxInsertMessageRejectsInvalidMembership(t *testing.T) {
 	}
 }
 
-func TestUpdateSessionTitle_NoRow_IsNoop(t *testing.T) {
-	db := testDB(t)
-
-	if err := db.UpdateSessionTitle(testInput(t, db, SourceClaudeCode), SourceClaudeCode, "ghost", "title", "2026-03-28T15:00:00Z"); err != nil {
-		t.Fatalf("UpdateSessionTitle should not error on missing row: %v", err)
-	}
-
-	var count int
-	if err := db.db.QueryRow("SELECT COUNT(*) FROM sessions WHERE session_id='ghost'").Scan(&count); err != nil {
-		t.Fatalf("SELECT failed: %v", err)
-	}
-	if count != 0 {
-		t.Errorf("UpdateSessionTitle should not create rows; got %d", count)
-	}
-}
-
 func TestUpsertImportState(t *testing.T) {
 	db := testDB(t)
 
@@ -348,39 +332,5 @@ func TestDeleteInputs_RollsBackOnDeleteFailure(t *testing.T) {
 		if count != 0 {
 			t.Errorf("%s count after delete = %d, want 0", table, count)
 		}
-	}
-}
-
-func TestUpdateSessionAgentName(t *testing.T) {
-	db := testDB(t)
-
-	must(t, db.UpsertSession(testInput(t, db, SourceClaudeCode), SessionMeta{Source: SourceClaudeCode, SessionID: "s1"}, "2026-03-28T15:00:00Z"))
-	if err := db.UpdateSessionAgentName(testInput(t, db, SourceClaudeCode), SourceClaudeCode, "s1", "agent1", "2026-03-28T15:00:00Z"); err != nil {
-		t.Fatalf("UpdateSessionAgentName failed: %v", err)
-	}
-
-	var name string
-	err := db.db.QueryRow("SELECT agent_name FROM sessions WHERE session_id='s1'").Scan(&name)
-	if err != nil {
-		t.Fatalf("SELECT failed: %v", err)
-	}
-	if name != "agent1" {
-		t.Errorf("got %q, want %q", name, "agent1")
-	}
-}
-
-func TestUpdateSessionAgentName_NoRow_IsNoop(t *testing.T) {
-	db := testDB(t)
-
-	if err := db.UpdateSessionAgentName(testInput(t, db, SourceClaudeCode), SourceClaudeCode, "ghost", "agent", "2026-03-28T15:00:00Z"); err != nil {
-		t.Fatalf("UpdateSessionAgentName should not error on missing row: %v", err)
-	}
-
-	var count int
-	if err := db.db.QueryRow("SELECT COUNT(*) FROM sessions WHERE session_id='ghost'").Scan(&count); err != nil {
-		t.Fatalf("SELECT failed: %v", err)
-	}
-	if count != 0 {
-		t.Errorf("UpdateSessionAgentName should not create rows; got %d", count)
 	}
 }

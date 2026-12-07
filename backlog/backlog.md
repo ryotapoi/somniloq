@@ -369,7 +369,7 @@
 
   根拠: `cmd/somniloq/filter.go:12,17,46`、`cmd/somniloq/projects.go:53`、A2-r1-F10。
 
-- [ ] Claude Code の title と agent name の未使用の更新関数を消す
+- [x] Claude Code の title と agent name の未使用の更新関数を消す
 
   title と agent name を更新する 4 つの関数は session ID で対象を選び、取り込み時刻も書き換えるが、本番の呼び出し元はない。今の importer は会話の本人で更新し、取り込み時刻を触らない。Claude の子は root と同じ session ID を持ちうるので、今後これを再利用すると root と子の title・agent name が同じ値で上書きされ、検索結果に誤った title が出る。
 

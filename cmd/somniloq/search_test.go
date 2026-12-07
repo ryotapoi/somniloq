@@ -24,12 +24,20 @@ func TestSearchListPages(t *testing.T) {
 			if err = db.UpsertSession(input, core.SessionMeta{Source: core.SourceCodex, SessionID: id, RepoPath: "/parent/app", StartedAt: "1999-01-01T00:00:00Z"}, "2026-10-05T00:00:00Z"); err != nil {
 				t.Fatal(err)
 			}
-			if err = db.UpdateSessionTitle(input, core.SourceCodex, id, "title\t\\\n", "2026-10-05T00:00:00Z"); err != nil {
-				t.Fatal(err)
-			}
 			if err = db.InsertMessage(input, core.NormalizedMessage{Source: core.SourceCodex, SessionID: id, UUID: id, Role: "user", Content: "needle", Timestamp: fmt.Sprintf("2026-10-01T00:%02d:00Z", i)}); err != nil {
 				t.Fatal(err)
 			}
+		}
+		tx, err := db.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if _, err := tx.Exec(`UPDATE sessions SET custom_title = ? WHERE input_id = ?`, "title\t\\\n", input); err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
+			t.Fatal(err)
 		}
 		return db, nil
 	}

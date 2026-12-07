@@ -350,7 +350,10 @@ func TestSessionRowQueryPaths_ReturnAllFields(t *testing.T) {
 		StartedAt: want.StartedAt,
 		EndedAt:   want.EndedAt,
 	}, "2026-03-28T15:00:00Z"))
-	must(t, db.UpdateSessionTitle(testInput(t, db, want.Source), want.Source, want.SessionID, want.CustomTitle, "2026-03-28T15:00:00Z"))
+	if _, err := db.db.Exec(`UPDATE sessions SET custom_title = ? WHERE input_id = ? AND identity = ?`,
+		want.CustomTitle, testInput(t, db, want.Source), want.Identity); err != nil {
+		t.Fatalf("set fixture title: %v", err)
+	}
 	must(t, db.InsertMessage(testInput(t, db, want.Source), NormalizedMessage{
 		Source:    want.Source,
 		UUID:      "m1",

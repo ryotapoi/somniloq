@@ -139,28 +139,6 @@ func insertMessage(e execer, inputID int64, msg NormalizedMessage) error {
 	return err
 }
 
-func (d *DB) UpdateSessionTitle(inputID int64, source Source, sessionID, title, importedAt string) error {
-	return updateSessionTitle(d.execer(), inputID, source, sessionID, title, importedAt)
-}
-
-func updateSessionTitle(e execer, inputID int64, source Source, sessionID, title, importedAt string) error {
-	_, err := e.Exec(`UPDATE sessions SET custom_title = ?, imported_at = ? WHERE input_id = ? AND source = ? AND session_id = ?`,
-		title, importedAt, inputID, string(source), sessionID,
-	)
-	return err
-}
-
-func (d *DB) UpdateSessionAgentName(inputID int64, source Source, sessionID, agentName, importedAt string) error {
-	return updateSessionAgentName(d.execer(), inputID, source, sessionID, agentName, importedAt)
-}
-
-func updateSessionAgentName(e execer, inputID int64, source Source, sessionID, agentName, importedAt string) error {
-	_, err := e.Exec(`UPDATE sessions SET agent_name = ?, imported_at = ? WHERE input_id = ? AND source = ? AND session_id = ?`,
-		agentName, importedAt, inputID, string(source), sessionID,
-	)
-	return err
-}
-
 func (d *DB) UpsertImportState(inputID int64, state ImportState) error {
 	return upsertImportState(d.execer(), inputID, state)
 }
