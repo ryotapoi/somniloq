@@ -17,22 +17,23 @@ type Adapter struct{}
 func NewAdapter() Adapter { return Adapter{} }
 
 func (Adapter) ScanFiles(rootDir string) ([]string, []error) {
-	return ingest.ScanFilesRecursive(rootDir, func(path string) bool {
-		return acceptedPath(rootDir, path)
+	return ingest.ScanFilesRecursive(rootDir, func(path string, isDir bool) bool {
+		rel, err := filepath.Rel(rootDir, path)
+		if err != nil {
+			return false
+		}
+		parts := strings.Split(rel, string(filepath.Separator))
+		switch len(parts) {
+		case 1, 3:
+			return isDir
+		case 2:
+			return isDir && parts[1] == "agent-transcripts"
+		case 4:
+			return !isDir && parts[3] == parts[2]+".jsonl"
+		default:
+			return false
+		}
 	})
-}
-
-func acceptedPath(rootDir, path string) bool {
-	rel, err := filepath.Rel(rootDir, path)
-	if err != nil {
-		return false
-	}
-	parts := strings.Split(filepath.Clean(rel), string(filepath.Separator))
-	if len(parts) != 4 || parts[0] == "" || parts[1] != "agent-transcripts" || parts[2] == "" {
-		return false
-	}
-	// The slug is only a path component; it is not evidence of a repository.
-	return parts[3] == parts[2]+".jsonl"
 }
 
 func (Adapter) ProcessFile(newTransaction ingest.NewImportTransaction, path string, offset, fileSize int64, importedAt string) (ingest.ProcessResult, error) {

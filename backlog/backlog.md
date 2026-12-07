@@ -183,7 +183,7 @@
 
   根拠: `cmd/somniloq/main.go:40-50`、`internal/core/operation_lock.go:23-25`、C1-r1-F6。
 
-- [ ] Cursor Agent の走査で transcript を含み得ないディレクトリに入らない
+- [x] Cursor Agent の走査で transcript を含み得ないディレクトリに入らない
 
   Cursor Agent の走査はどの深さのディレクトリにも入り、読めないサブディレクトリはエラーになる。projects 配下に agent-transcripts 以外の読めないディレクトリがあると、差分 import は毎回エラーで終了 1 になり、`--full` は Cursor Agent 入力を作り直せずに失敗する。無関係なエントリが多いと、その数に比例して走査も延びる。
 

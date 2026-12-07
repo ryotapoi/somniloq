@@ -25,8 +25,8 @@ func (a Adapter) ForImportPass() Adapter {
 }
 
 func (a Adapter) ScanFiles(rootDir string) ([]string, []error) {
-	return ingest.ScanFilesRecursive(rootDir, func(path string) bool {
-		return strings.HasSuffix(path, ".jsonl")
+	return ingest.ScanFilesRecursive(rootDir, func(path string, isDir bool) bool {
+		return isDir || strings.HasSuffix(path, ".jsonl")
 	})
 }
 

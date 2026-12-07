@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 )
 
-// ScanFilesRecursive walks rootDir and returns the regular file paths accepted
-// by accept. Descendant scan failures are reported alongside files discovered
-// from healthy siblings.
-func ScanFilesRecursive(rootDir string, accept func(path string) bool) ([]string, []error) {
+// ScanFilesRecursive walks rootDir, visiting only descendant directories and
+// collecting only regular files allowed by allow. Descendant scan failures
+// are reported alongside files discovered from healthy siblings.
+func ScanFilesRecursive(rootDir string, allow func(path string, isDir bool) bool) ([]string, []error) {
 	var files []string
 	var errs []error
 	walkErr := filepath.WalkDir(rootDir, func(path string, d fs.DirEntry, err error) error {
@@ -22,10 +22,16 @@ func ScanFilesRecursive(rootDir string, accept func(path string) bool) ([]string
 			errs = append(errs, fmt.Errorf("scan %s: %w", path, err))
 			return nil
 		}
-		if path == rootDir && !d.IsDir() {
-			return errors.New("root is not a directory")
+		if path == rootDir {
+			if !d.IsDir() {
+				return errors.New("root is not a directory")
+			}
+			return nil
 		}
-		if d.Type().IsRegular() && accept(path) {
+		if d.IsDir() && !allow(path, true) {
+			return filepath.SkipDir
+		}
+		if d.Type().IsRegular() && allow(path, false) {
 			files = append(files, path)
 		}
 		return nil

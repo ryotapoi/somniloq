@@ -27,8 +27,8 @@ func TestScanFilesRecursive_OnlyAcceptsRegularFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	files, errs := ScanFilesRecursive(root, func(path string) bool {
-		return strings.HasSuffix(path, ".jsonl")
+	files, errs := ScanFilesRecursive(root, func(path string, isDir bool) bool {
+		return isDir || strings.HasSuffix(path, ".jsonl")
 	})
 	if len(errs) != 0 {
 		t.Fatalf("errs = %v, want no errors", errs)

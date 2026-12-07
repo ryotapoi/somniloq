@@ -34,8 +34,8 @@ func TestScanFilesRecursive_PreservesWalkOrderAndCollectsDescendantFailures(t *t
 		}
 	}
 
-	files, errs := ScanFilesRecursive(root, func(path string) bool {
-		return strings.HasSuffix(path, ".jsonl")
+	files, errs := ScanFilesRecursive(root, func(path string, isDir bool) bool {
+		return isDir || strings.HasSuffix(path, ".jsonl")
 	})
 	if len(files) != 2 || files[0] != firstAccepted || files[1] != secondAccepted {
 		t.Fatalf("files = %v, want [%s %s]", files, firstAccepted, secondAccepted)
