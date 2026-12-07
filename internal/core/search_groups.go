@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -135,28 +136,38 @@ func updateKnownTime(current **string, raw string, latest bool) {
 	*current = &value
 }
 
-func (d *DB) readOwnerTimes(owners []searchOwner) error {
-	byREF := map[string]int{}
-	for i, s := range owners {
-		byREF[s.REF] = i
+func (d *DB) readOwnerTimes(owners []*searchOwner) error {
+	type ownerKey struct {
+		InputID  int64  `json:"inputID"`
+		Source   Source `json:"source"`
+		Identity string `json:"identity"`
 	}
-	rows, err := d.execer().Query(`SELECT i.input_key,m.source,m.identity,m.timestamp
-		FROM messages m JOIN inputs i ON i.id=m.input_id WHERE ` + ownerBodyCondition)
+	keys := make([]ownerKey, 0, len(owners))
+	for _, s := range owners {
+		keys = append(keys, ownerKey{s.InputID, s.Source, s.Identity})
+	}
+	encoded, err := json.Marshal(keys)
+	if err != nil {
+		return err
+	}
+	rows, err := d.execer().Query(`SELECT member.key,m.timestamp
+		FROM json_each(?) member CROSS JOIN messages m
+		  ON m.input_id=json_extract(member.value,'$.inputID')
+		  AND m.source=json_extract(member.value,'$.source')
+		  AND m.identity=json_extract(member.value,'$.identity')
+		WHERE `+ownerBodyCondition, string(encoded))
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var key, id string
-		var source Source
+		var i int
 		var raw string
-		if err := rows.Scan(&key, &source, &id, &raw); err != nil {
+		if err := rows.Scan(&i, &raw); err != nil {
 			return err
 		}
-		if i, ok := byREF[IdentityREF(key, source, id)]; ok {
-			updateKnownTime(&owners[i].first, raw, false)
-			updateKnownTime(&owners[i].last, raw, true)
-		}
+		updateKnownTime(&owners[i].first, raw, false)
+		updateKnownTime(&owners[i].last, raw, true)
 	}
 	return rows.Err()
 }
@@ -212,20 +223,33 @@ func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, mat
 	if err != nil {
 		return nil, err
 	}
-	if err = d.readOwnerTimes(owners); err != nil {
-		return nil, err
-	}
 	sessions := []SessionRow{}
-	byREF := map[string]searchOwner{}
+	byREF := map[string]*searchOwner{}
 	allowed := map[string]bool{}
 	selected := []searchOwner{}
-	for _, s := range owners {
+	for i := range owners {
+		s := &owners[i]
 		sessions = append(sessions, s.SessionRow)
 		byREF[s.REF] = s
-		if candidates.accepts(s) {
+		if candidates.accepts(*s) {
 			allowed[s.REF] = true
-			selected = append(selected, s)
+			selected = append(selected, *s)
 		}
+	}
+	if len(selected) == 0 {
+		return []SearchGroup{}, nil
+	}
+	selectedGroups := slices.DeleteFunc(resolveSessionGroups(sessions), func(group *SessionResolution) bool {
+		return !slices.ContainsFunc(group.Members, func(member SessionRow) bool { return allowed[member.REF] })
+	})
+	var groupOwners []*searchOwner
+	for _, group := range selectedGroups {
+		for _, member := range group.Members {
+			groupOwners = append(groupOwners, byREF[member.REF])
+		}
+	}
+	if err = d.readOwnerTimes(groupOwners); err != nil {
+		return nil, err
 	}
 	bodies := []searchBody{}
 	if matcher != nil || mode == "active" && (filter.Since != "" || filter.Until != "") {
@@ -247,7 +271,7 @@ func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, mat
 		key  string
 	}
 	groups := []orderedGroup{}
-	for _, g := range resolveSessionGroups(sessions) {
+	for _, g := range selectedGroups {
 		item := SearchGroup{REF: g.RepresentativeREF, Source: g.Self.Source, Members: []string{}, MatchedMembers: []string{}}
 		if g.Root != nil {
 			root := byREF[g.Root.REF]
@@ -290,9 +314,6 @@ func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, mat
 			}
 		}
 		if !searchGroupInPeriod(item, filter, mode) {
-			continue
-		}
-		if len(item.MatchedMembers) == 0 {
 			continue
 		}
 		if matcher == nil {

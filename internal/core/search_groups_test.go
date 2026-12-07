@@ -177,6 +177,7 @@ func TestSearchGroupsActivityModesAndImportCandidates(t *testing.T) {
 		patterns                 []string
 		all                      bool
 		want                     int
+		matched                  []string
 	}{
 		{name: "unbounded retains empty and unknown", mode: "active", want: 3},
 		{name: "active gap", mode: "active", since: "2026-10-02T00:00:00Z", until: "2026-10-03T00:00:00Z", want: 0},
@@ -191,8 +192,12 @@ func TestSearchGroupsActivityModesAndImportCandidates(t *testing.T) {
 		{name: "started AND across members", mode: "started", until: "2026-10-02T00:00:00Z", patterns: []string{"alpha", "beta"}, all: true, want: 1},
 		{name: "nonactive unknown body", mode: "overlap", since: "2026-10-02T00:00:00Z", patterns: []string{"unknown needle"}, want: 1},
 		{name: "active unknown body", mode: "active", since: "2026-10-02T00:00:00Z", patterns: []string{"unknown needle"}, want: 0},
-		{name: "child only project uses whole dates", mode: "started", until: "2026-10-02T00:00:00Z", candidates: SearchCandidates{Projects: []string{"Child"}}, want: 1},
-		{name: "import boundary child only", mode: "active", candidates: SearchCandidates{ImportedSince: "2026-10-02T00:00:00.000000001Z"}, want: 1},
+		{name: "child only project uses whole dates", mode: "started", until: "2026-10-02T00:00:00Z", candidates: SearchCandidates{Projects: []string{"Child"}}, want: 1, matched: []string{"child", "grand"}},
+		{name: "parent only project uses descendant last time", mode: "last", since: "2026-10-05T00:00:00Z", candidates: SearchCandidates{Projects: []string{"Parent"}}, want: 1, matched: []string{"root"}},
+		{name: "parent only project uses descendant time for overlap", mode: "overlap", since: "2026-10-05T00:00:00Z", candidates: SearchCandidates{Projects: []string{"Parent"}}, want: 1, matched: []string{"root"}},
+		{name: "parent only active excludes descendant activity", mode: "active", since: "2026-10-05T00:00:00Z", candidates: SearchCandidates{Projects: []string{"Parent"}}, want: 0},
+		{name: "parent only patterns exclude descendant bodies", mode: "last", since: "2026-10-05T00:00:00Z", candidates: SearchCandidates{Projects: []string{"Parent"}}, patterns: []string{"gamma"}, want: 0},
+		{name: "import boundary child only", mode: "active", candidates: SearchCandidates{ImportedSince: "2026-10-02T00:00:00.000000001Z"}, want: 1, matched: []string{"child", "grand"}},
 		{name: "import excludes parent AND", mode: "active", candidates: SearchCandidates{ImportedSince: "2026-10-02T00:00:00.000000001Z"}, patterns: []string{"alpha", "beta"}, all: true, want: 0},
 		{name: "import and project intersect", mode: "active", candidates: SearchCandidates{ImportedSince: "2026-10-02T00:00:00.000000001Z", Projects: []string{"Parent"}}, want: 0},
 		{name: "import boundary and later in project", mode: "active", candidates: SearchCandidates{ImportedSince: "2026-10-02T00:00:00Z", Projects: []string{"Child"}}, want: 2},
@@ -212,12 +217,16 @@ func TestSearchGroupsActivityModesAndImportCandidates(t *testing.T) {
 			}
 			if len(items) == 1 {
 				g := items[0]
-				if g.MemberCount != 3 || *g.StartedAt != "2026-10-01T09:00:00+09:00" || *g.LastAt != "2026-10-05T00:00:00Z" || *g.ImportedAt != "2026-10-02T00:00:00.000000001Z" {
+				if g.MemberCount != 3 || g.StartedAt == nil || *g.StartedAt != "2026-10-01T09:00:00+09:00" || g.LastAt == nil || *g.LastAt != "2026-10-05T00:00:00Z" || g.ImportedAt == nil || *g.ImportedAt != "2026-10-02T00:00:00.000000001Z" {
 					t.Fatal(g)
 				}
-				if c.candidates.ImportedSince != "" || len(c.candidates.Projects) > 0 {
-					if len(g.MatchedMembers) != 2 {
-						t.Fatal(g)
+				if c.matched != nil {
+					wantMatched := make([]string, 0, len(c.matched))
+					for _, name := range c.matched {
+						wantMatched = append(wantMatched, RootREF(key, SourceCodex, name))
+					}
+					if !reflect.DeepEqual(g.MatchedMembers, wantMatched) {
+						t.Fatalf("matched members = %v, want %v", g.MatchedMembers, wantMatched)
 					}
 				}
 			}
