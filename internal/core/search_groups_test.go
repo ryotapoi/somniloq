@@ -297,3 +297,59 @@ func TestSearchGroupsPeriodWithoutPatternsDoesNotReadContent(t *testing.T) {
 		t.Fatal("active period search unexpectedly skipped content")
 	}
 }
+
+func TestSearchGroupsPeriodReadsOnlySurvivingCandidateBodies(t *testing.T) {
+	db := testDB(t)
+	key := strings.Repeat("a", 64)
+	_, err := db.db.Exec(`INSERT INTO inputs(id,input_key,source,root) VALUES(1,?,'codex','/fixture');
+ INSERT INTO sessions(input_id,source,identity,session_id,parent_identity,repo_path,imported_at) VALUES
+   (1,'codex','["root"]','root','','/work/Parent','2026-10-06T00:00:00Z'),
+   (1,'codex','["child"]','child','["root"]','/work/Picked','2026-10-06T00:00:00Z'),
+   (1,'codex','["old"]','old','','/work/Picked','2026-10-06T00:00:00Z');
+ INSERT INTO messages(input_id,source,identity,session_id,uuid,role,content,timestamp,number) VALUES
+   (1,'codex','["root"]','root','first','user','body','2026-10-01T00:00:00Z',1),
+   (1,'codex','["root"]','root','last','user','body','2026-10-05T00:00:00Z',2),
+   (1,'codex','["child"]','child','dated','user','alpha','2026-10-02T00:00:00Z',1),
+   (1,'codex','["child"]','child','unknown','user','beta','',2),
+   (1,'codex','["old"]','old','old','user','alpha beta','2016-10-01T00:00:00Z',1)`, key)
+	must(t, err)
+	rows, err := db.db.Query(`SELECT * FROM messages LIMIT 0`)
+	must(t, err)
+	columns, err := rows.Columns()
+	must(t, err)
+	must(t, rows.Close())
+	for i, column := range columns {
+		if column == "content" {
+			columns[i] = `CASE WHEN session_id='child' THEN content ELSE json_extract('invalid json','$') END AS content`
+		}
+	}
+	_, err = db.db.Exec(`ALTER TABLE messages RENAME TO stored_messages;
+ CREATE VIEW messages AS SELECT ` + strings.Join(columns, ",") + ` FROM stored_messages`)
+	must(t, err)
+
+	candidates := SearchCandidates{Projects: []string{"Picked"}}
+	matcher, err := CompilePatterns([]string{"alpha", "beta"}, false)
+	must(t, err)
+	root := RootREF(key, SourceCodex, "root")
+	child := RootREF(key, SourceCodex, "child")
+	for _, tc := range []struct{ mode, since, until string }{
+		{"started", "2026-10-01T00:00:00Z", "2026-10-02T00:00:00Z"},
+		{"last", "2026-10-05T00:00:00Z", "2026-10-06T00:00:00Z"},
+		{"overlap", "2026-10-03T00:00:00Z", "2026-10-04T00:00:00Z"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			filter := SessionFilter{Since: tc.since, Until: tc.until}
+			var groups []SearchGroup
+			must(t, db.ReadSnapshot(func(snapshot *DB) error {
+				var err error
+				groups, err = snapshot.SearchGroups(candidates, filter, matcher, true, tc.mode)
+				return err
+			}))
+			if len(groups) != 1 || groups[0].REF != root ||
+				!reflect.DeepEqual(groups[0].Members, []string{child, root}) ||
+				!reflect.DeepEqual(groups[0].MatchedMembers, []string{child}) {
+				t.Fatalf("search groups: %+v", groups)
+			}
+		})
+	}
+}

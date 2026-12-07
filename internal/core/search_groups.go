@@ -226,17 +226,15 @@ func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, mat
 	sessions := []SessionRow{}
 	byREF := map[string]*searchOwner{}
 	allowed := map[string]bool{}
-	selected := []searchOwner{}
 	for i := range owners {
 		s := &owners[i]
 		sessions = append(sessions, s.SessionRow)
 		byREF[s.REF] = s
 		if candidates.accepts(*s) {
 			allowed[s.REF] = true
-			selected = append(selected, *s)
 		}
 	}
-	if len(selected) == 0 {
+	if len(allowed) == 0 {
 		return []SearchGroup{}, nil
 	}
 	selectedGroups := slices.DeleteFunc(resolveSessionGroups(sessions), func(group *SessionResolution) bool {
@@ -250,21 +248,6 @@ func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, mat
 	}
 	if err = d.readOwnerTimes(groupOwners); err != nil {
 		return nil, err
-	}
-	bodies := []searchBody{}
-	if matcher != nil || mode == "active" && (filter.Since != "" || filter.Until != "") {
-		bodyFilter := filter
-		if mode != "active" {
-			bodyFilter = SessionFilter{}
-		}
-		bodies, err = d.candidateBodies(selected, bodyFilter)
-		if err != nil {
-			return nil, err
-		}
-	}
-	bodyGroups := map[string][]searchBody{}
-	for _, b := range bodies {
-		bodyGroups[b.ref] = append(bodyGroups[b.ref], b)
 	}
 	type orderedGroup struct {
 		item SearchGroup
@@ -281,11 +264,6 @@ func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, mat
 		} else {
 			item.Input = byREF[g.Self.REF].input
 		}
-		seen := []bool{}
-		if matcher != nil {
-			seen = make([]bool, len(matcher.patterns))
-		}
-		hasBody := false
 		for _, member := range g.Members {
 			s := byREF[member.REF]
 			item.Members = append(item.Members, s.REF)
@@ -298,46 +276,38 @@ func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, mat
 			if s.imported != nil {
 				updateKnownTime(&item.ImportedAt, *s.imported, true)
 			}
-			if !allowed[s.REF] {
-				continue
-			}
-			item.MatchedMembers = append(item.MatchedMembers, s.REF)
-			for _, b := range bodyGroups[s.REF] {
-				hasBody = true
-				if matcher != nil {
-					for i, p := range matcher.patterns {
-						if !seen[i] && p.MatchString(b.content) {
-							seen[i] = true
-						}
-					}
-				}
+			if allowed[s.REF] {
+				item.MatchedMembers = append(item.MatchedMembers, s.REF)
 			}
 		}
 		if !searchGroupInPeriod(item, filter, mode) {
 			continue
 		}
-		if matcher == nil {
-			if mode == "active" && (filter.Since != "" || filter.Until != "") && !hasBody {
-				continue
-			}
-		} else {
-			matched := false
-			if all {
-				matched = true
-				for _, hit := range seen {
-					matched = matched && hit
-				}
-			} else {
-				for _, hit := range seen {
-					matched = matched || hit
-				}
-			}
-			if !matched {
-				continue
-			}
-		}
 		item.MemberCount = len(item.Members)
 		groups = append(groups, orderedGroup{item, g.GroupKey})
+	}
+	if len(groups) > 0 && (matcher != nil || mode == "active" && (filter.Since != "" || filter.Until != "")) {
+		var selected []searchOwner
+		for _, group := range groups {
+			for _, ref := range group.item.MatchedMembers {
+				selected = append(selected, *byREF[ref])
+			}
+		}
+		bodyFilter := filter
+		if mode != "active" {
+			bodyFilter = SessionFilter{}
+		}
+		bodies, err := d.candidateBodies(selected, bodyFilter)
+		if err != nil {
+			return nil, err
+		}
+		bodyGroups := map[string][]searchBody{}
+		for _, b := range bodies {
+			bodyGroups[b.ref] = append(bodyGroups[b.ref], b)
+		}
+		groups = slices.DeleteFunc(groups, func(group orderedGroup) bool {
+			return !searchGroupMatches(group.item.MatchedMembers, bodyGroups, matcher, all)
+		})
 	}
 	sort.Slice(groups, func(i, j int) bool {
 		a, b := groups[i].item.LastAt, groups[j].item.LastAt
@@ -361,6 +331,26 @@ func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, mat
 		result = append(result, g.item)
 	}
 	return result, nil
+}
+
+func searchGroupMatches(refs []string, bodyGroups map[string][]searchBody, matcher *PatternMatcher, all bool) bool {
+	if matcher == nil {
+		return slices.ContainsFunc(refs, func(ref string) bool { return len(bodyGroups[ref]) > 0 })
+	}
+	seen := make([]bool, len(matcher.patterns))
+	for _, ref := range refs {
+		for _, body := range bodyGroups[ref] {
+			for i, pattern := range matcher.patterns {
+				if !seen[i] && pattern.MatchString(body.content) {
+					seen[i] = true
+				}
+			}
+		}
+	}
+	if all {
+		return !slices.Contains(seen, false)
+	}
+	return slices.Contains(seen, true)
 }
 
 func searchGroupInPeriod(item SearchGroup, filter SessionFilter, mode string) bool {
