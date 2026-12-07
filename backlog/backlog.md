@@ -215,18 +215,6 @@
 
   根拠: `internal/core/import_claude.go:269`、C2-r1-F7。
 
-- [ ] 親の記録がない Codex rollout を親参照の競合にしない
-
-  同じ会話 ID の rollout が複数あり、一方の最初の metadata だけが親 ID を持つと、通常・full とも `conflicting explicit parent references` で失敗する。通常 import ではその会話への追記が毎回取り込まれずエラーが出続け、full では選択入力全体の作り直しが失敗する。
-
-  完了条件: 一方だけが親 ID を持つとき import が成功し、明示された親を採る。空でない親 ID どうしが違うときは今どおり競合にする。
-
-  手がかり: `internal/core/import_codex.go:420-425` と同じ規則にする。
-
-  やめる条件: まず、Codex が同じ本人 ID の rollout の一方だけに thread_spawn の source を書く形（resume など）を作ることがあるかを確かめる。ないなら直さない。
-
-  根拠: `internal/ingest/codex/group.go:203`、C3-r1-F1。
-
 - [ ] format gate でファイル列挙のエラーを失敗にする
 
   format gate はパイプでファイルを列挙するが、GitHub Actions の既定の shell は pipefail を付けないので、列挙が読めないディレクトリで失敗しても gate は成功する。その中の Go ファイルを確かめないまま通る。stderr に Permission denied は出る。わざと作らないと起きない。
