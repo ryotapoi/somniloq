@@ -467,7 +467,7 @@
 
   根拠: `internal/ingest/claudecode/adapter.go:44-65`、`internal/ingest/claudecode/snapshot.go:52-57`、C2-r1-F3。
 
-- [ ] Claude Code の本文と親子証拠を一度の decode から取り出す
+- [x] Claude Code の本文と親子証拠を一度の decode から取り出す
 
   Claude Code の会話 record ごとに、本文の抽出と親子証拠の抽出が同じ message を別々に decode する。import のたびに decode と一時割り当てが約 2 倍になる（定数倍）。
 

@@ -2,9 +2,11 @@ package claudecode
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -106,16 +108,23 @@ func TestPhysicalParentEvidenceBoundaries(t *testing.T) {
 	child := `{"type":"user","uuid":"child","sessionId":"r","agentId":"child","message":{"role":"user","content":"prompt with agentId child"}}` + "\n"
 	otherCall := strings.ReplaceAll(call, `"sessionId":"r"`, `"sessionId":"other"`)
 	otherResult := strings.ReplaceAll(result, `"sessionId":"r"`, `"sessionId":"other"`)
+	agentWithText := strings.Replace(call, `[{"type":"tool_use","id":"a","name":"Task"}]`, `[{"type":"text","text":" first "},{"type":"tool_use","id":"a","name":"Agent"},{"type":"text","text":" second "}]`, 1)
+	resultWithText := strings.Replace(result, `[{"type":"tool_result","tool_use_id":"a"}]`, `[{"type":"tool_result","tool_use_id":"a"},{"type":"text","text":"result text"}]`, 1)
+	invalidResult := strings.Replace(resultWithText, `"text":"result text"}`, `"text":"result text"},{"type":"text","text":42}`, 1)
 	for _, tc := range []struct {
 		name, root, sibling, parent string
+		rootText                    []string
+		invalidLine                 int
 	}{
-		{"Task duplicate evidence", call + result + result, "", "r"},
-		{"different conversation", call + otherResult, "", ""},
-		{"reused call ID", call + otherResult + otherCall, "", "other"},
-		{"different physical file", call, result, ""},
-		{"different call", call + strings.ReplaceAll(result, `"tool_use_id":"a"`, `"tool_use_id":"b"`), "", ""},
-		{"different agent", call + strings.ReplaceAll(result, `"agentId":"child"`, `"agentId":"other"`), "", ""},
-		{"text ID only", call + `{"type":"user","uuid":"text","sessionId":"r","message":{"role":"user","content":"agentId child"}}` + "\n", "", ""},
+		{"Task duplicate evidence", call + result + result, "", "r", nil, 0},
+		{"Agent evidence with text", agentWithText + resultWithText, "", "r", []string{" first \n\n second ", "result text"}, 0},
+		{"invalid result with partial text and evidence", call + invalidResult, "", "", nil, 2},
+		{"different conversation", call + otherResult, "", "", nil, 0},
+		{"reused call ID", call + otherResult + otherCall, "", "other", nil, 0},
+		{"different physical file", call, result, "", nil, 0},
+		{"different call", call + strings.ReplaceAll(result, `"tool_use_id":"a"`, `"tool_use_id":"b"`), "", "", nil, 0},
+		{"different agent", call + strings.ReplaceAll(result, `"agentId":"child"`, `"agentId":"other"`), "", "", nil, 0},
+		{"text ID only", call + `{"type":"user","uuid":"text","sessionId":"r","message":{"role":"user","content":"agentId child"}}` + "\n", "", "", []string{"agentId child"}, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -148,10 +157,36 @@ func TestPhysicalParentEvidenceBoundaries(t *testing.T) {
 			}
 			found := false
 			for _, f := range files {
+				var rootText []string
 				for _, r := range f.Records {
 					if r.Session.Identity == `["r","child"]` {
 						found = true
+						if r.Message.Content != "prompt with agentId child" {
+							t.Fatalf("child content=%q", r.Message.Content)
+						}
 					}
+					if f.State.JSONLPath == path {
+						if r.Message.OriginLine == tc.invalidLine {
+							t.Fatalf("invalid line appears in records: %+v", r)
+						}
+						if r.Message.Content != "" {
+							rootText = append(rootText, r.Message.Content)
+						}
+					}
+				}
+				if f.State.JSONLPath != path {
+					continue
+				}
+				if !slices.Equal(rootText, tc.rootText) {
+					t.Fatalf("root text=%q, want %q", rootText, tc.rootText)
+				}
+				got := f.Diagnostics
+				if tc.invalidLine == 0 {
+					if got.UnparsedLines != 0 {
+						t.Fatalf("unexpected diagnostics: %+v", got)
+					}
+				} else if got.UnparsedLines != 1 || len(got.UnparsedDiagnostics) != 1 || !strings.HasPrefix(got.UnparsedDiagnostics[0].Error(), fmt.Sprintf("%s:%d: ", path, tc.invalidLine)) {
+					t.Fatalf("diagnostics=%+v, want invalid content on line %d", got, tc.invalidLine)
 				}
 			}
 			if !found {

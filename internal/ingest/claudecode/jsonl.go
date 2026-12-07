@@ -1,6 +1,7 @@
 package claudecode
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -30,9 +31,7 @@ type MessageEnvelope struct {
 	Content json.RawMessage `json:"content"`
 }
 
-// ContentBlock intentionally remains separate from codex.ContentBlock.
-// ExtractTextBlocks accepts only blocks of type text in a content array.
-// The source-specific sets must not be unified (ADR 0023).
+// Claude Code and Codex recognize different block types (ADR 0023).
 type ContentBlock struct {
 	Type      string `json:"type"`
 	Text      string `json:"text"`
@@ -49,17 +48,17 @@ func ParseRecord(line []byte) (*RawRecord, error) {
 	return &rec, nil
 }
 
-func NormalizeRecord(rec *RawRecord, repoPath string) (*ingest.NormalizedRecord, error) {
+func NormalizeRecord(rec *RawRecord, repoPath string) (*ingest.NormalizedRecord, []ContentBlock, error) {
 	if rec.SessionID == "" {
-		return nil, errors.New("sessionId is missing or empty")
+		return nil, nil, errors.New("sessionId is missing or empty")
 	}
 	if rec.UUID == "" {
-		return nil, errors.New("uuid is missing or empty")
+		return nil, nil, errors.New("uuid is missing or empty")
 	}
 
-	msg, err := ParseMessage(rec)
+	msg, blocks, err := ParseMessage(rec)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	return &ingest.NormalizedRecord{
@@ -74,18 +73,18 @@ func NormalizeRecord(rec *RawRecord, repoPath string) (*ingest.NormalizedRecord,
 			EndedAt:   rec.Timestamp,
 		},
 		Message: *msg,
-	}, nil
+	}, blocks, nil
 }
 
-func ParseMessage(rec *RawRecord) (*ingest.NormalizedMessage, error) {
+func ParseMessage(rec *RawRecord) (*ingest.NormalizedMessage, []ContentBlock, error) {
 	var env MessageEnvelope
 	if err := json.Unmarshal(rec.Message, &env); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	blocks, err := ExtractTextBlocks(env.Content)
+	texts, blocks, err := decodeContent(env.Content)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	return &ingest.NormalizedMessage{
@@ -94,22 +93,25 @@ func ParseMessage(rec *RawRecord) (*ingest.NormalizedMessage, error) {
 		ParentUUID:  rec.ParentUUID,
 		SessionID:   rec.SessionID,
 		Role:        env.Role,
-		Content:     strings.Join(blocks, "\n\n"),
-		Blocks:      blocks,
+		Content:     strings.Join(texts, "\n\n"),
+		Blocks:      texts,
 		Timestamp:   rec.Timestamp,
 		IsSidechain: rec.IsSidechain,
-	}, nil
+	}, blocks, nil
 }
 
-func ExtractTextBlocks(raw json.RawMessage) ([]string, error) {
-	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
-		return []string{s}, nil
+func decodeContent(raw json.RawMessage) ([]string, []ContentBlock, error) {
+	if bytes.HasPrefix(raw, []byte(`"`)) || bytes.Equal(raw, []byte("null")) {
+		var text string
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return nil, nil, err
+		}
+		return []string{text}, nil, nil
 	}
 
 	var blocks []ContentBlock
 	if err := json.Unmarshal(raw, &blocks); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var texts []string
@@ -118,5 +120,5 @@ func ExtractTextBlocks(raw json.RawMessage) ([]string, error) {
 			texts = append(texts, b.Text)
 		}
 	}
-	return texts, nil
+	return texts, blocks, nil
 }

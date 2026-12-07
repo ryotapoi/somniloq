@@ -96,7 +96,7 @@ func (a Adapter) BuildSnapshots(logs []LogFile, importedAt string, expected map[
 					repo = a.resolveRepoPath(rec.CWD)
 					repoCache[rec.CWD] = repo
 				}
-				normalized, err := NormalizeRecord(rec, repo)
+				normalized, blocks, err := NormalizeRecord(rec, repo)
 				if err != nil {
 					fail(err)
 					return nil
@@ -114,10 +114,6 @@ func (a Adapter) BuildSnapshots(logs []LogFile, importedAt string, expected map[
 				normalized.Message.OriginLine = lineNumber
 				normalized.Message.Membership = "body"
 				f.Records = append(f.Records, *normalized)
-				var envelope MessageEnvelope
-				_ = json.Unmarshal(rec.Message, &envelope)
-				var blocks []ContentBlock
-				_ = json.Unmarshal(envelope.Content, &blocks)
 				var result struct {
 					AgentID string `json:"agentId"`
 				}

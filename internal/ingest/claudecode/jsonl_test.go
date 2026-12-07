@@ -3,23 +3,34 @@ package claudecode
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 )
 
 func TestParseMessagePreservesTextBlocks(t *testing.T) {
-	rec := &RawRecord{UUID: "u1", SessionID: "s1", Message: json.RawMessage(`{"role":"user","content":[{"type":"text","text":" first "},{"type":"tool_result","content":"ignored"},{"type":"text","text":" second "}]}`)}
-	msg, err := ParseMessage(rec)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if msg.Content != " first \n\n second " || len(msg.Blocks) != 2 || msg.Blocks[0] != " first " || msg.Blocks[1] != " second " || msg.Timestamp != "" {
-		t.Fatalf("message = %+v", msg)
+	for _, tc := range []struct {
+		name, content, text string
+		blocks              []string
+	}{
+		{"mixed array", `[{"type":"text","text":" first "},{"type":"tool_result","content":"ignored"},{"type":"text","text":" second "}]`, " first \n\n second ", []string{" first ", " second "}},
+		{"null", `null`, "", []string{""}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &RawRecord{UUID: "u1", SessionID: "s1", Message: json.RawMessage(`{"role":"user","content": ` + tc.content + `}`)}
+			msg, _, err := ParseMessage(rec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if msg.Content != tc.text || !slices.Equal(msg.Blocks, tc.blocks) || msg.Timestamp != "" {
+				t.Fatalf("message = %+v", msg)
+			}
+		})
 	}
 }
 
 func TestParseRecord_User(t *testing.T) {
-	line := []byte(`{"type":"user","uuid":"u1","parentUuid":"p1","sessionId":"s1","timestamp":"2026-03-28T14:10:45.977Z","cwd":"/tmp","gitBranch":"main","version":"2.1.86","isSidechain":false,"message":{"role":"user","content":"hello"}}`)
+	line := []byte(`{"type":"user","uuid":"u1","parentUuid":"p1","sessionId":"s1","timestamp":"2026-03-28T14:10:45.977Z","cwd":"/tmp","gitBranch":"main","version":"2.1.86","isSidechain":false,"message":{"role":"user","content": "hello"}}`)
 	rec, err := ParseRecord(line)
 	if err != nil {
 		t.Fatalf("ParseRecord failed: %v", err)
@@ -28,7 +39,7 @@ func TestParseRecord_User(t *testing.T) {
 		t.Errorf("unexpected record: %+v", rec)
 	}
 
-	msg, err := ParseMessage(rec)
+	msg, _, err := ParseMessage(rec)
 	if err != nil {
 		t.Fatalf("ParseMessage failed: %v", err)
 	}
@@ -62,7 +73,7 @@ func TestNormalizeRecord_RequiredIDs(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				normalized, err := NormalizeRecord(rec, "")
+				normalized, _, err := NormalizeRecord(rec, "")
 				if err == nil || !strings.Contains(err.Error(), field) || normalized != nil {
 					t.Fatalf("NormalizeRecord = %+v, %v; want error identifying %s", normalized, err, field)
 				}
@@ -72,7 +83,7 @@ func TestNormalizeRecord_RequiredIDs(t *testing.T) {
 
 	// Nonempty IDs are preserved without format validation or trimming.
 	rec := &RawRecord{SessionID: " s1 ", UUID: " u1 ", Message: json.RawMessage(`{"role":"user","content":"hello"}`)}
-	normalized, err := NormalizeRecord(rec, "")
+	normalized, _, err := NormalizeRecord(rec, "")
 	if err != nil {
 		t.Fatal(err)
 	}
