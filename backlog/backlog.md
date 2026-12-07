@@ -195,18 +195,6 @@
 
   根拠: `internal/ingest/cursoragent/adapter.go:18-22`、`internal/ingest/scan.go:14-43`、`internal/core/import.go:283-289`、C1-r1-F7、C4-r1-F8。
 
-- [ ] 本文より先に処理された別ファイルの Claude Code のタイトルと agent 名を保存する
-
-  タイトルや agent 名を持つ別ファイルが、本文を持つファイルより相対パスの辞書順で前に来ると、初回 import でも `--full` でもタイトルと agent 名が空になる。エラーも警告も出ず、`--full` でも回復しないので、検索のまとまりにタイトルが出ない。
-
-  完了条件: この配置でも、タイトルと agent 名が保存される。
-
-  手がかり: transaction の中で対象の本文の保存を終えてからタイトル・名前を適用するよう、書き込みの順を組み替える。
-
-  やめる条件: まず、実際の Claude Code のログで、メタデータを持つ別ファイルが本文ファイルより先に処理される配置が生じるかを確かめる。生じないなら直さない。
-
-  根拠: `internal/core/import_claude.go:147,158`、C2-r1-F2。
-
 - [ ] Claude Code の型のない行と null の本文を未解析に数える
 
   JSON の null、`{}`、type が user で本文が null の行は、未解析に数えられず無視される。本文はないので失うものはないが、未解析件数と診断に出ず、壊れた行に気づけない。
