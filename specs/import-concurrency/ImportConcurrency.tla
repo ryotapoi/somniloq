@@ -3,7 +3,7 @@ EXTENDS Naturals
 
 CONSTANTS Source, Mutation, RequiredWitnesses
 
-VARIABLES fs, runs, clock, db, published, events, audit, siblingFirst
+VARIABLES fs, runs, clock, db, published, events, audit, firstPath
 
 Pair == {"A", "B"}
 Probe == "retry"
@@ -27,7 +27,7 @@ Active(i) == runs[i].phase # "new" /\ ~End(i)
 Full(i) == runs[i].mode = "full"
 FinishedRun(i, phase) == [InitialRun EXCEPT !.phase = phase, !.mode = runs[i].mode]
 Earlier(todo) ==
-    IF Sibling \in todo /\ (siblingFirst \/ Base \notin todo) THEN Sibling ELSE Base
+    IF Sibling \in todo /\ (firstPath = Sibling \/ Base \notin todo) THEN Sibling ELSE Base
 Versions(cursors) == [p \in Paths |-> cursors[p].version]
 Max(a,b) == IF a >= b THEN a ELSE b
 PathsWithBody(body) == {p \in Paths : body[p] > 0}
@@ -47,7 +47,7 @@ Init ==
         /\ published = db.body
     /\ events = {}
     /\ audit = None
-    /\ siblingFirst \in BOOLEAN
+    /\ firstPath = None
 
 \* JSONL producer: one append to a listed file, one new file for the same owner.
 Grow(p) ==
@@ -57,7 +57,7 @@ Grow(p) ==
     /\ events' = With("GrowthAfterRead", \E i \in Actors: Active(i) /\ runs[i].seen[p] > 0)
          \cup With("FileAddedAfterScan", p = Sibling /\ \E i \in Actors:
                     Active(i) /\ runs[i].phase # "scan" /\ p \notin runs[i].paths)
-    /\ UNCHANGED <<runs, clock, db, published, audit, siblingFirst>>
+    /\ UNCHANGED <<runs, clock, db, published, audit, firstPath>>
 
 \* cmd/somniloq/import.go importConfiguredCmd; operation_lock.go LockOperation;
 \* import.go Import/timeNow samples a whole second after acquiring the lock.
@@ -76,7 +76,7 @@ Start(i) ==
                         [@ EXCEPT !.phase = "scan", !.mode = mode, !.at = at]]
                     /\ clock' = at
              /\ events' = {}
-    /\ UNCHANGED <<fs, db, published, audit, siblingFirst>>
+    /\ UNCHANGED <<fs, db, published, audit, firstPath>>
 
 \* import_codex.go importCodexGroups; import_claude.go importClaudeSnapshots:
 \* ScanFiles observes the optional path once; both adapters fix that path list.
@@ -85,7 +85,8 @@ Scan(i) ==
     /\ runs' = [runs EXCEPT ![i] =
         [@ EXCEPT !.paths = CurrentInput, !.todo = CurrentInput,
          !.phase = IF ~Full(i) THEN "capture" ELSE IF Codex THEN "index" ELSE "read"]]
-    /\ UNCHANGED <<fs, clock, db, published, events, audit, siblingFirst>>
+    /\ firstPath' \in IF firstPath = None /\ CurrentInput = Paths THEN Paths ELSE {firstPath}
+    /\ UNCHANGED <<fs, clock, db, published, events, audit>>
 
 \* GetImportState supplies prior hashes for delta change detection.
 Capture(i) ==
@@ -96,7 +97,7 @@ Capture(i) ==
            [@ EXCEPT !.previous[p] = db.cursors[p],
             !.phase = IF rest # {} THEN "capture" ELSE IF Codex THEN "index" ELSE "read",
             !.todo = IF rest # {} THEN rest ELSE runs[i].paths]]
-    /\ UNCHANGED <<fs, clock, db, published, events, audit, siblingFirst>>
+    /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
 
 \* codex.Adapter.BuildImportIndex reads each file for its stable owner ID.
 Index(i) ==
@@ -105,7 +106,7 @@ Index(i) ==
        IN runs' = [runs EXCEPT ![i] =
            [@ EXCEPT !.todo = rest,
             !.phase = IF rest # {} THEN "index" ELSE IF Full(i) THEN "ready" ELSE "missing"]]
-    /\ UNCHANGED <<fs, clock, db, published, events, audit, siblingFirst>>
+    /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
 
 \* Codex delta: codexImportHasMissingSavedPath queries saved paths before hashing.
 FindMissing(i) ==
@@ -115,7 +116,7 @@ FindMissing(i) ==
        IN runs' = [runs EXCEPT ![i] =
            [@ EXCEPT !.missing = missing, !.todo = runs[i].paths,
             !.phase = IF hashable THEN "hash" ELSE "read"]]
-    /\ UNCHANGED <<fs, clock, db, published, events, audit, siblingFirst>>
+    /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
 
 \* Codex delta's HashFile fast path, including short-circuit on first mismatch.
 Hash(i) ==
@@ -128,7 +129,7 @@ Hash(i) ==
            [@ EXCEPT !.seen[p] = fs[p],
             !.todo = IF equal THEN rest ELSE r.paths,
             !.phase = IF ~equal THEN "read" ELSE IF rest = {} THEN "skip" ELSE "hash"]]
-    /\ UNCHANGED <<fs, clock, db, published, events, audit, siblingFirst>>
+    /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
 
 \* BuildGroups / BuildSnapshots: each path supplies bytes independently.
 \* Codex full reads after taking the write reservation (first DELETE).
@@ -142,7 +143,7 @@ Read(i) ==
             !.phase = IF rest # {} THEN "read"
                       ELSE IF ~Full(i) THEN "compare"
                       ELSE IF Codex THEN "staged" ELSE "ready"]]
-    /\ UNCHANGED <<fs, clock, db, published, events, audit, siblingFirst>>
+    /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
 
 \* Codex compares hashes again after loading; Claude compares file hashes and
 \* calls claudeOwnerUnchanged before Begin. With fixed metadata, only its
@@ -156,27 +157,27 @@ Compare(i) ==
            [@ EXCEPT !.skipped = skip,
             !.replace = ~skip /\ (Codex \/ r.seen # db.body),
             !.phase = IF skip /\ Codex THEN "skip" ELSE "ready"]]
-    /\ UNCHANGED <<fs, clock, db, published, events, audit, siblingFirst>>
+    /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
 
 \* Codex full deletes the input within the transaction before reading bodies.
 Begin(i) ==
     /\ runs[i].phase = "ready"
     /\ runs' = [runs EXCEPT ![i].phase = "write",
                          ![i].todo = IF Codex /\ Full(i) THEN runs[i].paths ELSE {}]
-    /\ UNCHANGED <<fs, clock, db, published, events, audit, siblingFirst>>
+    /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
 
 Write(i) ==
     /\ runs[i].phase = "write"
     /\ runs' = [runs EXCEPT ![i] =
         [@ EXCEPT !.phase = IF Codex /\ Full(i) THEN "read" ELSE "staged"]]
-    /\ UNCHANGED <<fs, clock, db, published, events, audit, siblingFirst>>
+    /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
 
 Rollback(i) ==
     /\ runs[i].phase \in {"write", "staged"}
        \/ (Codex /\ Full(i) /\ runs[i].phase = "read")
     /\ runs' = [runs EXCEPT ![i].phase = "rolled-back"]
     /\ events' = {"Rollback"}
-    /\ UNCHANGED <<fs, clock, db, published, audit, siblingFirst>>
+    /\ UNCHANGED <<fs, clock, db, published, audit, firstPath>>
 
 \* The local SQL statements are summarized by their committed effect.
 \* Codex delta retains unlisted origins only if the earlier query found one.
@@ -224,7 +225,7 @@ Commit(i) ==
                \cup With("CursorTimeRegression",
                          \E p \in Paths: cursors[p] # Absent /\ cursors[p].at < db.cursors[p].at)
           /\ runs' = [runs EXCEPT ![i].phase = IF r.skipped THEN "skip" ELSE "committed"]
-    /\ UNCHANGED <<fs, clock, audit, siblingFirst>>
+    /\ UNCHANGED <<fs, clock, audit, firstPath>>
 
 \* Report covers the import result and diagnostics emitted under the operation lock.
 \* main prints a returned command error after importConfiguredCmd releases the lock.
@@ -236,14 +237,14 @@ Report(i) ==
                         THEN {"Skipped"} \cup With("MissingBodyOnSkip",
                              \E p \in Paths: db.body[p] < Max(published[p], runs[i].seen[p]))
                         ELSE {}
-    /\ UNCHANGED <<fs, clock, db, published, audit, siblingFirst>>
+    /\ UNCHANGED <<fs, clock, db, published, audit, firstPath>>
 
 \* A canonical terminal state per finding gives TLC one shortest trace per
 \* label with -continue. The ordinary successors remain available.
 Emit(tag) ==
     /\ tag \in events
     /\ audit' = tag
-    /\ siblingFirst' = FALSE
+    /\ firstPath' = None
     /\ fs' = Empty
     /\ runs' = [i \in Actors |-> InitialRun]
     /\ clock' = 0
