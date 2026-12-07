@@ -523,7 +523,7 @@
 
   根拠: `cache/claude-import-memory-measure.py:55`、D3-r1-F6。
 
-- [ ] legacy show の計測 helper の count SQL を一つにする
+- [x] legacy show の計測 helper の count SQL を一つにする
 
   plan の確認（EXPLAIN）と実測が、同じ count SQL を別々に組み立てている。今は一致しているが、片方だけを変えると食い違う。
 
