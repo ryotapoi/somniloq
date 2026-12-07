@@ -16,6 +16,6 @@ rollout は日付階層の `rollout-*.jsonl`。行の top-level は `timestamp`�
 
 ## Cursor Agent
 
-projects root からの相対 path は `<project-slug>/agent-transcripts/<session-id>/<session-id>.jsonl`。directory と basename の一致、空でない session ID が必要。slug は repository metadata ではない。UUID version による制限や `private-tmp` の特別除外は設けない。
+projects root からの相対 path は `<project-slug>/agent-transcripts/<session-id>/<session-id>.jsonl`。directory と basename の一致、有効な UTF-8 で空でない session ID が必要。slug は repository metadata ではない。UUID version による制限や `private-tmp` の特別除外は設けない。
 
 既知の `role=user|assistant` record の `message.content` 配列には `type=text` と tool block がある。top-level `type=turn_ended` は会話本文でない。観測した形式には独立した timestamp、cwd、repository、version、title、usage、parent がない。本文内の `<timestamp>`、`<user_query>`、`<cwd>` tag は metadata の出典ではない。この local format は公式契約ではなく、形式変更時に再確認する。

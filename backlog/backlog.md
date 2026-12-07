@@ -165,7 +165,7 @@
 
   根拠: `internal/ingest/scan.go:28`、`internal/ingest/codex/group.go:102-103`、`internal/ingest/process.go:82-83`、C1-r1-F1。
 
-- [ ] UTF-8 で表せない Cursor Agent の session ID をエラーにする
+- [x] UTF-8 で表せない Cursor Agent の session ID をエラーにする
 
   Cursor Agent の path から取る session ID が UTF-8 として正しいかを見ない。会話の本人を作る JSON 化は不正なバイトを置換文字に替えるので、無効なバイトだけが違う 2 つの session ID が同じ会話になり、別々の transcript の本文が一つの REF に番号も重なったまま混ざる。バイト列のファイル名を許す環境で、そうした名前を手で置いたときだけ起きる。
 

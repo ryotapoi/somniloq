@@ -276,7 +276,8 @@ func (cursorFullTx) Rollback() error { return nil }
 
 func replaceCursorInput(db *DB, inputID int64, rootDir string, adapter ingest.FileAdapter, importedAt string) (*ImportResult, error) {
 	files, scanErrs := adapter.ScanFiles(rootDir)
-	result := &ImportResult{FilesScanned: len(files), Errors: scanErrs}
+	transcripts, pathErrs := collectCursorTranscripts(files)
+	result := &ImportResult{FilesScanned: len(files), Errors: append(scanErrs, pathErrs...)}
 	if len(scanErrs) > 0 {
 		result.FilesFailed = len(files)
 		return result, nil
@@ -291,13 +292,13 @@ func replaceCursorInput(db *DB, inputID int64, rootDir string, adapter ingest.Fi
 		result.Errors = append(result.Errors, err)
 		return result, nil
 	}
-	_, conflicts, err := cursorTranscriptConflicts(tx, inputID, files, true)
+	conflicts, err := transcripts.checkConflicts(tx, inputID, true)
 	if err != nil {
 		return fail(err)
 	}
-	if len(conflicts) > 0 {
+	result.Errors = append(result.Errors, conflicts...)
+	if len(result.Errors) > 0 {
 		result.FilesFailed = len(files)
-		result.Errors = append(result.Errors, conflicts...)
 		return result, nil
 	}
 	for _, table := range []string{"messages", "sessions", "import_state"} {

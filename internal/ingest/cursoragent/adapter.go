@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ryotapoi/somniloq/internal/ingest"
 )
@@ -35,22 +36,25 @@ func acceptedPath(rootDir, path string) bool {
 }
 
 func (Adapter) ProcessFile(newTransaction ingest.NewImportTransaction, path string, offset, fileSize int64, importedAt string) (ingest.ProcessResult, error) {
-	sessionID, ok := SessionIDFromPath(path)
-	if !ok {
-		return ingest.ProcessResult{}, fmt.Errorf("invalid Cursor Agent transcript path: %s", path)
+	sessionID, err := SessionIDFromPath(path)
+	if err != nil {
+		return ingest.ProcessResult{}, err
 	}
 	h := &fileHandler{sessionID: sessionID, importedAt: importedAt}
 	return ingest.ProcessJSONL(newTransaction, ingest.SourceCursorAgent, h, path, offset, fileSize, importedAt)
 }
 
 // SessionIDFromPath extracts the session ID from an accepted transcript path.
-func SessionIDFromPath(path string) (string, bool) {
+func SessionIDFromPath(path string) (string, error) {
 	name := filepath.Base(path)
 	sessionID := strings.TrimSuffix(name, ".jsonl")
 	if sessionID == "" || name != sessionID+".jsonl" || filepath.Base(filepath.Dir(path)) != sessionID || filepath.Base(filepath.Dir(filepath.Dir(path))) != "agent-transcripts" {
-		return "", false
+		return "", fmt.Errorf("invalid Cursor Agent transcript path: %q", path)
 	}
-	return sessionID, true
+	if !utf8.ValidString(sessionID) {
+		return "", fmt.Errorf("invalid UTF-8 in Cursor Agent session ID: %q", path)
+	}
+	return sessionID, nil
 }
 
 type fileHandler struct {

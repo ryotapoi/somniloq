@@ -2,10 +2,111 @@ package core
 
 import (
 	"os"
+	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
+
+func TestCursorInvalidSessionIDs(t *testing.T) {
+	for _, realFiles := range []bool{false, true} {
+		name := "synthetic paths"
+		if realFiles {
+			name = "filesystem paths"
+		}
+		t.Run(name, func(t *testing.T) {
+			db := testDB(t)
+			root := testTempDir(t)
+			input := Input{Source: SourceCursorAgent, Root: root}
+			inputID, err := db.EnsureInput(input)
+			must(t, err)
+			opts := ImportOptions{Inputs: []Input{input}}
+			validID := "会話\uFFFD"
+			validPath := writeCursorFullFixture(t, root, validID, "valid body")
+			contents, err := os.ReadFile(validPath)
+			must(t, err)
+			invalidPaths := []string{}
+			for _, id := range []string{"会話\xfe", "会話\xff"} {
+				path := filepath.Join(root, "project", "agent-transcripts", id, id+".jsonl")
+				invalidPaths = append(invalidPaths, path)
+				if realFiles {
+					if err := os.Mkdir(filepath.Dir(path), 0o700); err != nil {
+						t.Skipf("filesystem could not create the non-UTF-8 directory: %v", err)
+					}
+					must(t, os.WriteFile(path, contents, 0o600))
+				}
+			}
+			size := int64(len(contents))
+			must(t, db.UpsertImportState(inputID, ImportState{
+				JSONLPath: invalidPaths[0], Source: SourceCursorAgent,
+				FileSize: size, LastOffset: size, ImportedAt: timeNow(),
+			}))
+			adapter := cursorFullFailureAdapter{
+				scan: func(string) ([]string, []error) {
+					return append([]string{validPath}, invalidPaths...), nil
+				},
+				beforeProcess: func(path string) {
+					if path != validPath {
+						t.Errorf("unexpected path reached processing: %q", path)
+					}
+				},
+			}
+			assertInvalidPaths := func(result *ImportResult) {
+				t.Helper()
+				if len(result.Errors) != len(invalidPaths) || result.FilesSkipped != 0 || result.FilesScanned != 3 {
+					t.Fatalf("unexpected import result: %+v", result)
+				}
+				for _, path := range invalidPaths {
+					found := false
+					for _, err := range result.Errors {
+						found = found || (strings.Contains(err.Error(), strconv.Quote(path)) && strings.Contains(err.Error(), "UTF-8"))
+					}
+					if !found {
+						t.Errorf("missing UTF-8 diagnostic for %q in %v", path, result.Errors)
+					}
+				}
+			}
+
+			var result *ImportResult
+			if realFiles {
+				result, err = Import(db, opts)
+			} else {
+				result, err = importCursorFiles(db, inputID, root, adapter, timeNow())
+			}
+			must(t, err)
+			assertInvalidPaths(result)
+			if result.FilesImported != 1 || result.FilesFailed != 2 {
+				t.Fatalf("differential import result: %+v", result)
+			}
+			messages, err := db.GetIdentityMessages(inputID, SourceCursorAgent, rootIdentity(validID))
+			must(t, err)
+			if len(messages) != 1 || messages[0].OriginPath != validPath || messages[0].Content != "valid body" {
+				t.Fatalf("saved messages for valid ID %q: %+v", validID, messages)
+			}
+			before := cursorFullSnapshot(t, db, inputID)
+			if len(before["sessions"]) != 1 || len(before["messages"]) != 1 || len(before["import_state"]) != 2 {
+				t.Fatalf("differential import saved data from an invalid path: %v", before)
+			}
+
+			writeCursorFullFixture(t, root, validID, "full import would replace this body")
+			opts.Full = true
+			if realFiles {
+				result, err = Import(db, opts)
+			} else {
+				result, err = replaceCursorInput(db, inputID, root, adapter, timeNow())
+			}
+			must(t, err)
+			assertInvalidPaths(result)
+			if result.FilesImported != 0 || result.FilesFailed != 3 {
+				t.Fatalf("full import result: %+v", result)
+			}
+			if after := cursorFullSnapshot(t, db, inputID); !reflect.DeepEqual(before, after) {
+				t.Fatal("full import changed the input despite invalid session IDs")
+			}
+		})
+	}
+}
 
 func TestCursorTranscriptPathConflicts(t *testing.T) {
 	for _, scenario := range []string{"new DB", "both paths present", "only new path present", "legacy mixed paths"} {
