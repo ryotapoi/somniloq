@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -345,38 +346,76 @@ func persistCodexGroup(t importTx, g codex.Group, importedAt string) error {
 
 type codexImportDiagnostics struct {
 	unparsedLines int
-	parseFailures []error
-	unresolved    []error
+	parseFailures codexDiagnostics
+	unresolved    codexDiagnostics
+}
+
+type codexDiagnostic struct {
+	path    string
+	line    int
+	failure error
+}
+
+func compareCodexDiagnostics(a, b codexDiagnostic) int {
+	if order := cmp.Compare(a.path, b.path); order != 0 {
+		return order
+	}
+	return cmp.Compare(a.line, b.line)
+}
+
+type codexDiagnostics []codexDiagnostic
+
+func (d *codexDiagnostics) add(candidate codexDiagnostic) {
+	if len(*d) < ingest.MaxUnparsedDiagnostics {
+		*d = append(*d, candidate)
+	} else {
+		last := len(*d) - 1
+		if compareCodexDiagnostics(candidate, (*d)[last]) >= 0 {
+			return
+		}
+		(*d)[last] = candidate
+	}
+	slices.SortFunc(*d, compareCodexDiagnostics)
 }
 
 func (d *codexImportDiagnostics) addParseFailures(reports []codex.FileReport) {
 	for _, report := range reports {
 		pr := report.Failures.Diagnostics
 		d.unparsedLines += pr.UnparsedLines
-		remaining := ingest.MaxUnparsedDiagnostics - len(d.parseFailures)
-		d.parseFailures = append(d.parseFailures, pr.UnparsedDiagnostics[:min(remaining, len(pr.UnparsedDiagnostics))]...)
+		for _, diagnostic := range pr.UnparsedDiagnostics {
+			failure := diagnostic.(*codex.ParseFailure)
+			d.parseFailures.add(codexDiagnostic{path: report.RelativePath, line: failure.Line, failure: failure})
+		}
 	}
 }
 
 func (d *codexImportDiagnostics) addUnresolved(messages []ingest.NormalizedMessage) {
 	for _, m := range messages {
-		if len(d.unresolved) == ingest.MaxUnparsedDiagnostics {
-			break
-		}
 		if m.Membership == "unresolved" {
-			d.unresolved = append(d.unresolved, fmt.Errorf("%s:%d: explicit inheritance boundary with missing ordinal; retained unresolved", m.OriginPath, m.OriginLine))
+			d.unresolved.add(codexDiagnostic{path: m.OriginPath, line: m.OriginLine})
 		}
 	}
 }
 
 func (d *codexImportDiagnostics) publishParseFailures(result *ImportResult) {
-	result.UnparsedLines += d.unparsedLines
-	result.addUnparsedDiagnostics(d.parseFailures)
+	d.publishSelected(result, d.parseFailures)
 }
 
 func (d *codexImportDiagnostics) publish(result *ImportResult) {
-	d.publishParseFailures(result)
-	result.addUnparsedDiagnostics(d.unresolved)
+	selected := slices.Concat(d.parseFailures, d.unresolved)
+	slices.SortFunc(selected, compareCodexDiagnostics)
+	d.publishSelected(result, selected)
+}
+
+func (d *codexImportDiagnostics) publishSelected(result *ImportResult, selected codexDiagnostics) {
+	result.UnparsedLines += d.unparsedLines
+	for _, diagnostic := range selected[:min(len(selected), ingest.MaxUnparsedDiagnostics)] {
+		err := diagnostic.failure
+		if err == nil {
+			err = fmt.Errorf("%s:%d: explicit inheritance boundary with missing ordinal; retained unresolved", diagnostic.path, diagnostic.line)
+		}
+		result.addUnparsedDiagnostics([]error{err})
+	}
 }
 
 func retainMissingCodexRecords(t importTx, root string, ownerPaths []string, g *codex.Group) (bool, error) {

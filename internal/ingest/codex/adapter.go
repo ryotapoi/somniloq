@@ -100,12 +100,26 @@ func (h *fileHandler) HandleLine(tx ingest.ImportTransaction, line []byte) (inge
 }
 
 func (h *fileHandler) unparsed(err error) ingest.LineResult {
-	diagnostic := h.failures.Add(h.byteOffset, func() error { return fmt.Errorf("%s:%d: %w", h.path, h.lineNumber, err) })
+	diagnostic := h.failures.Add(h.byteOffset, func() error {
+		return &ParseFailure{path: h.path, Line: h.lineNumber, cause: err}
+	})
 	return ingest.LineResult{
 		Outcome:    ingest.LineUnparsed,
 		Diagnostic: diagnostic,
 	}
 }
+
+type ParseFailure struct {
+	path  string
+	Line  int
+	cause error
+}
+
+func (f *ParseFailure) Error() string {
+	return fmt.Sprintf("%s:%d: %v", f.path, f.Line, f.cause)
+}
+
+func (f *ParseFailure) Unwrap() error { return f.cause }
 
 func (h *fileHandler) applySessionMeta(rec *RawRecord) error {
 	meta, err := parseSessionMeta(rec)

@@ -35,26 +35,21 @@ func runCodexImport(t *testing.T, db *DB, root string, full bool) *ImportResult 
 
 func TestCodexImportDiagnosticOrderAndLimit(t *testing.T) {
 	root := testTempDir(t)
-	first := filepath.Join(root, "first.jsonl")
-	second := filepath.Join(root, "second.jsonl")
-	must(t, os.WriteFile(first, []byte(`{"type":"session_meta","payload":{"id":"first","subagent_history_start_ordinal":3}}
-{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"First unresolved"}]}}
-{
-{"type":"response_item","ordinal":3,"payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"First body"}]}}
-{
-{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Second unresolved"}]}}
-`), 0600))
-	must(t, os.WriteFile(second, []byte(`{"type":"session_meta","payload":{"id":"second","subagent_history_start_ordinal":3}}
-{
-{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Third unresolved"}]}}
-{
-`), 0600))
+	first, second, third := filepath.Join(root, "a.jsonl"), filepath.Join(root, "b.jsonl"), filepath.Join(root, "c.jsonl")
+	meta := func(owner string) string {
+		return fmt.Sprintf(`{"type":"session_meta","payload":{"id":%q,"subagent_history_start_ordinal":3}}`+"\n", owner)
+	}
+	const unresolved = `{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Unresolved"}]}}` + "\n"
+	const body = `{"type":"response_item","ordinal":3,"payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Body"}]}}` + "\n"
+	must(t, os.WriteFile(first, []byte(meta("first")+unresolved+"{\n"+strings.Repeat("\n", 6)+"{\n"+body), 0600))
+	must(t, os.WriteFile(second, []byte(meta("second")+"{\n"+unresolved+"{\n"+body), 0600))
+	must(t, os.WriteFile(third, []byte(meta("first")+unresolved+strings.Repeat("{\n", 3)+body), 0600))
 	want := []string{
+		"a.jsonl:2: explicit inheritance boundary with missing ordinal; retained unresolved",
 		fmt.Sprintf("%s:3: unexpected end of JSON input", first),
-		fmt.Sprintf("%s:5: unexpected end of JSON input", first),
+		fmt.Sprintf("%s:10: unexpected end of JSON input", first),
 		fmt.Sprintf("%s:2: unexpected end of JSON input", second),
-		fmt.Sprintf("%s:4: unexpected end of JSON input", second),
-		"first.jsonl:2: explicit inheritance boundary with missing ordinal; retained unresolved",
+		"b.jsonl:3: explicit inheritance boundary with missing ordinal; retained unresolved",
 	}
 	checkDiagnostics := func(t *testing.T, got []error, want []string) {
 		t.Helper()
@@ -64,11 +59,17 @@ func TestCodexImportDiagnosticOrderAndLimit(t *testing.T) {
 	}
 	for _, full := range []bool{false, true} {
 		t.Run(fmt.Sprintf("full=%t", full), func(t *testing.T) {
-			r := runCodexImport(t, testDB(t), root, full)
-			if r.FilesImported != 2 || r.UnparsedLines != 4 {
+			db := testDB(t)
+			r := runCodexImport(t, db, root, full)
+			if r.FilesImported != 3 || r.UnparsedLines != 7 {
 				t.Fatalf("import result = %+v", r)
 			}
 			checkDiagnostics(t, r.UnparsedDiagnostics, want)
+			r = runCodexImport(t, db, root, false)
+			if r.FilesSkipped != 3 || r.UnparsedLines != 0 {
+				t.Fatalf("unchanged import result = %+v", r)
+			}
+			checkDiagnostics(t, r.UnparsedDiagnostics, nil)
 		})
 	}
 	t.Run("full write rollback", func(t *testing.T) {
@@ -77,10 +78,16 @@ func TestCodexImportDiagnosticOrderAndLimit(t *testing.T) {
 		must(t, err)
 		r, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Full: true})
 		must(t, err)
-		if r.FilesImported != 0 || r.FilesFailed != 2 || r.UnparsedLines != 4 || len(r.Errors) != 1 {
+		if r.FilesImported != 0 || r.FilesFailed != 3 || r.UnparsedLines != 7 || len(r.Errors) != 1 {
 			t.Fatalf("import result = %+v", r)
 		}
-		checkDiagnostics(t, r.UnparsedDiagnostics, want[:4])
+		checkDiagnostics(t, r.UnparsedDiagnostics, []string{
+			fmt.Sprintf("%s:3: unexpected end of JSON input", first),
+			fmt.Sprintf("%s:10: unexpected end of JSON input", first),
+			fmt.Sprintf("%s:2: unexpected end of JSON input", second),
+			fmt.Sprintf("%s:4: unexpected end of JSON input", second),
+			fmt.Sprintf("%s:3: unexpected end of JSON input", third),
+		})
 	})
 }
 

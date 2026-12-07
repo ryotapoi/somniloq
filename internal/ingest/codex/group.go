@@ -15,8 +15,9 @@ import (
 )
 
 type FileReport struct {
-	Path     string
-	Failures ingest.SnapshotFailures
+	Path         string
+	RelativePath string
+	Failures     ingest.SnapshotFailures
 }
 
 // Group is a canonical snapshot of every discovered rollout for one owner.
@@ -182,7 +183,8 @@ func (a Adapter) BuildGroups(root string, paths []string, importedAt string, exp
 			continue
 		}
 		sum := sha256.Sum256(data)
-		report := FileReport{Path: path, Failures: h.failures}
+		rel, _ := filepath.Rel(root, path)
+		report := FileReport{Path: path, RelativePath: filepath.ToSlash(rel), Failures: h.failures}
 		if c.meta == nil || (c.state.JSONLPath == "" && h.failures.Count > 0) {
 			g := Group{Files: 1, Reports: []FileReport{report}}
 			if c.meta != nil {
@@ -211,8 +213,7 @@ func (a Adapter) BuildGroups(root string, paths []string, importedAt string, exp
 		}
 		g.Reports = append(g.Reports, report)
 		for _, m := range c.messages {
-			rel, _ := filepath.Rel(root, path)
-			m.OriginPath = filepath.ToSlash(rel)
+			m.OriginPath = report.RelativePath
 			g.Messages = append(g.Messages, m)
 		}
 	}
