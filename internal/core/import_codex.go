@@ -247,11 +247,9 @@ func replaceCodexInput(db *DB, inputID int64, root string, adapter codex.Adapter
 		return result, err
 	}
 	defer tx.Rollback()
-	for _, table := range []string{"messages", "sessions", "import_state"} {
-		if _, err = tx.Exec("DELETE FROM "+table+" WHERE input_id=?", inputID); err != nil {
-			result.FilesFailed = result.FilesScanned
-			return result, err
-		}
+	if err := deleteInputData(tx, inputID); err != nil {
+		result.FilesFailed = result.FilesScanned
+		return result, err
 	}
 	t := importTx{tx: tx, inputID: inputID, allowCyclicParents: true}
 	var unparsedLines int

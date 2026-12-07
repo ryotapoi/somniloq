@@ -280,48 +280,56 @@ func TestGetImportState_NotFound(t *testing.T) {
 
 func TestDeleteInputs_RollsBackOnDeleteFailure(t *testing.T) {
 	db := testDB(t)
-	inputID := testInput(t, db, SourceClaudeCode)
-	if err := db.DeleteInputs([]int64{inputID}); err != nil {
+	sources := []Source{SourceClaudeCode, SourceCodex}
+	var inputIDs []int64
+	for _, source := range sources {
+		inputIDs = append(inputIDs, testInput(t, db, source))
+	}
+	if err := db.DeleteInputs(inputIDs); err != nil {
 		t.Fatalf("DeleteInputs on empty input: %v", err)
 	}
-	must(t, db.UpsertSession(inputID, SessionMeta{Source: SourceClaudeCode, SessionID: "session-before"}, "imported-before"))
-	must(t, db.InsertMessage(inputID, NormalizedMessage{Source: SourceClaudeCode, UUID: "message-before", SessionID: "session-before", Role: "user", Content: "content-before", Timestamp: "timestamp-before"}))
-	must(t, db.UpsertImportState(inputID, ImportState{JSONLPath: "path-before", Source: SourceClaudeCode, FileSize: 42, LastOffset: 21, ImportedAt: "state-before"}))
-	if _, err := db.db.Exec(`CREATE TRIGGER fail_import_state_delete BEFORE DELETE ON import_state BEGIN SELECT RAISE(ABORT, 'delete failed'); END`); err != nil {
+	for i, inputID := range inputIDs {
+		source := sources[i]
+		must(t, db.UpsertSession(inputID, SessionMeta{Source: source, SessionID: "session-before"}, "imported-before"))
+		must(t, db.InsertMessage(inputID, NormalizedMessage{Source: source, UUID: "message-before", SessionID: "session-before", Role: "user", Content: "content-before", Timestamp: "timestamp-before"}))
+		must(t, db.UpsertImportState(inputID, ImportState{JSONLPath: "path-before", Source: source, FileSize: 42, LastOffset: 21, ImportedAt: "state-before"}))
+	}
+	if _, err := db.db.Exec(`CREATE TRIGGER fail_import_state_delete BEFORE DELETE ON import_state
+		WHEN OLD.source='codex' BEGIN SELECT RAISE(ABORT, 'delete failed'); END`); err != nil {
 		t.Fatalf("create trigger: %v", err)
 	}
 
-	if err := db.DeleteInputs([]int64{inputID}); err == nil {
+	if err := db.DeleteInputs(nil); err != nil {
+		t.Fatalf("DeleteInputs with no selection: %v", err)
+	}
+	if err := db.DeleteInputs(inputIDs); err == nil {
 		t.Fatal("DeleteInputs succeeded despite the import_state trigger")
 	}
 
-	var sessionID, importedAt string
-	if err := db.db.QueryRow(`SELECT session_id, imported_at FROM sessions`).Scan(&sessionID, &importedAt); err != nil {
-		t.Fatalf("read sessions after failed delete: %v", err)
-	}
-	if sessionID != "session-before" || importedAt != "imported-before" {
-		t.Errorf("sessions changed after failed delete: %q, %q", sessionID, importedAt)
-	}
-	var uuid, content string
-	if err := db.db.QueryRow(`SELECT uuid, content FROM messages`).Scan(&uuid, &content); err != nil {
-		t.Fatalf("read messages after failed delete: %v", err)
-	}
-	if uuid != "message-before" || content != "content-before" {
-		t.Errorf("messages changed after failed delete: %q, %q", uuid, content)
-	}
-	var path string
-	var fileSize, lastOffset int64
-	if err := db.db.QueryRow(`SELECT jsonl_path, file_size, last_offset FROM import_state`).Scan(&path, &fileSize, &lastOffset); err != nil {
-		t.Fatalf("read import_state after failed delete: %v", err)
-	}
-	if path != "path-before" || fileSize != 42 || lastOffset != 21 {
-		t.Errorf("import_state changed after failed delete: %q, %d, %d", path, fileSize, lastOffset)
+	for i, inputID := range inputIDs {
+		source := sources[i]
+		var sessionID, importedAt string
+		must(t, db.db.QueryRow(`SELECT session_id, imported_at FROM sessions WHERE input_id=?`, inputID).Scan(&sessionID, &importedAt))
+		if sessionID != "session-before" || importedAt != "imported-before" {
+			t.Errorf("%s sessions changed after failed delete: %q, %q", source, sessionID, importedAt)
+		}
+		var uuid, content string
+		must(t, db.db.QueryRow(`SELECT uuid, content FROM messages WHERE input_id=?`, inputID).Scan(&uuid, &content))
+		if uuid != "message-before" || content != "content-before" {
+			t.Errorf("%s messages changed after failed delete: %q, %q", source, uuid, content)
+		}
+		var path string
+		var fileSize, lastOffset int64
+		must(t, db.db.QueryRow(`SELECT jsonl_path, file_size, last_offset FROM import_state WHERE input_id=?`, inputID).Scan(&path, &fileSize, &lastOffset))
+		if path != "path-before" || fileSize != 42 || lastOffset != 21 {
+			t.Errorf("%s import_state changed after failed delete: %q, %d, %d", source, path, fileSize, lastOffset)
+		}
 	}
 
 	if _, err := db.db.Exec(`DROP TRIGGER fail_import_state_delete`); err != nil {
 		t.Fatalf("drop trigger: %v", err)
 	}
-	if err := db.DeleteInputs([]int64{inputID}); err != nil {
+	if err := db.DeleteInputs(inputIDs); err != nil {
 		t.Fatalf("DeleteInputs after trigger removal: %v", err)
 	}
 	for _, table := range []string{"messages", "sessions", "import_state"} {
@@ -331,6 +339,13 @@ func TestDeleteInputs_RollsBackOnDeleteFailure(t *testing.T) {
 		}
 		if count != 0 {
 			t.Errorf("%s count after delete = %d, want 0", table, count)
+		}
+	}
+	for i, inputID := range inputIDs {
+		var source Source
+		must(t, db.db.QueryRow(`SELECT source FROM inputs WHERE id=?`, inputID).Scan(&source))
+		if source != sources[i] {
+			t.Errorf("input %d source = %q after delete, want %q", inputID, source, sources[i])
 		}
 	}
 }

@@ -141,11 +141,7 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 	defer tx.Rollback()
 	t := importTx{tx: tx, inputID: inputID}
 	if full {
-		for _, table := range []string{"messages", "sessions", "import_state"} {
-			if _, err = tx.Exec("DELETE FROM "+table+" WHERE input_id=?", inputID); err != nil {
-				break
-			}
-		}
+		err = deleteInputData(tx, inputID)
 	} else {
 		var savedParents map[string]string
 		savedParents, err = savedClaudeParents(tx, inputID)

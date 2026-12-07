@@ -168,12 +168,19 @@ func (d *DB) DeleteInputs(inputIDs []int64) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, table := range []string{"messages", "sessions", "import_state"} {
-		for _, id := range inputIDs {
-			if _, err = tx.Exec("DELETE FROM "+table+" WHERE input_id=?", id); err != nil {
-				return err
-			}
+	for _, inputID := range inputIDs {
+		if err := deleteInputData(tx, inputID); err != nil {
+			return err
 		}
 	}
 	return tx.Commit()
+}
+
+func deleteInputData(tx *writeTx, inputID int64) error {
+	for _, table := range []string{"messages", "sessions", "import_state"} {
+		if _, err := tx.Exec("DELETE FROM "+table+" WHERE input_id=?", inputID); err != nil {
+			return err
+		}
+	}
+	return nil
 }

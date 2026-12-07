@@ -288,10 +288,8 @@ func replaceCursorInput(db *DB, inputID int64, rootDir string, adapter ingest.Fi
 		result.FilesFailed = len(files)
 		return result, nil
 	}
-	for _, table := range []string{"messages", "sessions", "import_state"} {
-		if _, err := tx.Exec("DELETE FROM "+table+" WHERE input_id=?", inputID); err != nil {
-			return fail(fmt.Errorf("%s: delete: %w", rootDir, err))
-		}
+	if err := deleteInputData(tx, inputID); err != nil {
+		return fail(fmt.Errorf("%s: delete: %w", rootDir, err))
 	}
 	newTransaction := func() (ingest.ImportTransaction, error) {
 		return cursorFullTx{importTx{tx: tx, inputID: inputID}}, nil
