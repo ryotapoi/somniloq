@@ -223,72 +223,54 @@ func TestSessionResolverNamespacesAndNextSnapshot(t *testing.T) {
 	}))
 }
 
-func TestSessionMetadataResolverPreservesRelationsAndFullAggregates(t *testing.T) {
+func TestSessionResolverOmitsBodyAggregates(t *testing.T) {
 	db := testDB(t)
 	root := testTempDir(t)
 	for _, name := range []string{"root.jsonl", "child.jsonl", "grandchild.jsonl"} {
 		copyCodexFixture(t, root, name)
 	}
 	runCodexImport(t, db, root, false)
-	claude, err := filepath.Abs("../ingest/testdata/v0.14.0/claude-code/input-a")
+	cursorRoot := testTempDir(t)
+	cursorInput, err := db.EnsureInput(Input{Source: SourceCursorAgent, Root: cursorRoot})
 	must(t, err)
-	importClaudeTest(t, db, claude)
-	cursorInput := testInput(t, db, SourceCursorAgent)
+	const cursorBody = "cursor 本文"
 	must(t, db.UpsertSession(cursorInput, SessionMeta{Source: SourceCursorAgent, SessionID: "cursor"}, "now"))
-	must(t, db.InsertMessage(cursorInput, NormalizedMessage{Source: SourceCursorAgent, SessionID: "cursor", UUID: "cursor-body", Role: "user", Content: "cursor body"}))
-	cursor, err := db.GetSession(cursorInput, SourceCursorAgent, "cursor")
-	must(t, err)
-	selected := []string{relationREF(root, SourceCodex, "child"), claudeREF(claude, "cc-root", "child"), claudeREF(claude, "cc-root", "unresolved"), cursor.REF}
-	compare := func() {
-		t.Helper()
-		must(t, db.ReadSnapshot(func(snapshot *DB) error {
-			metadata := snapshot.NewSessionMetadataResolver()
-			full := snapshot.NewSessionResolver()
-			for _, ref := range selected {
-				for _, descendants := range []bool{false, true} {
-					want, err := full.Resolve(ref, descendants)
-					must(t, err)
-					got, err := metadata.Resolve(ref, descendants)
-					must(t, err)
-					// Check the full API against actual body bytes, before removing its
-					// aggregates to compare every metadata field and relationship.
-					clear := func(row *SessionRow) {
-						messages, err := snapshot.GetSessionMessagesFiltered(*row, MessageFilter{}, nil, 0)
-						must(t, err)
-						size := 0
-						for _, message := range messages {
-							size += len(message.Content)
-						}
-						if row.MessageCount != len(messages) || row.BodySize != size {
-							t.Fatalf("full aggregates %s: count=%d size=%d, want %d/%d", row.REF, row.MessageCount, row.BodySize, len(messages), size)
-						}
-						row.MessageCount, row.BodySize = 0, 0
-					}
-					want.Members = append([]SessionRow(nil), want.Members...)
-					clear(&want.Self)
-					if want.Parent != nil {
-						clear(want.Parent)
-					}
-					if want.Root != nil {
-						clear(want.Root)
-					}
-					for i := range want.Members {
-						clear(&want.Members[i])
-					}
-					for i := range want.Descendants {
-						clear(&want.Descendants[i])
-					}
-					if !reflect.DeepEqual(got, want) {
-						t.Fatalf("metadata %s descendants=%v: %+v, want %+v", ref, descendants, got, want)
-					}
+	must(t, db.InsertMessage(cursorInput, NormalizedMessage{Source: SourceCursorAgent, SessionID: "cursor", UUID: "cursor-body", Role: "user", Content: cursorBody}))
+
+	for _, tc := range []struct {
+		ref       string
+		bodyCount int
+		bodySize  int
+	}{
+		{relationREF(root, SourceCodex, "child"), 2, len("Child answer") + len("Child follow-up")},
+		{relationREF(cursorRoot, SourceCursorAgent, "cursor"), 1, len(cursorBody)},
+	} {
+		t.Run(tc.ref, func(t *testing.T) {
+			row, err := db.LookupSessionREF(tc.ref)
+			must(t, err)
+			if row == nil || row.MessageCount != tc.bodyCount || row.BodySize != tc.bodySize {
+				t.Fatalf("lookup row = %+v, want count %d and size %d", row, tc.bodyCount, tc.bodySize)
+			}
+			resolved := requireResolution(t, db, tc.ref)
+			check := func(row SessionRow) {
+				t.Helper()
+				if row.MessageCount != 0 || row.BodySize != 0 {
+					t.Errorf("%s: resolved count=%d size=%d, want zero", row.REF, row.MessageCount, row.BodySize)
 				}
 			}
-			return nil
-		}))
+			check(resolved.Self)
+			if resolved.Parent != nil {
+				check(*resolved.Parent)
+			}
+			if resolved.Root != nil {
+				check(*resolved.Root)
+			}
+			for _, member := range resolved.Members {
+				check(member)
+			}
+			for _, descendant := range resolved.Descendants {
+				check(descendant)
+			}
+		})
 	}
-	compare()
-	// Diagnostics include cyclic relationships in the namespace.
-	_, err = db.db.Exec(`UPDATE sessions SET parent_identity='["grandchild"]' WHERE source='codex' AND identity='["root"]'`)
-	must(t, err)
-	compare()
 }

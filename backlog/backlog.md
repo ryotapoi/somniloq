@@ -335,7 +335,7 @@
 
   根拠: `cmd/somniloq/jsonout.go:52`、`cmd/somniloq/show.go:44`、`cmd/somniloq/format.go:13`、A2-r1-F11。
 
-- [ ] 詳細検索の REF 解決で本文の集計をしない
+- [x] 詳細検索の REF 解決で本文の集計をしない
 
   詳細検索の REF 解決は集計付きの解決を使い、本人と namespace 全体の会話について本文件数と本文バイト数を計算するが、どちらも使わない。会話が多く本文の多い Codex か Claude Code の入力で、本文の少ない REF を詳細検索するたびに、同じ入力・source の無関係な会話を含む全本文量に比例して待ちが延びる（show の同種測定で無関係本文 10,000 件あたり数十 ms）。
 

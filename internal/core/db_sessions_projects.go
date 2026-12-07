@@ -267,14 +267,10 @@ func (d *DB) LookupSessionsByID(sessionID string) ([]SessionRow, error) {
 }
 
 func (d *DB) LookupSessionREF(ref string) (*SessionRow, error) {
-	return d.lookupSessionREF(ref, false)
+	return d.lookupSessionREF(ref, sessionRowSelect)
 }
 
-func (d *DB) lookupSessionREF(ref string, metadataOnly bool) (*SessionRow, error) {
-	sessionSelect := sessionRowSelect
-	if metadataOnly {
-		sessionSelect = sessionMetadataSelect
-	}
+func (d *DB) lookupSessionREF(ref, sessionSelect string) (*SessionRow, error) {
 	key, source, id, err := parseREF(ref)
 	if err != nil {
 		return nil, err

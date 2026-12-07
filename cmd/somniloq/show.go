@@ -109,7 +109,7 @@ func showCmd(args []string, openDB func() (*core.DB, error), cfg config, out, er
 	total := 0
 	selectionCode := 1
 	err = db.ReadSnapshot(func(snapshot *core.DB) error {
-		resolver := snapshot.NewSessionMetadataResolver()
+		resolver := snapshot.NewSessionResolver()
 		sessions := []core.SessionRow{}
 		seen := map[string]bool{}
 		for _, ref := range fs.Args() {
