@@ -114,7 +114,12 @@ func openDatabase(path string, mode databaseMode) (*DB, error) {
 
 func (d *DB) prepareSchema(path string, mode databaseMode) error {
 	const historyUpgradeHint = "run somniloq import with the same --config value before using this database"
-	revision, err := inspectSchema(d.db)
+	var revision int
+	err := d.ReadSnapshot(func(snapshot *DB) error {
+		var err error
+		revision, err = inspectSchema(snapshot.execer())
+		return err
+	})
 	if err != nil || revision == currentRevision {
 		return err
 	}

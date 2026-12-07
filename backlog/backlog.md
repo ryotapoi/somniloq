@@ -101,7 +101,7 @@
 
   根拠: `internal/core/db_history_upgrade.go:69`、B1-r1-F7。
 
-- [ ] schema の版と object 一覧を同じ時点から読む
+- [x] schema の版と object 一覧を同じ時点から読む
 
   DB を開くときの最初の schema 検査は、版と object 一覧をトランザクションなしの別々の文で読む。その間に別プロセスの import が schema 変更を commit すると、有効な DB に対して search・show が `unknown shape` などで終了 2 になり、旧版向けの案内も出ない。再実行すれば成功する。v0.14 DB の初回 import や新規 DB の作成と、search・show の DB open が重なったときだけ起きる。
 
