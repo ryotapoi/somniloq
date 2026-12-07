@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -18,6 +19,7 @@ type FileReport struct {
 	Path         string
 	RelativePath string
 	Failures     ingest.SnapshotFailures
+	AwaitingTail bool
 }
 
 // Group is a canonical snapshot of every discovered rollout for one owner.
@@ -157,22 +159,18 @@ func (a Adapter) BuildGroups(root string, paths []string, importedAt string, exp
 		h := &fileHandler{resolveRepoPath: resolveRepoPath, importedAt: importedAt}
 		h.failures = ingest.NewSnapshotFailures(data, expected[path])
 		h.path = path
-		hasBody := false
 		var unfinishedTail int64
 		_, err = ingest.ForEachLine(bytes.NewReader(data), -1, func(line []byte) error {
 			outcome, err := h.HandleLine(c, line)
 			if err != nil {
 				return err
 			}
-			if outcome.Outcome == ingest.LineWroteBody {
-				hasBody = true
-			}
 			if outcome.Outcome == ingest.LineUnparsed && line[len(line)-1] != '\n' {
 				unfinishedTail = int64(len(line))
 			}
 			return nil
 		})
-		if hasBody {
+		if len(c.messages) > 0 {
 			c.state = ingest.ImportState{JSONLPath: path, Source: ingest.SourceCodex, FileSize: int64(len(data)), LastOffset: int64(len(data)) - unfinishedTail, ImportedAt: importedAt}
 		}
 		if c.meta == nil {
@@ -185,7 +183,11 @@ func (a Adapter) BuildGroups(root string, paths []string, importedAt string, exp
 		sum := sha256.Sum256(data)
 		rel, _ := filepath.Rel(root, path)
 		report := FileReport{Path: path, RelativePath: filepath.ToSlash(rel), Failures: h.failures}
-		if c.meta == nil || (c.state.JSONLPath == "" && h.failures.Count > 0) {
+		if c.state.JSONLPath == "" && h.failures.Count == 1 && unfinishedTail != 0 {
+			tail := data[int64(len(data))-unfinishedTail:]
+			report.AwaitingTail = json.NewDecoder(bytes.NewReader(tail)).Decode(new(json.RawMessage)) == io.ErrUnexpectedEOF
+		}
+		if c.meta == nil || (c.state.JSONLPath == "" && h.failures.Count > 0 && !report.AwaitingTail) {
 			g := Group{Files: 1, Reports: []FileReport{report}}
 			if c.meta != nil {
 				g.Session.SessionID = c.meta.SessionID
@@ -208,7 +210,7 @@ func (a Adapter) BuildGroups(root string, paths []string, importedAt string, exp
 		c.state.ContentHash = hex.EncodeToString(sum[:])
 		if c.state.JSONLPath != "" {
 			g.States = append(g.States, c.state)
-		} else {
+		} else if !report.AwaitingTail {
 			g.EmptyPaths = append(g.EmptyPaths, path)
 		}
 		g.Reports = append(g.Reports, report)

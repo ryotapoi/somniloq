@@ -475,7 +475,7 @@
 
   根拠: `internal/ingest/claudecode/jsonl.go:81-86,115-118`、`internal/ingest/claudecode/snapshot.go:118-121`、C2-r1-F12。
 
-- [ ] 保存する本文のない Codex rollout に cursor を作らない
+- [x] 保存する本文のない Codex rollout に cursor を作らない
 
   本文が空白だけ、または画像などの非テキストだけの発言を持つ rollout は、保存する本文がないのに発言 0 件の会話行と cursor が保存され、一覧に発言 0 件・日時なしの会話が出る。metadata だけの rollout は会話行も cursor も保存されないので、扱いが違って見える。本文は失われない。
 

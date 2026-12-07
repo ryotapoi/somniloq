@@ -120,7 +120,7 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 					unchanged = false
 				}
 			}
-			if unchanged && len(g.States) > 0 && len(g.EmptyPaths) > 0 {
+			if unchanged && len(g.States) > 0 && len(g.Reports) > len(g.States) {
 				// Bodyless rollouts have no cursor, but can supply the selected
 				// owner metadata. Compare that snapshot before skipping its body.
 				meta := g.Session
@@ -136,6 +136,11 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 			}
 			if unchanged {
 				result.FilesSkipped += g.Files
+				for _, report := range g.Reports {
+					if report.AwaitingTail {
+						diagnostics.addParseFailures([]codex.FileReport{report})
+					}
+				}
 				continue
 			}
 			tx, err := db.Begin()
@@ -144,7 +149,7 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 				return result, fmt.Errorf("%s: begin: %w", g.Session.SessionID, err)
 			}
 			t := importTx{tx: tx, inputID: inputID, allowCyclicParents: true}
-			retained, err := retainMissingCodexRecords(t, root, paths, &g)
+			retained, err := retainMissingCodexRecords(t, root, &g)
 			if err == nil {
 				err = t.ReplaceSession(ingest.SourceCodex, g.Session.SessionID)
 			}
@@ -418,7 +423,7 @@ func (d *codexImportDiagnostics) publishSelected(result *ImportResult, selected 
 	}
 }
 
-func retainMissingCodexRecords(t importTx, root string, ownerPaths []string, g *codex.Group) (bool, error) {
+func retainMissingCodexRecords(t importTx, root string, g *codex.Group) (bool, error) {
 	rows, err := t.tx.Query(`SELECT uuid, identity, parent_uuid, role, content, blocks_json, timestamp,
  is_sidechain, origin_path, origin_line, membership, payload_id
  FROM messages WHERE input_id=? AND source=? AND identity=?`, t.inputID, string(ingest.SourceCodex), rootIdentity(g.Session.SessionID))
@@ -434,7 +439,10 @@ func retainMissingCodexRecords(t importTx, root string, ownerPaths []string, g *
 			rows.Close()
 			return false, err
 		}
-		if slices.Contains(ownerPaths, filepath.Join(root, filepath.FromSlash(m.OriginPath))) {
+		origin := filepath.Join(root, filepath.FromSlash(m.OriginPath))
+		if slices.ContainsFunc(g.Reports, func(report codex.FileReport) bool {
+			return report.Path == origin && !report.AwaitingTail
+		}) {
 			continue
 		}
 		if err := json.Unmarshal([]byte(blocks), &m.Blocks); err != nil {

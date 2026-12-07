@@ -33,6 +33,214 @@ func runCodexImport(t *testing.T, db *DB, root string, full bool) *ImportResult 
 	return r
 }
 
+func TestCodexBodylessRolloutsWaitForText(t *testing.T) {
+	const blank = `{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"  \t\n"}]}}` + "\n"
+	const image = `{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,AA=="}]}}` + "\n"
+	const first = `{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"First answer"}]}}` + "\n"
+	const followup = `{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Follow-up question"}]}}` + "\n"
+	for _, full := range []bool{false, true} {
+		t.Run(fmt.Sprintf("full=%t", full), func(t *testing.T) {
+			db, root := testDB(t), testTempDir(t)
+			id, err := db.EnsureInput(Input{Source: SourceCodex, Root: root})
+			must(t, err)
+			write := func(name, owner, records string) string {
+				t.Helper()
+				path := filepath.Join(root, name+".jsonl")
+				meta := fmt.Sprintf(`{"type":"session_meta","payload":{"id":%q}}`+"\n", owner)
+				must(t, os.WriteFile(path, []byte(meta+records), 0600))
+				return path
+			}
+			checkCursor := func(path string, want bool) {
+				t.Helper()
+				state, err := db.GetImportState(id, path)
+				must(t, err)
+				if (state != nil) != want {
+					t.Errorf("%s cursor=%+v, want present=%t", filepath.Base(path), state, want)
+				}
+			}
+			checkMessages := func(owner string, want ...string) {
+				t.Helper()
+				rows, err := db.GetMessages(id, SourceCodex, owner)
+				must(t, err)
+				if len(rows) != len(want) {
+					t.Fatalf("%s messages=%+v, want %v", owner, rows, want)
+				}
+				for i, row := range rows {
+					if row.Content != want[i] || row.Number != i+1 {
+						t.Errorf("%s message=%+v, want message %d with content %q", owner, row, i+1, want[i])
+					}
+				}
+			}
+			empty := map[string]string{
+				"blank": write("blank", "blank", blank),
+				"image": write("image", "image", image),
+				"meta":  write("meta", "meta", ""),
+			}
+			body := write("mixed-a", "mixed", first)
+			pending := write("mixed-b", "mixed", image)
+			runCodexImport(t, db, root, full)
+			for owner, path := range empty {
+				session, err := db.GetSession(id, SourceCodex, owner)
+				must(t, err)
+				if session != nil {
+					t.Errorf("%s has an empty conversation: %+v", owner, session)
+				}
+				checkCursor(path, false)
+			}
+			checkMessages("mixed", "First answer")
+			checkCursor(body, true)
+			checkCursor(pending, false)
+
+			f, err := os.OpenFile(pending, os.O_WRONLY|os.O_APPEND, 0600)
+			must(t, err)
+			_, err = f.WriteString(followup)
+			must(t, err)
+			must(t, f.Close())
+			for range 2 {
+				runCodexImport(t, db, root, false)
+				checkMessages("mixed", "First answer", "Follow-up question")
+				checkCursor(pending, true)
+			}
+		})
+	}
+}
+
+func TestCodexImportsSiblingWhileBodylessRolloutHasUnfinishedTail(t *testing.T) {
+	const meta = `{"type":"session_meta","payload":{"id":"owner"}}` + "\n"
+	const image = `{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,AA=="}]}}` + "\n"
+	line := func(body string) string {
+		return fmt.Sprintf(`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":%q}]}}`+"\n", body)
+	}
+	db, root := testDB(t), testTempDir(t)
+	id, err := db.EnsureInput(Input{Source: SourceCodex, Root: root})
+	must(t, err)
+	body, pending := filepath.Join(root, "body.jsonl"), filepath.Join(root, "pending.jsonl")
+	checkMessages := func(want ...string) {
+		t.Helper()
+		rows, err := db.GetMessages(id, SourceCodex, "owner")
+		must(t, err)
+		var texts []string
+		for _, row := range rows {
+			texts = append(texts, row.Content)
+		}
+		if !slices.Equal(texts, want) {
+			t.Fatalf("messages=%q, want %q", texts, want)
+		}
+	}
+	completed := line("Completed tail")
+	unfinished := completed[:len(completed)-6]
+	must(t, os.WriteFile(pending, []byte(meta+image+unfinished), 0600))
+	for _, records := range [][]string{{"First"}, {"First", "Second"}} {
+		var data strings.Builder
+		data.WriteString(meta)
+		for _, text := range records {
+			data.WriteString(line(text))
+		}
+		must(t, os.WriteFile(body, []byte(data.String()), 0600))
+		result := runCodexImport(t, db, root, false)
+		if result.UnparsedLines != 1 || len(result.UnparsedDiagnostics) != 1 || !strings.HasPrefix(result.UnparsedDiagnostics[0].Error(), pending+":3: ") {
+			t.Fatalf("unfinished tail diagnostics=%+v", result)
+		}
+		state, err := db.GetImportState(id, pending)
+		must(t, err)
+		if state != nil {
+			t.Fatalf("unfinished rollout cursor=%+v", state)
+		}
+		checkMessages(records...)
+	}
+	must(t, os.WriteFile(pending, []byte(meta+image+completed), 0600))
+	runCodexImport(t, db, root, false)
+	checkMessages("First", "Second", "Completed tail")
+	oldCursor, err := db.GetImportState(id, pending)
+	must(t, err)
+	if oldCursor == nil {
+		t.Fatal("completed rollout has no cursor")
+	}
+	must(t, os.WriteFile(body, []byte(meta+line("First")+line("Second")+line("Third")), 0600))
+	must(t, os.WriteFile(pending, []byte(meta+image+unfinished), 0600))
+	runCodexImport(t, db, root, false)
+	checkMessages("First", "Second", "Third", "Completed tail")
+	state, err := db.GetImportState(id, pending)
+	must(t, err)
+	if !reflect.DeepEqual(state, oldCursor) {
+		t.Fatalf("unfinished rollout changed old cursor from %+v to %+v", oldCursor, state)
+	}
+
+	must(t, os.WriteFile(body, []byte(meta+line("First")+line("Second")+line("Third")+line("Fourth")), 0600))
+	must(t, os.WriteFile(pending, []byte(meta+image+"{broken}\n"+unfinished), 0600))
+	result, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}})
+	must(t, err)
+	if result.FilesFailed != 2 || result.UnparsedLines != 2 || len(result.Errors) != 1 {
+		t.Fatalf("malformed rollout result=%+v", result)
+	}
+	checkMessages("First", "Second", "Third", "Completed tail")
+	state, err = db.GetImportState(id, pending)
+	must(t, err)
+	if !reflect.DeepEqual(state, oldCursor) {
+		t.Fatalf("malformed rollout changed cursor from %+v to %+v", oldCursor, state)
+	}
+}
+
+func TestCodexMetadataFromBodylessRolloutWithUnfinishedTail(t *testing.T) {
+	const image = `{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_image","image_url":"data:image/png;base64,AA=="}]}}` + "\n"
+	const text = `{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Saved message"}]}}` + "\n"
+	for _, full := range []bool{false, true} {
+		for _, conflict := range []bool{false, true} {
+			t.Run(fmt.Sprintf("full=%t/conflict=%t", full, conflict), func(t *testing.T) {
+				db, root := testDB(t), testTempDir(t)
+				id, err := db.EnsureInput(Input{Source: SourceCodex, Root: root})
+				must(t, err)
+				meta := func(parent, cwd string) string {
+					return fmt.Sprintf(`{"type":"session_meta","payload":{"id":"owner","cwd":%q,"source":{"subagent":{"thread_spawn":{"parent_thread_id":%q}}}}}`+"\n", cwd, parent)
+				}
+				parent := "parent-a"
+				if conflict {
+					parent = "parent-b"
+				}
+				pending := filepath.Join(root, "a.jsonl")
+				must(t, os.WriteFile(pending, []byte(meta("parent-a", "/preferred")+image+`{"type":`), 0600))
+				must(t, os.WriteFile(filepath.Join(root, "b.jsonl"), []byte(meta(parent, "/later")+text), 0600))
+				result, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Full: full})
+				must(t, err)
+				session, err := db.GetSession(id, SourceCodex, "owner")
+				must(t, err)
+				if conflict {
+					if result.FilesFailed != 2 || len(result.Errors) != 1 || session != nil {
+						t.Fatalf("conflicting parent result=%+v session=%+v", result, session)
+					}
+					return
+				}
+				if len(result.Errors) != 0 || result.UnparsedLines != 1 || session == nil || session.CWD != "/preferred" || session.ParentSessionID != "parent-a" || session.MessageCount != 1 {
+					t.Fatalf("preferred metadata result=%+v session=%+v", result, session)
+				}
+				state, err := db.GetImportState(id, pending)
+				must(t, err)
+				if state != nil {
+					t.Fatalf("unfinished rollout cursor=%+v", state)
+				}
+			})
+		}
+	}
+}
+
+func TestCodexRejectsCompletedMalformedRecordWithoutNewline(t *testing.T) {
+	const meta = `{"type":"session_meta","payload":{"id":"owner"}}` + "\n"
+	const valid = `{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Saved message"}]}}` + "\n"
+	const malformed = `{"type":"response_item","payload":{"type":"message","role":"user","content":{}}}`
+	db, root := testDB(t), testTempDir(t)
+	id, err := db.EnsureInput(Input{Source: SourceCodex, Root: root})
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(root, "valid.jsonl"), []byte(meta+valid), 0600))
+	must(t, os.WriteFile(filepath.Join(root, "malformed.jsonl"), []byte(meta+malformed), 0600))
+	result, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}})
+	must(t, err)
+	session, err := db.GetSession(id, SourceCodex, "owner")
+	must(t, err)
+	if result.FilesFailed != 2 || result.UnparsedLines != 1 || len(result.Errors) != 1 || session != nil {
+		t.Fatalf("completed malformed record result=%+v session=%+v", result, session)
+	}
+}
+
 func TestCodexImportDiagnosticOrderAndLimit(t *testing.T) {
 	root := testTempDir(t)
 	first, second, third := filepath.Join(root, "a.jsonl"), filepath.Join(root, "b.jsonl"), filepath.Join(root, "c.jsonl")
