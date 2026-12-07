@@ -119,7 +119,7 @@
 
   根拠: `cmd/somniloq/show.go:324`、`cmd/somniloq/filter.go:50`、A2-r1-F1、B2-r1-F1。
 
-- [ ] projects の空の日時引数を拒否する
+- [x] projects の空の日時引数を拒否する
 
   `projects --since ""` と `projects --until ""` は期間フィルタなしとして全件を返す。search は同じ入力を終了 2 で拒否する。スクリプトで変数が空になったとき、期間を指定したつもりの projects が期間なしの件数を成功として返す。
 

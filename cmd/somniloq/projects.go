@@ -51,6 +51,13 @@ func projectsCmd(args []string, openDB func() (*core.DB, error), cfg config, out
 		return 1, nil
 	}
 
+	if *flags.since == "" && flagWasProvided(fs, "since") {
+		return 2, fmt.Errorf("--since requires a non-empty value")
+	}
+	if *flags.until == "" && flagWasProvided(fs, "until") {
+		return 2, fmt.Errorf("--until requires a non-empty value")
+	}
+
 	filter, err := buildSessionFilter(*flags.since, *flags.until, "", config{}, dayBoundary{})
 	if err != nil {
 		return 1, err
