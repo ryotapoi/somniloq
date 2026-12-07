@@ -18,7 +18,12 @@ import (
 
 func writeCursorFullFixture(t *testing.T, root, id, body string) string {
 	t.Helper()
-	path := filepath.Join(root, "project", "agent-transcripts", id, id+".jsonl")
+	return writeCursorTranscript(t, root, "project", id, body)
+}
+
+func writeCursorTranscript(t *testing.T, root, slug, id, body string) string {
+	t.Helper()
+	path := filepath.Join(root, slug, "agent-transcripts", id, id+".jsonl")
 	must(t, os.MkdirAll(filepath.Dir(path), 0700))
 	must(t, os.WriteFile(path, []byte(fmt.Sprintf("{\"role\":\"user\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":%q}]}}\n", body)), 0600))
 	return path
@@ -186,7 +191,7 @@ func TestCursorFullReplacementAndSelection(t *testing.T) {
 	a := writeCursorFullFixture(t, root, "a", "old a")
 	b := writeCursorFullFixture(t, root, "b", "old b")
 	d := writeCursorFullFixture(t, root, "d", "removed")
-	writeCursorFullFixture(t, other, "outside", "outside")
+	writeCursorFullFixture(t, other, "a", "outside")
 	claude := testTempDir(t)
 	opts := ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}, {Source: SourceCursorAgent, Root: other}, {Source: SourceClaudeCode, Root: claude}}}
 	r, err := Import(db, opts)
@@ -198,6 +203,11 @@ func TestCursorFullReplacementAndSelection(t *testing.T) {
 	must(t, err)
 	otherID, err := db.EnsureInput(opts.Inputs[1])
 	must(t, err)
+	outsideMessages, err := db.GetIdentityMessages(otherID, SourceCursorAgent, rootIdentity("a"))
+	must(t, err)
+	if len(outsideMessages) != 1 || outsideMessages[0].Number != 1 || outsideMessages[0].Content != "outside" {
+		t.Fatal("same session ID in another input did not retain its own messages")
+	}
 	claudeID, err := db.EnsureInput(opts.Inputs[2])
 	must(t, err)
 	must(t, db.UpsertSession(claudeID, SessionMeta{Source: SourceClaudeCode, SessionID: "outside"}, "old"))

@@ -141,7 +141,7 @@ func Import(db *DB, opts ImportOptions) (*ImportResult, error) {
 			if opts.Full {
 				r, err = replaceCursorInput(db, item.id, item.input.Root, a, importedAt)
 			} else {
-				r, err = importWithAdapter(db, item.id, item.input.Root, a, importedAt)
+				r, err = importCursorFiles(db, item.id, item.input.Root, a, importedAt)
 			}
 		}
 		if r != nil {
@@ -199,12 +199,7 @@ func (r *ImportResult) addUnparsedDiagnostics(diagnostics []error) {
 	r.UnparsedDiagnostics = append(r.UnparsedDiagnostics, diagnostics...)
 }
 
-func importWithAdapter(db *DB, inputID int64, rootDir string, adapter ingest.FileAdapter, importedAt string) (*ImportResult, error) {
-	files, scanErrs := adapter.ScanFiles(rootDir)
-
-	// Scan errors already carry their "scan <path>:" context from the adapter.
-	result := &ImportResult{FilesScanned: len(files)}
-	result.Errors = append(result.Errors, scanErrs...)
+func importFiles(db *DB, inputID int64, adapter ingest.FileAdapter, files []string, importedAt string, result *ImportResult) {
 	for _, path := range files {
 		state, err := db.GetImportState(inputID, path)
 		if err != nil {
@@ -265,7 +260,6 @@ func importWithAdapter(db *DB, inputID int64, rootDir string, adapter ingest.Fil
 		result.FilesImported++
 	}
 
-	return result, nil
 }
 
 // timeNow returns the current time in RFC3339 UTC. Overridable for testing.
@@ -295,6 +289,15 @@ func replaceCursorInput(db *DB, inputID int64, rootDir string, adapter ingest.Fi
 	fail := func(err error) (*ImportResult, error) {
 		result.FilesFailed = len(files)
 		result.Errors = append(result.Errors, err)
+		return result, nil
+	}
+	_, conflicts, err := cursorTranscriptConflicts(tx, inputID, files, true)
+	if err != nil {
+		return fail(err)
+	}
+	if len(conflicts) > 0 {
+		result.FilesFailed = len(files)
+		result.Errors = append(result.Errors, conflicts...)
 		return result, nil
 	}
 	for _, table := range []string{"messages", "sessions", "import_state"} {

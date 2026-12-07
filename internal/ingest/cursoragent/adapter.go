@@ -35,7 +35,7 @@ func acceptedPath(rootDir, path string) bool {
 }
 
 func (Adapter) ProcessFile(newTransaction ingest.NewImportTransaction, path string, offset, fileSize int64, importedAt string) (ingest.ProcessResult, error) {
-	sessionID, ok := sessionIDFromPath(path)
+	sessionID, ok := SessionIDFromPath(path)
 	if !ok {
 		return ingest.ProcessResult{}, fmt.Errorf("invalid Cursor Agent transcript path: %s", path)
 	}
@@ -43,7 +43,8 @@ func (Adapter) ProcessFile(newTransaction ingest.NewImportTransaction, path stri
 	return ingest.ProcessJSONL(newTransaction, ingest.SourceCursorAgent, h, path, offset, fileSize, importedAt)
 }
 
-func sessionIDFromPath(path string) (string, bool) {
+// SessionIDFromPath extracts the session ID from an accepted transcript path.
+func SessionIDFromPath(path string) (string, bool) {
 	name := filepath.Base(path)
 	sessionID := strings.TrimSuffix(name, ".jsonl")
 	if sessionID == "" || name != sessionID+".jsonl" || filepath.Base(filepath.Dir(path)) != sessionID || filepath.Base(filepath.Dir(filepath.Dir(path))) != "agent-transcripts" {

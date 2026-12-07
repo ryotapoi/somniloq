@@ -33,6 +33,11 @@ Notes:
   whose log session ID changed. Successful --full rebuilds from current logs and may remove that history.
   Check that the selected inputs' original logs remain before using --full.
   With --source cursor-agent --full, only selected Cursor Agent inputs are rebuilt.
+  Cursor Agent reports conflicting transcript paths for the same session ID in one input,
+  including saved paths that have disappeared. Differential import skips processing that
+  session and continues with others. A conflicting --full leaves the input unchanged.
+  If an older import mixed paths, back up the logs, keep exactly one previously imported
+  transcript for that session in the input, then run --full on the input.
   Codex rebuilds each changed owner across present rollouts, retaining saved records from missing
   rollouts in differential mode. Messages are ordered by relative path and physical line.
   Matching payload IDs deduplicate only identical role, text blocks, and raw timestamp; conflicts fail the group.

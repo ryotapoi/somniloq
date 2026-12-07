@@ -145,15 +145,13 @@
 
   根拠: `internal/core/db_write.go:132-138`、B1-r1-F3。
 
-- [ ] Cursor Agent の同じ session ID の複数 path で発言番号を重ねない
+- [x] Cursor Agent の同じ session ID の複数 path で発言番号を重ねない
 
   Cursor Agent の走査は project の slug を問わず transcript を受理し、会話の本人は session ID だけから作る。番号は path ごとに 1 から振り、発言の ID は path と行から作るので、別の slug に同じ session ID の transcript があると、一つの REF に同じ番号の別々の発言が保存される。`show` で番号を指定すると 2 件が返り、詳細検索の REF と番号から元の発言を一件に特定できない。transcript を移した後も旧 path の履歴が DB に残る場合を含む。
 
   完了条件: 一つの REF の中で、同じ発言番号が別々の発言を指さない。
 
-  未決の問い: 同じ本人に複数 path が来たとき、衝突として報告して旧本文を守るか、本人単位の正準列と番号を定めるか。どちらでも差分・full の両経路と、DB に残る別 path 由来の旧行との照合が要る。
-
-  やめる条件: まず、Cursor Agent が同じ session ID の transcript を別の project ディレクトリに作る、または移すことがあるか（project の改名や移動のとき）を確かめる。ないなら直さない。
+  確認結果: Cursor Agent 2026.10.01-e373342 の `agent cloud transcript` の処理を、合成の API 応答で二つの作業ディレクトリから呼ぶと、異なる slug に同じ session ID の transcript が作られた。差分・full ともに競合する path を報告し、元の本文を保持する。
 
   根拠: `internal/ingest/cursoragent/adapter.go:24-53`、B1-r1-F5、B2-r1-F4、C4-r1-F3。
 

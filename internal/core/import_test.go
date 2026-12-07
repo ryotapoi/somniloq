@@ -47,10 +47,8 @@ func TestImportWithAdapter_StatFailureContinues(t *testing.T) {
 	}
 	adapter := &failingFileAdapter{files: []string{missingPath, successPath}}
 
-	result, err := importWithAdapter(db, testInput(t, db, SourceClaudeCode), dir, adapter, "2026-03-28T15:00:00Z")
-	if err != nil {
-		t.Fatalf("importWithAdapter failed: %v", err)
-	}
+	result := &ImportResult{FilesScanned: len(adapter.files)}
+	importFiles(db, testInput(t, db, SourceClaudeCode), adapter, adapter.files, "2026-03-28T15:00:00Z", result)
 	if result.FilesScanned != 2 || result.FilesFailed != 1 || result.FilesImported != 1 {
 		t.Errorf("counts: got scanned=%d failed=%d imported=%d, want 2, 1, 1", result.FilesScanned, result.FilesFailed, result.FilesImported)
 	}
@@ -78,10 +76,8 @@ func TestImportWithAdapter_ProcessFileFailureContinues(t *testing.T) {
 	processErr := errors.New("process failure")
 	adapter := &failingFileAdapter{files: []string{failPath, successPath}, failPath: failPath, failErr: processErr}
 
-	result, err := importWithAdapter(db, testInput(t, db, SourceClaudeCode), dir, adapter, "2026-03-28T15:00:00Z")
-	if err != nil {
-		t.Fatalf("importWithAdapter failed: %v", err)
-	}
+	result := &ImportResult{FilesScanned: len(adapter.files)}
+	importFiles(db, testInput(t, db, SourceClaudeCode), adapter, adapter.files, "2026-03-28T15:00:00Z", result)
 	if result.FilesScanned != 2 || result.FilesFailed != 1 || result.FilesImported != 1 {
 		t.Errorf("counts: got scanned=%d failed=%d imported=%d, want 2, 1, 1", result.FilesScanned, result.FilesFailed, result.FilesImported)
 	}
