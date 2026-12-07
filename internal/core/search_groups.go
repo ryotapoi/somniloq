@@ -177,26 +177,64 @@ type searchBody struct {
 	number                        int
 }
 
-func (d *DB) candidateBodies(owners []searchOwner, filter SessionFilter) ([]searchBody, error) {
+const searchCandidateOwnersCTE = `WITH candidates AS (
+ SELECT i.id AS input_id,i.input_key,json_extract(candidate.value,'$[1]') AS source,json_extract(candidate.value,'$[2]') AS identity
+ FROM json_each(?) candidate JOIN inputs i ON i.input_key=json_extract(candidate.value,'$[0]')
+)`
+
+const searchCandidateMessageKey = `m.input_id=c.input_id AND m.source=c.source AND m.identity=c.identity`
+
+func encodeSearchCandidates(owners []searchOwner) ([]byte, error) {
 	identities := [][3]string{}
 	for _, s := range owners {
 		key, _, _, _ := parseREF(s.REF)
 		identities = append(identities, [3]string{key, string(s.Source), s.Identity})
 	}
-	encoded, err := json.Marshal(identities)
+	return json.Marshal(identities)
+}
+
+func (d *DB) activeCandidateRefs(owners []searchOwner, filter SessionFilter) (map[string]bool, error) {
+	encoded, err := encodeSearchCandidates(owners)
 	if err != nil {
 		return nil, err
 	}
-	q := `WITH candidates AS (SELECT json_extract(value,'$[0]') k,json_extract(value,'$[1]') src,json_extract(value,'$[2]') id FROM json_each(?)), bodies AS (
- SELECT c.k,m.source,m.identity,m.role,m.content,m.timestamp,m.number FROM candidates c JOIN inputs i ON i.input_key=c.k JOIN messages m ON m.input_id=i.id AND m.source=c.src AND m.identity=c.id WHERE ` + ownerBodyCondition + `
-)
- SELECT k,source,identity,role,content,timestamp,number FROM bodies m`
+	conditions, args := timeFilterConditions(filter, messageTimestampColumn)
+	conditions = append([]string{searchCandidateMessageKey, ownerBodyCondition}, conditions...)
+	q := searchCandidateOwnersCTE + `
+ SELECT c.input_key,c.source,c.identity FROM candidates c
+ WHERE EXISTS (SELECT 1 FROM messages m WHERE ` + strings.Join(conditions, " AND ") + `)`
+	rows, err := d.execer().Query(q, append([]any{string(encoded)}, args...)...)
+	if err != nil {
+		return nil, fmt.Errorf("active candidates: %w", err)
+	}
+	defer rows.Close()
+	active := map[string]bool{}
+	for rows.Next() {
+		var key, id string
+		var source Source
+		if err := rows.Scan(&key, &source, &id); err != nil {
+			return nil, err
+		}
+		active[IdentityREF(key, source, id)] = true
+	}
+	return active, rows.Err()
+}
+
+func (d *DB) candidateBodies(owners []searchOwner, filter SessionFilter) ([]searchBody, error) {
+	encoded, err := encodeSearchCandidates(owners)
+	if err != nil {
+		return nil, err
+	}
+	q := searchCandidateOwnersCTE + `
+ SELECT c.input_key,m.source,m.identity,m.role,m.content,m.timestamp,m.number
+ FROM candidates c JOIN messages m ON ` + searchCandidateMessageKey + `
+ WHERE ` + ownerBodyCondition
 	conditions, args := timeFilterConditions(filter, messageTimestampColumn)
 	if len(conditions) > 0 {
-		q += " WHERE " + strings.Join(conditions, " AND ")
+		q += " AND " + strings.Join(conditions, " AND ")
 	}
 	args = append([]any{string(encoded)}, args...)
-	q += " ORDER BY k,source,identity,number"
+	q += " ORDER BY c.input_key,m.source,m.identity,m.number"
 	rows, err := d.execer().Query(q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("candidate bodies: %w", err)
@@ -293,21 +331,31 @@ func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, mat
 				selected = append(selected, *byREF[ref])
 			}
 		}
-		bodyFilter := filter
-		if mode != "active" {
-			bodyFilter = SessionFilter{}
+		if matcher == nil {
+			active, err := d.activeCandidateRefs(selected, filter)
+			if err != nil {
+				return nil, err
+			}
+			groups = slices.DeleteFunc(groups, func(group orderedGroup) bool {
+				return !slices.ContainsFunc(group.item.MatchedMembers, func(ref string) bool { return active[ref] })
+			})
+		} else {
+			bodyFilter := filter
+			if mode != "active" {
+				bodyFilter = SessionFilter{}
+			}
+			bodies, err := d.candidateBodies(selected, bodyFilter)
+			if err != nil {
+				return nil, err
+			}
+			bodyGroups := map[string][]searchBody{}
+			for _, b := range bodies {
+				bodyGroups[b.ref] = append(bodyGroups[b.ref], b)
+			}
+			groups = slices.DeleteFunc(groups, func(group orderedGroup) bool {
+				return !searchGroupMatches(group.item.MatchedMembers, bodyGroups, matcher, all)
+			})
 		}
-		bodies, err := d.candidateBodies(selected, bodyFilter)
-		if err != nil {
-			return nil, err
-		}
-		bodyGroups := map[string][]searchBody{}
-		for _, b := range bodies {
-			bodyGroups[b.ref] = append(bodyGroups[b.ref], b)
-		}
-		groups = slices.DeleteFunc(groups, func(group orderedGroup) bool {
-			return !searchGroupMatches(group.item.MatchedMembers, bodyGroups, matcher, all)
-		})
 	}
 	sort.Slice(groups, func(i, j int) bool {
 		a, b := groups[i].item.LastAt, groups[j].item.LastAt
@@ -334,9 +382,6 @@ func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, mat
 }
 
 func searchGroupMatches(refs []string, bodyGroups map[string][]searchBody, matcher *PatternMatcher, all bool) bool {
-	if matcher == nil {
-		return slices.ContainsFunc(refs, func(ref string) bool { return len(bodyGroups[ref]) > 0 })
-	}
 	seen := make([]bool, len(matcher.patterns))
 	for _, ref := range refs {
 		for _, body := range bodyGroups[ref] {

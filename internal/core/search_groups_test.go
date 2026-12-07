@@ -171,6 +171,9 @@ func TestSearchGroupsActivityModesAndImportCandidates(t *testing.T) {
 		_, err = db.db.Exec(`INSERT INTO messages(input_id,source,identity,session_id,uuid,role,content,timestamp,number) VALUES(1,'codex',?,?,?,'user',?,?,?)`, identity, m.id, fmt.Sprint(i), m.content, m.stamp, i+1)
 		must(t, err)
 	}
+	_, err = db.db.Exec(`INSERT INTO messages(input_id,source,identity,session_id,uuid,role,content,timestamp,number,membership)
+ VALUES (1,'codex','["child"]','child','context','user','context only','2026-10-02T00:00:00Z',6,'context')`)
+	must(t, err)
 	for _, c := range []struct {
 		name, mode, since, until string
 		candidates               SearchCandidates
@@ -188,6 +191,7 @@ func TestSearchGroupsActivityModesAndImportCandidates(t *testing.T) {
 		{name: "last upper excluded", mode: "last", until: "2026-10-05T00:00:00Z", want: 0},
 		{name: "active nanos excluded", mode: "active", since: "2026-10-03T00:00:00Z", until: "2026-10-03T00:00:00.000000001Z", want: 0},
 		{name: "active nanos included", mode: "active", since: "2026-10-03T00:00:00.000000001Z", until: "2026-10-03T00:00:00.000000002Z", want: 1},
+		{name: "active keeps all candidates in surviving group", mode: "active", until: "2026-10-03T00:00:00.000000002Z", candidates: SearchCandidates{Projects: []string{"Child"}}, want: 1, matched: []string{"child", "grand"}},
 		{name: "active AND outside period", mode: "active", since: "2026-10-03T00:00:00Z", patterns: []string{"alpha", "beta"}, all: true, want: 0},
 		{name: "started AND across members", mode: "started", until: "2026-10-02T00:00:00Z", patterns: []string{"alpha", "beta"}, all: true, want: 1},
 		{name: "nonactive unknown body", mode: "overlap", since: "2026-10-02T00:00:00Z", patterns: []string{"unknown needle"}, want: 1},
@@ -280,21 +284,25 @@ func TestSearchGroupsPeriodWithoutPatternsDoesNotReadContent(t *testing.T) {
  CREATE VIEW messages AS SELECT ` + strings.Join(columns, ",") + ` FROM stored_messages`)
 	must(t, err)
 	filter := SessionFilter{Since: "2026-10-01T00:00:00Z", Until: "2026-10-02T00:00:00Z"}
-	for _, mode := range []string{"started", "last", "overlap"} {
+	for _, mode := range []string{"started", "last", "overlap", "active"} {
 		t.Run(mode, func(t *testing.T) {
 			var groups []SearchGroup
 			must(t, db.ReadSnapshot(func(snapshot *DB) error {
 				groups, err = snapshot.SearchGroups(SearchCandidates{}, filter, nil, false, mode)
 				return err
 			}))
-			if len(groups) != 1 || groups[0].MemberCount != 1 || *groups[0].StartedAt != filter.Since {
+			if len(groups) != 1 || groups[0].MemberCount != 1 || groups[0].StartedAt == nil || *groups[0].StartedAt != filter.Since {
 				t.Fatalf("metadata search: %+v", groups)
 			}
 		})
 	}
-	// Verify that the fixture actually rejects body reads.
-	if _, err := db.SearchGroups(SearchCandidates{}, filter, nil, false, "active"); err == nil {
-		t.Fatal("active period search unexpectedly skipped content")
+	matcher, err := CompilePatterns([]string{"body"}, false)
+	must(t, err)
+	if err := db.ReadSnapshot(func(snapshot *DB) error {
+		_, err := snapshot.SearchGroups(SearchCandidates{}, filter, matcher, false, "active")
+		return err
+	}); err == nil {
+		t.Fatal("pattern search did not evaluate the invalid content expression")
 	}
 }
 
