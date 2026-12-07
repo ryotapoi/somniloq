@@ -195,7 +195,7 @@
 
   根拠: `internal/ingest/cursoragent/adapter.go:18-22`、`internal/ingest/scan.go:14-43`、`internal/core/import.go:283-289`、C1-r1-F7、C4-r1-F8。
 
-- [ ] 別 ID に替わったログの旧本文を、旧 ID の追記で消さない
+- [x] 別 ID に替わったログの旧本文を、旧 ID の追記で消さない
 
   Claude Code のあるログファイルが別のセッション ID のログに入れ替わり、同じ回に旧 ID の会話が別のログファイルで追記されると、旧 ID の取込済み発言のうち入れ替わったファイル由来のものが通常 import で消え、発言番号も詰め直される。追記がなければ残る。
 
