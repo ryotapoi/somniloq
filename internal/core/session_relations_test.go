@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"testing"
 
 	"github.com/ryotapoi/somniloq/internal/ingest"
@@ -86,6 +87,41 @@ func TestResolutionCodexParentArrivalAndScope(t *testing.T) {
 		t.Fatalf("cycle: %+v", r)
 	}
 }
+func TestResolutionCodexChildrenOfCyclicParents(t *testing.T) {
+	key := InputKey(SourceCodex, "/designed")
+	row := func(id, parent string) SessionRow {
+		identity := ingest.Identity(id)
+		return SessionRow{Source: SourceCodex, Identity: identity, ParentIdentity: ingest.Identity(parent), REF: IdentityREF(key, SourceCodex, identity)}
+	}
+	a, b, child := row("a", "b"), row("b", "a"), row("child", "b")
+	self, selfChild := row("self", "self"), row("self-child", "self")
+	g := buildSessionRelations([]SessionRow{child, b, selfChild, self, a})
+
+	wantDiagnostics := []string{
+		"unconfirmed cyclic parent: " + a.REF,
+		"unconfirmed cyclic parent: " + b.REF,
+		"unconfirmed cyclic parent: " + self.REF,
+	}
+	sort.Strings(wantDiagnostics)
+	for _, tc := range []struct {
+		child  SessionRow
+		parent SessionRow
+	}{{child, b}, {selfChild, self}} {
+		r := g.resolve(tc.child, key, true)
+		wantMembers := []string{tc.child.REF, tc.parent.REF}
+		sort.Strings(wantMembers)
+		if r.Parent == nil || r.Parent.REF != tc.parent.REF || r.Root == nil || r.Root.REF != tc.parent.REF ||
+			r.GroupKey != tc.parent.REF || r.RepresentativeREF != tc.parent.REF ||
+			!reflect.DeepEqual(refs(r.Members), wantMembers) || !reflect.DeepEqual(r.Diagnostics, wantDiagnostics) {
+			t.Fatalf("child of cyclic parent: %+v", r)
+		}
+		r = g.resolve(tc.parent, key, true)
+		if r.Parent != nil || !reflect.DeepEqual(refs(r.Descendants), []string{tc.parent.REF, tc.child.REF}) {
+			t.Fatalf("cyclic parent: %+v", r)
+		}
+	}
+}
+
 func TestResolutionClaudeGroupingVersusDescendants(t *testing.T) {
 	root, err := filepath.Abs("../ingest/testdata/v0.14.0/claude-code/input-a")
 	must(t, err)

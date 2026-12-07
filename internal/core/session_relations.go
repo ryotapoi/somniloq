@@ -91,55 +91,84 @@ func buildSessionRelations(sessions []SessionRow) *sessionRelations {
 			g.parents[s.Identity] = s.ParentIdentity
 		}
 	}
-	cyclic := map[string]bool{}
-	for id := range g.byID {
-		path := []string{}
-		seen := map[string]int{}
-		for current := id; current != ""; current = g.parents[current] {
-			if at, ok := seen[current]; ok {
-				for _, member := range path[at:] {
-					cyclic[member] = true
-				}
-				break
-			}
-			seen[current] = len(path)
-			path = append(path, current)
-		}
-	}
-	for id := range cyclic {
-		delete(g.parents, id)
-		g.diagnostics = append(g.diagnostics, "unconfirmed cyclic parent: "+g.byID[id].REF)
-	}
-	sort.Strings(g.diagnostics)
+	g.removeCyclicParents()
+	g.cacheParentGroups()
 	for id, s := range g.byID {
-		group := id
 		if s.Source == SourceClaudeCode {
-			if s.RootIdentity != "" {
-				group = s.RootIdentity
+			group := s.RootIdentity
+			if group == "" {
+				group = id
 			}
-		} else {
-			for g.parents[group] != "" {
-				group = g.parents[group]
-			}
+			g.groupKeys[id] = group
 		}
-		g.groupKeys[id] = group
-	}
-	for id, s := range g.byID {
+		group := g.groupKeys[id]
 		s.ParentREF, s.RootREF = "", ""
 		if p, ok := g.byID[g.parents[id]]; ok {
 			s.ParentREF = p.REF
 		}
-		if r, ok := g.byID[g.groupKeys[id]]; ok {
+		if r, ok := g.byID[group]; ok {
 			s.RootREF = r.REF
 		}
 		g.byID[id] = s
-		group := g.groupKeys[id]
 		g.groups[group] = append(g.groups[group], s)
 	}
 	for group := range g.groups {
 		sort.Slice(g.groups[group], func(i, j int) bool { return g.groups[group][i].REF < g.groups[group][j].REF })
 	}
 	return g
+}
+
+func (g *sessionRelations) removeCyclicParents() {
+	const finished = -1
+	pathIndexes := make(map[string]int, len(g.byID))
+	var path []string
+	for id := range g.byID {
+		path = path[:0]
+		for current := id; current != ""; current = g.parents[current] {
+			if at, visited := pathIndexes[current]; visited {
+				if at != finished {
+					for _, member := range path[at:] {
+						delete(g.parents, member)
+						g.diagnostics = append(g.diagnostics, "unconfirmed cyclic parent: "+g.byID[member].REF)
+					}
+				}
+				break
+			}
+			pathIndexes[current] = len(path)
+			path = append(path, current)
+		}
+		for _, member := range path {
+			pathIndexes[member] = finished
+		}
+	}
+	sort.Strings(g.diagnostics)
+}
+
+func (g *sessionRelations) cacheParentGroups() {
+	var path []string
+	for id, s := range g.byID {
+		if s.Source == SourceClaudeCode {
+			continue
+		}
+		path = path[:0]
+		group := id
+		for {
+			if cached, ok := g.groupKeys[group]; ok {
+				group = cached
+				break
+			}
+			parent := g.parents[group]
+			if parent == "" {
+				break
+			}
+			path = append(path, group)
+			group = parent
+		}
+		for _, member := range path {
+			g.groupKeys[member] = group
+		}
+		g.groupKeys[id] = group
+	}
 }
 
 func (g *sessionRelations) resolve(self SessionRow, inputKey string, descendants bool) *SessionResolution {
