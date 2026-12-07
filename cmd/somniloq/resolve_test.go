@@ -75,20 +75,20 @@ func TestResolveTimeFlag_DayBoundaryAppliesOnlyToDateOnly(t *testing.T) {
 
 func TestBuildSessionFilter_SinceAfterUntil(t *testing.T) {
 	// Use dates far apart so TZ offset cannot invert the ordering.
-	_, err := buildSessionFilter("2027-01-01", "2026-01-01", "", config{}, dayBoundary{})
+	_, err := buildSessionFilter("2027-01-01", "2026-01-01", dayBoundary{})
 	if err == nil {
 		t.Error("expected error for since >= until, got nil")
 	}
 }
 
 func TestBuildSessionFilter_OrdersFractionalSecondsByInstant(t *testing.T) {
-	_, err := buildSessionFilterAt(time.Date(2026, 3, 29, 12, 0, 0, 0, time.UTC), "2026-03-28T10:00:37.1231Z", "2026-03-28T10:00:37.1235Z", "", config{}, dayBoundary{})
+	_, err := buildSessionFilterAt(time.Date(2026, 3, 29, 12, 0, 0, 0, time.UTC), "2026-03-28T10:00:37.1231Z", "2026-03-28T10:00:37.1235Z", dayBoundary{})
 	if err != nil {
 		t.Fatalf("ordered fractional-second range: %v", err)
 	}
 
 	for _, until := range []string{"2026-03-28T10:00:37.1230Z", "2026-03-28T10:00:37.1231Z", "2026-03-28T19:00:37.1231+09:00"} {
-		_, err := buildSessionFilterAt(time.Date(2026, 3, 29, 12, 0, 0, 0, time.UTC), "2026-03-28T10:00:37.1231Z", until, "", config{}, dayBoundary{})
+		_, err := buildSessionFilterAt(time.Date(2026, 3, 29, 12, 0, 0, 0, time.UTC), "2026-03-28T10:00:37.1231Z", until, dayBoundary{})
 		if err == nil {
 			t.Errorf("non-increasing range ending at %q was accepted", until)
 		}

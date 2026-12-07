@@ -181,8 +181,9 @@ func TestLoadConfigSymlinkBaseAndDuplicateInputs(t *testing.T) {
 	if c.DB != filepath.Join(canonicalReal, "history.db") || len(c.Inputs) != 2 || c.Inputs[0].Root != filepath.Join(canonicalReal, "logs") || c.Inputs[1].Source != core.SourceClaudeCode {
 		t.Fatalf("config = %+v", c)
 	}
-	if !reflect.DeepEqual(c.expandProject("old"), []string{"app", "old"}) {
-		t.Fatal("alias expansion lost")
+	want := core.SearchCandidates{Projects: []string{"app", "old"}}
+	if got := c.searchProjects("old"); !reflect.DeepEqual(got, want) {
+		t.Errorf("searchProjects(%q) = %+v, want %+v", "old", got, want)
 	}
 }
 

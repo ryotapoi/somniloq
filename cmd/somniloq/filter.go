@@ -7,14 +7,12 @@ import (
 	"github.com/ryotapoi/somniloq/internal/core"
 )
 
-// buildSessionFilter resolves the time flags and expands the --project value
-// through the config's alias groups, so callers cannot forget the expansion.
-func buildSessionFilter(since, until, project string, cfg config, boundary dayBoundary) (core.SessionFilter, error) {
-	return buildSessionFilterAt(time.Now().UTC(), since, until, project, cfg, boundary)
+func buildSessionFilter(since, until string, boundary dayBoundary) (core.SessionFilter, error) {
+	return buildSessionFilterAt(time.Now().UTC(), since, until, boundary)
 }
 
 // buildSessionFilterAt resolves the time flags using the supplied current time.
-func buildSessionFilterAt(now time.Time, since, until, project string, cfg config, boundary dayBoundary) (core.SessionFilter, error) {
+func buildSessionFilterAt(now time.Time, since, until string, boundary dayBoundary) (core.SessionFilter, error) {
 	var filter core.SessionFilter
 	if since != "" {
 		s, err := resolveTimeFlag(since, now, false, time.Local, boundary)
@@ -43,7 +41,6 @@ func buildSessionFilterAt(now time.Time, since, until, project string, cfg confi
 			return filter, fmt.Errorf("--since must be before --until")
 		}
 	}
-	filter.Projects = cfg.expandProject(project)
 	return filter, nil
 }
 

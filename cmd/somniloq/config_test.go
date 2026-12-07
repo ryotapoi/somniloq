@@ -23,25 +23,34 @@ func TestResolveDayBoundary_FlagOverridesConfig(t *testing.T) {
 	}
 }
 
-func TestExpandProject(t *testing.T) {
+func TestSearchProjects(t *testing.T) {
+	aliasPath := filepath.Join(t.TempDir(), "old-somniloq")
+	unaliasedPath := filepath.Join(filepath.Dir(aliasPath), "other")
 	cfg := config{ProjectAliases: map[string][]string{
-		"somniloq": {"Brimday", "old-somniloq"},
+		"somniloq": {"Brimday", aliasPath},
 	}}
+	group := core.SearchCandidates{
+		Projects:     []string{"somniloq", "Brimday"},
+		ProjectPaths: []string{aliasPath},
+	}
 
 	tests := []struct {
 		name    string
 		project string
-		want    []string
+		want    core.SearchCandidates
 	}{
-		{"empty means no filter", "", nil},
-		{"canonical name expands to the group", "somniloq", []string{"somniloq", "Brimday", "old-somniloq"}},
-		{"old name expands to the same group", "Brimday", []string{"somniloq", "Brimday", "old-somniloq"}},
-		{"unaliased name passes through", "other", []string{"other"}},
+		{"empty means no filter", "", core.SearchCandidates{}},
+		{"canonical name expands to the group", "somniloq", group},
+		{"old name expands to the same group", "Brimday", group},
+		{"old path expands to the same group", aliasPath, group},
+		{"partial alias passes through", "Brim", core.SearchCandidates{Projects: []string{"Brim"}}},
+		{"unaliased name passes through", "other", core.SearchCandidates{Projects: []string{"other"}}},
+		{"unaliased path passes through", unaliasedPath, core.SearchCandidates{Projects: []string{unaliasedPath}}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := cfg.expandProject(tt.project); !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("expandProject(%q) = %v, want %v", tt.project, got, tt.want)
+			if got := cfg.searchProjects(tt.project); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("searchProjects(%q) = %+v, want %+v", tt.project, got, tt.want)
 			}
 		})
 	}

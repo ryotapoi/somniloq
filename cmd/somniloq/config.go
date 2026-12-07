@@ -260,29 +260,14 @@ func parseDayBoundary(value string) (dayBoundary, error) {
 	return dayBoundary{offset: time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute}, nil
 }
 
-// expandProject resolves a --project value against the alias groups: when it
-// exactly equals a group's canonical name or one of its old names, the whole
-// group is returned so any of the names matches. Otherwise the value is
-// passed through unchanged. Exact equality keeps expansion predictable —
-// basename substring matching remains available for unaliased values.
-func (c config) expandProject(project string) []string {
-	if project == "" {
-		return nil
-	}
-	for canonical, oldNames := range c.ProjectAliases {
-		if project != canonical && !slices.Contains(oldNames, project) {
-			continue
-		}
-		return append([]string{canonical}, oldNames...)
-	}
-	return []string{project}
-}
-
 // searchProjects preserves full paths from an exact alias expansion separately
 // from the ordinary basename substring conditions.
 func (c config) searchProjects(project string) core.SearchCandidates {
+	if project == "" {
+		return core.SearchCandidates{}
+	}
 	for canonical, oldNames := range c.ProjectAliases {
-		if project == "" || (project != canonical && !slices.Contains(oldNames, project)) {
+		if project != canonical && !slices.Contains(oldNames, project) {
 			continue
 		}
 		var candidates core.SearchCandidates
@@ -295,5 +280,5 @@ func (c config) searchProjects(project string) core.SearchCandidates {
 		}
 		return candidates
 	}
-	return core.SearchCandidates{Projects: c.expandProject(project)}
+	return core.SearchCandidates{Projects: []string{project}}
 }

@@ -353,7 +353,7 @@
 
   根拠: `internal/core/db_sessions_projects.go:59-60`、`internal/core/db_messages_summary.go:61,73`、`internal/core/search_groups.go:143,180`、B2-r1-F13。
 
-- [ ] project の alias の一致規則を検索側の一つにまとめる
+- [x] project の alias の一致規則を検索側の一つにまとめる
 
   alias の一致条件が、使われない project フィルタ経路（expandProject）と検索（searchProjects）に二重に書かれている。前者の製品の呼び出し元は projects だけで、そこは常に空の値を渡すので何も返さない。開発者がコメントを信じて前者だけを直すと、実行されない経路を直して検索が変わったと誤解する。
 
