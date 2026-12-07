@@ -309,7 +309,7 @@
 
   根拠: `cmd/somniloq/show.go:338,345-350`、`internal/core/duration.go:17,22-28`、A2-r1-F2。
 
-- [ ] help の日別取得例を search の失敗で止まる形にする
+- [x] help の日別取得例を search の失敗で止まる形にする
 
   search と show の help にある POSIX sh の例は、search が失敗しても終了値 0 で終わる。例をそのまま自動実行に使い、DB の欠落、非対応の schema、設定の誤りなどで search が失敗すると、「その日の発言なし」と区別できず、空の日別記録を成功として扱う。2 つの help は同じ例を写しで持つ。
 

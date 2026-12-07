@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -64,6 +67,41 @@ func TestSubcommandHelpIsSelfContained(t *testing.T) {
 				if !strings.Contains(out, want) {
 					t.Errorf("%s help missing %q:\n%s", tt.name, want, out)
 				}
+			}
+		})
+	}
+}
+
+func TestDailyMessagesHelpExamplePreservesSearchFailure(t *testing.T) {
+	bin := t.TempDir()
+	somniloq := `#!/bin/sh
+case "$1" in
+  search) exit 37 ;;
+  *) printf 'unexpected somniloq command: %s\n' "$1" >&2; exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(bin, "somniloq"), []byte(somniloq), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"search", "show"} {
+		t.Run(name, func(t *testing.T) {
+			code, _, help := runSomniloqMain(t, t.TempDir(), name, "--help")
+			if code != 0 {
+				t.Fatalf("help exit code = %d, want 0:\n%s", code, help)
+			}
+			const start = "\nsh <<'SH'\n"
+			_, example, ok := strings.Cut(help, start)
+			body, _, closed := strings.Cut(example, "\nSH\n")
+			if !ok || !closed {
+				t.Fatalf("daily messages example missing from help:\n%s", help)
+			}
+			cmd := exec.Command("sh")
+			cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			cmd.Stdin = strings.NewReader(start + body + "\nSH\n")
+			out, err := cmd.CombinedOutput()
+			var failure *exec.ExitError
+			if !errors.As(err, &failure) || failure.ExitCode() != 37 || len(out) != 0 {
+				t.Fatalf("example should stop with search's exit status 37, got %v and output %q", err, out)
 			}
 		})
 	}

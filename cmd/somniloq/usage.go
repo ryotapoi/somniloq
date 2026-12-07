@@ -7,6 +7,20 @@ import (
 	"io"
 )
 
+const dailyMessagesHelpExample = `Selected day's original messages (POSIX sh; requires jq):
+  Selects all matching groups; explicit --limit caps the selection.
+  members includes the full group, including root-only members; matchedMembers contains candidates.
+  Full REFs contain no whitespace/glob characters. sort order becomes show's conversation order.
+  The example stops with search's exit status if search fails.
+  An empty selection skips show; the same period filters original messages.
+sh <<'SH'
+json=$(somniloq search --config default --since 2026-10-01 --until 2026-10-01 --format json) || exit
+set -- $(printf '%s\n' "$json" | jq -r '.items[].members[]' | sort -u)
+if [ "$#" -gt 0 ]; then
+  somniloq show --config default "$@" --since 2026-10-01 --until 2026-10-01 --format json
+fi
+SH`
+
 func setUsage(fs *flag.FlagSet, description, usage, details string) {
 	fs.Usage = func() {
 		fmt.Fprintf(fs.Output(), "%s\n\nUsage:\n  %s\n\nFlags:\n", description, usage)
