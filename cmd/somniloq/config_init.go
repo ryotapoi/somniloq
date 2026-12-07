@@ -171,30 +171,22 @@ Flags:`)
 	if code, err := checkDatabaseDestination(); code != 0 {
 		return code, err
 	}
-	file, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	configInfo, err := publishNewConfig(destination, resolvedDB, data)
 	if os.IsExist(err) {
 		fmt.Fprintf(errOut, "config destination already exists: %s\n", destination)
 		return 2, nil
 	}
 	if err != nil {
-		return 1, fmt.Errorf("create config: %w", err)
+		return 1, err
 	}
-	overlap, err := configIsDatabase(file, resolvedDB)
-	if err == nil && !overlap {
-		if _, writeErr := file.Write(data); writeErr != nil {
-			err = fmt.Errorf("write config: %w", writeErr)
-		}
-	}
-	closeErr := file.Close()
-	if overlap || err != nil || closeErr != nil {
+	// The filesystem can resolve differently spelled names to the same entry after the link.
+	overlap, err := configIsDatabase(configInfo, resolvedDB)
+	if overlap || err != nil {
 		if removeErr := os.Remove(destination); removeErr != nil {
-			return 1, fmt.Errorf("remove incomplete config: %w", removeErr)
+			return 1, fmt.Errorf("remove rejected config: %w", removeErr)
 		}
 		if err != nil {
 			return 1, err
-		}
-		if closeErr != nil {
-			return 1, fmt.Errorf("close config: %w", closeErr)
 		}
 		fmt.Fprintf(errOut, "database destination overlaps config path: %s\n", resolvedDB)
 		return 2, nil
@@ -203,4 +195,43 @@ Flags:`)
 		return 1, err
 	}
 	return 0, nil
+}
+
+func publishNewConfig(destination, database string, data []byte) (os.FileInfo, error) {
+	if _, err := os.Lstat(destination); err == nil {
+		return nil, os.ErrExist
+	} else if !os.IsNotExist(err) {
+		return nil, fmt.Errorf("check config destination: %w", err)
+	}
+
+	// A temporary name must be distinct from either destination even if its random suffix matches.
+	markers := 1
+	for markers == strings.Count(filepath.Base(destination), "~") || markers == strings.Count(filepath.Base(database), "~") {
+		markers++
+	}
+	pattern := ".somniloq-config-" + strings.Repeat("~", markers) + "*"
+	file, err := os.CreateTemp(filepath.Dir(destination), pattern)
+	if err != nil {
+		return nil, fmt.Errorf("stage config: %w", err)
+	}
+	defer os.Remove(file.Name())
+
+	_, writeErr := file.Write(data)
+	info, statErr := file.Stat()
+	closeErr := file.Close()
+	switch {
+	case writeErr != nil:
+		return nil, fmt.Errorf("write config: %w", writeErr)
+	case statErr != nil:
+		return nil, fmt.Errorf("stat config: %w", statErr)
+	case closeErr != nil:
+		return nil, fmt.Errorf("close config: %w", closeErr)
+	}
+	if err := os.Link(file.Name(), destination); err != nil {
+		if os.IsExist(err) {
+			return nil, err
+		}
+		return nil, fmt.Errorf("create config: %w", err)
+	}
+	return info, nil
 }

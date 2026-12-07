@@ -139,7 +139,7 @@ func loadConfig(nameOrPath string) (config, error) {
 	if err != nil {
 		return fail(&ConfigIOError{Err: fmt.Errorf("db: %w", err)})
 	}
-	sameFile, err := configIsDatabase(file, c.DB)
+	sameFile, err := configIsDatabase(fileInfo, c.DB)
 	if err != nil {
 		return fail(&ConfigIOError{Err: err})
 	}
@@ -191,17 +191,13 @@ func loadConfig(nameOrPath string) (config, error) {
 	return c, nil
 }
 
-func configIsDatabase(file *os.File, dbPath string) (bool, error) {
+func configIsDatabase(configInfo os.FileInfo, dbPath string) (bool, error) {
 	dbInfo, err := os.Stat(dbPath)
 	if os.IsNotExist(err) {
 		return false, nil
 	}
 	if err != nil {
 		return false, fmt.Errorf("stat database %s: %w", dbPath, err)
-	}
-	configInfo, err := file.Stat()
-	if err != nil {
-		return false, fmt.Errorf("stat config %s: %w", file.Name(), err)
 	}
 	return os.SameFile(configInfo, dbInfo), nil
 }
