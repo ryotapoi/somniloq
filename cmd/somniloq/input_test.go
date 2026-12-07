@@ -13,26 +13,19 @@ import (
 
 func testInputID(t *testing.T, db *core.DB, source core.Source) int64 {
 	t.Helper()
-	id, err := db.EnsureInput(core.Input{Source: source, Root: "/test/" + string(source)})
+	id, err := db.EnsureInput(core.Input{Source: source, Root: testInputRoot(source)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return id
 }
 
-func testREF(t *testing.T, db *core.DB, source core.Source, sessionID string) string {
-	t.Helper()
-	rows, err := db.LookupSessionsByID(sessionID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, r := range rows {
-		if r.Source == source {
-			return r.REF
-		}
-	}
-	t.Fatalf("missing session %s/%s", source, sessionID)
-	return ""
+func testInputRoot(source core.Source) string {
+	return "/test/" + string(source)
+}
+
+func testRootREF(source core.Source, sessionID string) string {
+	return core.RootREF(core.InputKey(source, testInputRoot(source)), source, sessionID)
 }
 
 func fixtureREF(source core.Source, id string) string {

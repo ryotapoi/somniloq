@@ -13,7 +13,7 @@ import (
 
 const cursorFixtureSessionID = "session-sample"
 
-func newCursorCrossCommandDB(t *testing.T, addAmbiguousSource bool) *core.DB {
+func newCursorCrossCommandDB(t *testing.T, addAmbiguousSource bool) (*core.DB, string) {
 	t.Helper()
 	db, err := core.OpenDB(":memory:")
 	if err != nil {
@@ -21,7 +21,7 @@ func newCursorCrossCommandDB(t *testing.T, addAmbiguousSource bool) *core.DB {
 	}
 	t.Cleanup(func() { db.Close() })
 
-	root := t.TempDir()
+	root := canonicalTestPath(t, t.TempDir())
 	path := filepath.Join(root, "project", "agent-transcripts", cursorFixtureSessionID, cursorFixtureSessionID+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatalf("MkdirAll: %v", err)
@@ -51,21 +51,22 @@ func newCursorCrossCommandDB(t *testing.T, addAmbiguousSource bool) *core.DB {
 			}
 		}
 	}
-	return db
+	ref := core.RootREF(core.InputKey(core.SourceCursorAgent, root), core.SourceCursorAgent, cursorFixtureSessionID)
+	return db, ref
 }
 
 func TestCursorFixture_CrossCommandReferenceContract(t *testing.T) {
 	t.Run("search list preserves unknown metadata and excludes it by time", func(t *testing.T) {
 		var out, errOut bytes.Buffer
-		db := newCursorCrossCommandDB(t, false)
-		ref := testREF(t, db, core.SourceCursorAgent, cursorFixtureSessionID)
+		db, ref := newCursorCrossCommandDB(t, false)
 		code, err := searchCmd([]string{"--format", "json"}, staticDB(db), config{}, &out, &errOut)
 		var page searchGroupJSON
 		if err != nil || code != 0 || json.Unmarshal(out.Bytes(), &page) != nil || page.Count != 1 || page.Items[0].REF != ref || page.Items[0].Project != nil || page.Items[0].StartedAt != nil || page.Items[0].LastAt != nil {
 			t.Fatalf("search list = %d, %v, %s", code, err, out.String())
 		}
 		out.Reset()
-		code, err = searchCmd([]string{"--format", "json", "--until", "2026-03-29"}, staticDB(newCursorCrossCommandDB(t, false)), config{}, &out, &errOut)
+		filteredDB, _ := newCursorCrossCommandDB(t, false)
+		code, err = searchCmd([]string{"--format", "json", "--until", "2026-03-29"}, staticDB(filteredDB), config{}, &out, &errOut)
 		if err != nil || code != 0 || json.Unmarshal(out.Bytes(), &page) != nil || page.Count != 0 {
 			t.Fatalf("time-filtered search list = %d, %v, %s", code, err, out.String())
 		}
@@ -73,8 +74,7 @@ func TestCursorFixture_CrossCommandReferenceContract(t *testing.T) {
 
 	t.Run("search keeps sources separate and includes unknown body times", func(t *testing.T) {
 		var out, errOut bytes.Buffer
-		db := newCursorCrossCommandDB(t, true)
-		cursorREF := testREF(t, db, core.SourceCursorAgent, cursorFixtureSessionID)
+		db, cursorREF := newCursorCrossCommandDB(t, true)
 		code, err := searchCmd([]string{"harmless"}, staticDB(db), config{}, &out, &errOut)
 		if err != nil || code != 0 {
 			t.Fatalf("searchCmd = %d, %v (stderr: %q)", code, err, errOut.String())
@@ -87,8 +87,7 @@ func TestCursorFixture_CrossCommandReferenceContract(t *testing.T) {
 
 	t.Run("show and projects expose the cursor session", func(t *testing.T) {
 		var out, errOut bytes.Buffer
-		db := newCursorCrossCommandDB(t, false)
-		ref := testREF(t, db, core.SourceCursorAgent, cursorFixtureSessionID)
+		db, ref := newCursorCrossCommandDB(t, false)
 		code, err := showCmd([]string{ref}, staticDB(db), config{}, &out, &errOut)
 		if err != nil || code != 0 || !strings.Contains(out.String(), "\t\\N\tPlan a harmless sample.") {
 			t.Fatalf("show = %d, %v, %q", code, err, out.String())
@@ -96,7 +95,8 @@ func TestCursorFixture_CrossCommandReferenceContract(t *testing.T) {
 
 		out.Reset()
 		errOut.Reset()
-		code, err = projectsCmd(nil, staticDB(newCursorCrossCommandDB(t, false)), config{}, &out, &errOut)
+		projectsDB, _ := newCursorCrossCommandDB(t, false)
+		code, err = projectsCmd(nil, staticDB(projectsDB), config{}, &out, &errOut)
 		if err != nil || code != 0 || out.String() != "\t1\n" {
 			t.Fatalf("projects = %d, %v, %q", code, err, out.String())
 		}

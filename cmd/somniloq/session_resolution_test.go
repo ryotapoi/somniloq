@@ -41,7 +41,7 @@ func newCrossSourceSessionTestDB(t *testing.T) *core.DB {
 func TestResolveSessionREFAcceptsCrossSourceRefs(t *testing.T) {
 	db := newCrossSourceSessionTestDB(t)
 	for _, source := range []core.Source{core.SourceClaudeCode, core.SourceCodex} {
-		ref := testREF(t, db, source, "same-id")
+		ref := testRootREF(source, "same-id")
 		resolved, code, err := resolveSessionREF(db, ref, nil)
 		if code != 0 || err != nil || resolved == nil || resolved.Self.REF != ref {
 			t.Fatalf("resolve: %d %v", code, err)
@@ -111,7 +111,7 @@ func TestSearchSessionFixtureAndOwnShow(t *testing.T) {
 
 func TestResolveSessionREFReadFailure(t *testing.T) {
 	db := newCrossSourceSessionTestDB(t)
-	ref := testREF(t, db, core.SourceCodex, "same-id")
+	ref := testRootREF(core.SourceCodex, "same-id")
 	db.Close()
 	var diagnostics bytes.Buffer
 	resolved, code, err := resolveSessionREF(db, ref, &diagnostics)

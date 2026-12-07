@@ -253,19 +253,6 @@ func (d *DB) GetSession(inputID int64, source Source, sessionID string) (*Sessio
 	return &r, nil
 }
 
-func (d *DB) LookupSessionsByID(sessionID string) ([]SessionRow, error) {
-	rows, err := d.execer().Query(sessionRowSelect+`
-		WHERE s.session_id = ?
-		GROUP BY s.input_id, s.source, s.identity
-		ORDER BY s.source ASC`,
-		sessionID,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("lookup sessions by ID: query: %w", err)
-	}
-	return scanSessionRows(rows, "lookup sessions by ID")
-}
-
 func (d *DB) LookupSessionREF(ref string) (*SessionRow, error) {
 	return d.lookupSessionREF(ref, sessionRowSelect)
 }
