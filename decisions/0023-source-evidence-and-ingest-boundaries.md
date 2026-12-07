@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0029-source-evidence-and-ingest-boundaries.md
 ---
 
 # ADR 0023: source の証拠に基づく取り込み境界

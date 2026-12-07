@@ -37,7 +37,7 @@
 
   根拠: `decisions/0002-go-formatter-goimports.md:34,43`、`docs/verification.md:32`、`.github/workflows/ci.yml:29`、D1-r1-F5。
 
-- [ ] Claude Code の直接親の照合を同じ会話の中に限る
+- [x] Claude Code の直接親の照合を同じ会話の中に限る
 
   一つのログファイルに複数の会話が混ざり、会話 A の Agent call と別の会話 B の tool_result が同じ tool_use_id を持つと、子会話の直接親が A に確定する。呼び出し結果を受け取っていない A の検索や `show --descendants` に、その子会話がエラーなく含まれる。わざと作らないと起きない。`docs/requirements.md:11` は直接親を明示的な証拠だけで決めるとしており、利用者は照合を同じ会話の中に限ると決めた。
 

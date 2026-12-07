@@ -29,9 +29,15 @@ type FileSnapshot struct {
 }
 
 // BuildSnapshots performs Claude-specific interpretation before storage writes.
-// Direct-parent candidates never cross a physical file or a path root boundary.
+// Direct-parent evidence pairs calls and results within one conversation and physical file.
+// A candidate child belongs to the physical file's path root.
 // Parent updates use an empty value to clear a parent and omit unobserved children.
 func (a Adapter) BuildSnapshots(root string, paths []string, importedAt string, expected map[string]*ingest.ImportState) ([]FileSnapshot, map[string]string, []error, []error) {
+	type toolCallKey struct {
+		identity  string
+		toolUseID string
+	}
+
 	sort.Strings(paths)
 	var files []FileSnapshot
 	var readErrors, diagnostics []error
@@ -55,8 +61,8 @@ func (a Adapter) BuildSnapshots(root string, paths []string, importedAt string, 
 			rootID = filepath.Base(filepath.Dir(filepath.Dir(path)))
 			agent = strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "agent-"), ".jsonl")
 		}
-		calls := map[string]map[string]bool{}
-		results := map[string][]string{}
+		calls := map[toolCallKey]bool{}
+		results := map[toolCallKey][]string{}
 		var offset int64
 		lineNumber := 0
 		_, err = ingest.ForEachLine(bytes.NewReader(data), -1, func(line []byte) error {
@@ -125,13 +131,11 @@ func (a Adapter) BuildSnapshots(root string, paths []string, importedAt string, 
 				_ = json.Unmarshal(rec.ToolUseResult, &result)
 				for _, block := range blocks {
 					if rec.Type == "assistant" && block.Type == "tool_use" && (block.Name == "Agent" || block.Name == "Task") && block.ID != "" {
-						if calls[block.ID] == nil {
-							calls[block.ID] = map[string]bool{}
-						}
-						calls[block.ID][identity] = true
+						calls[toolCallKey{identity: identity, toolUseID: block.ID}] = true
 					}
 					if rec.Type == "user" && block.Type == "tool_result" && block.ToolUseID != "" && result.AgentID != "" {
-						results[block.ToolUseID] = append(results[block.ToolUseID], result.AgentID)
+						key := toolCallKey{identity: identity, toolUseID: block.ToolUseID}
+						results[key] = append(results[key], result.AgentID)
 					}
 				}
 			}
@@ -147,8 +151,7 @@ func (a Adapter) BuildSnapshots(root string, paths []string, importedAt string, 
 			f.Diagnostics = f.Failures.Diagnostics
 		}
 		for call, agents := range results {
-			parents, ok := calls[call]
-			if !ok {
+			if !calls[call] {
 				continue
 			}
 			for _, childAgent := range agents {
@@ -156,9 +159,7 @@ func (a Adapter) BuildSnapshots(root string, paths []string, importedAt string, 
 				if candidates[child] == nil {
 					candidates[child] = map[string]bool{}
 				}
-				for parent := range parents {
-					candidates[child][parent] = true
-				}
+				candidates[child][call.identity] = true
 			}
 		}
 		files = append(files, f)

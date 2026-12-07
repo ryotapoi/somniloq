@@ -96,15 +96,18 @@ func TestPhysicalParentEvidenceBoundaries(t *testing.T) {
 	call := `{"type":"assistant","uuid":"call","sessionId":"r","message":{"role":"assistant","content":[{"type":"tool_use","id":"a","name":"Task"}]}}` + "\n"
 	result := `{"type":"user","uuid":"result","sessionId":"r","toolUseResult":{"agentId":"child"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"a"}]}}` + "\n"
 	child := `{"type":"user","uuid":"child","sessionId":"r","agentId":"child","message":{"role":"user","content":"prompt with agentId child"}}` + "\n"
+	otherCall := strings.ReplaceAll(call, `"sessionId":"r"`, `"sessionId":"other"`)
+	otherResult := strings.ReplaceAll(result, `"sessionId":"r"`, `"sessionId":"other"`)
 	for _, tc := range []struct {
-		name, root, sibling string
-		parent              bool
+		name, root, sibling, parent string
 	}{
-		{"Task duplicate evidence", call + result + result, "", true},
-		{"different physical file", call, result, false},
-		{"different call", call + strings.ReplaceAll(result, `"tool_use_id":"a"`, `"tool_use_id":"b"`), "", false},
-		{"different agent", call + strings.ReplaceAll(result, `"agentId":"child"`, `"agentId":"other"`), "", false},
-		{"text ID only", call + `{"type":"user","uuid":"text","sessionId":"r","message":{"role":"user","content":"agentId child"}}` + "\n", "", false},
+		{"Task duplicate evidence", call + result + result, "", "r"},
+		{"different conversation", call + otherResult, "", ""},
+		{"reused call ID", call + otherResult + otherCall, "", "other"},
+		{"different physical file", call, result, ""},
+		{"different call", call + strings.ReplaceAll(result, `"tool_use_id":"a"`, `"tool_use_id":"b"`), "", ""},
+		{"different agent", call + strings.ReplaceAll(result, `"agentId":"child"`, `"agentId":"other"`), "", ""},
+		{"text ID only", call + `{"type":"user","uuid":"text","sessionId":"r","message":{"role":"user","content":"agentId child"}}` + "\n", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -144,8 +147,12 @@ func TestPhysicalParentEvidenceBoundaries(t *testing.T) {
 				t.Fatal("missing child")
 			}
 			parent, observed := updates[`["r","child"]`]
-			if observed != tc.parent || (observed && parent != `["r"]`) {
-				t.Fatalf("child parent=%q observed=%t, want parent observed=%t", parent, observed, tc.parent)
+			if tc.parent == "" {
+				if observed {
+					t.Fatalf("child parent=%q, want no parent update", parent)
+				}
+			} else if want := ingest.Identity(tc.parent); !observed || parent != want {
+				t.Fatalf("child parent=%q observed=%t, want %q", parent, observed, want)
 			}
 		})
 	}

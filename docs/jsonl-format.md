@@ -6,7 +6,7 @@
 
 root は `<project-dir>/<session-id>.jsonl`、子は同じ project 内の `<root-session-id>/subagents/agent-<agent-id>.jsonl`。子の path は root 所属を示し、直接親を示さない。各物理行は `type` を持つ JSON object。会話は `user` / `assistant` の `message.content` の string または text block 配列で、`uuid`、`sessionId`、`timestamp` などの record field を持つ。text と tool result/use は同じ record に共存できる。
 
-直接親を示すには、同一物理親ファイルの Agent/Task `tool_use.id`、対応する `tool_result.tool_use_id`、record-level `toolUseResult.agentId` と子の agent ID の一致が必要。`fork-context-ref` は未取得の文脈への参照であり、本文自体ではない。子の最初の prompt や `parentUuid` だけでは直接親を確定しない。
+直接親を示すには、同一物理親ファイルの同じ会話内で Agent/Task の `tool_use.id` と `tool_result.tool_use_id` が一致し、その結果の record-level `toolUseResult.agentId` が子の agent ID と一致する必要がある。親の会話は root ファイルでは `sessionId`、物理 subagent ファイルでは path の root ID と agent ID の組で識別する。`fork-context-ref` は未取得の文脈への参照であり、本文自体ではない。子の最初の prompt や `parentUuid` だけでは直接親を確定しない。
 
 ## Codex
 
