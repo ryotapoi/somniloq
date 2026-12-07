@@ -113,7 +113,8 @@ func showCmd(args []string, openDB func() (*core.DB, error), cfg config, out, er
 		sessions := []core.SessionRow{}
 		seen := map[string]bool{}
 		for _, ref := range fs.Args() {
-			resolved, err := resolver.Resolve(ref, *f.descendants)
+			expandDescendants := *f.descendants && !seen[ref]
+			resolved, err := resolver.Resolve(ref, expandDescendants)
 			if err != nil {
 				var re *core.REFError
 				if errors.As(err, &re) {
@@ -129,7 +130,7 @@ func showCmd(args []string, openDB func() (*core.DB, error), cfg config, out, er
 				fmt.Fprintln(errOut, diagnostic)
 			}
 			selected := []core.SessionRow{resolved.Self}
-			if *f.descendants {
+			if expandDescendants {
 				selected = resolved.Descendants
 			}
 			for _, session := range selected {

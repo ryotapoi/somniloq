@@ -545,7 +545,7 @@
 
   根拠: `cmd/somniloq/show.go:119,192-206,227`、`internal/core/db_messages_summary.go:70-106`、A2-r1-F7。
 
-- [ ] show の子孫展開で、既に選んだ REF の部分木を展開し直さない
+- [x] show の子孫展開で、既に選んだ REF の部分木を展開し直さない
 
   show は REF ごとに全子孫を新しく展開し、重複の除去は展開の後に行う。長い親子の鎖の REF をすべて渡して `--descendants` を付けると、展開とコピーが REF 数の二乗の半分に増える。`--descendants` が子孫を含めるので、普通は全 REF を並べる理由はない。
 
