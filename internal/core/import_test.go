@@ -12,6 +12,7 @@ import (
 
 	"github.com/ryotapoi/somniloq/internal/ingest"
 	"github.com/ryotapoi/somniloq/internal/ingest/claudecode"
+	"github.com/ryotapoi/somniloq/internal/ingest/cursoragent"
 )
 
 type failingFileAdapter struct {
@@ -25,7 +26,7 @@ func (a *failingFileAdapter) ScanFiles(string) ([]string, []error) {
 	return a.files, nil
 }
 
-func (a *failingFileAdapter) ProcessFile(_ ingest.NewImportTransaction, path string, _ int64, _ string) (ingest.ProcessResult, error) {
+func (a *failingFileAdapter) ProcessFile(_ cursoragent.NewImportTransaction, path string, _ int64, _ string) (ingest.ProcessResult, error) {
 	a.processed = append(a.processed, path)
 	if path == a.failPath {
 		return ingest.ProcessResult{}, a.failErr

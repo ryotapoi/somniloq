@@ -21,7 +21,7 @@ import (
 
 // The adapter boundaries let separate processes pause without shipping hooks.
 type pausedImportAdapter struct {
-	ingest.FileAdapter
+	cursorFileAdapter
 	phase string
 	wait  func()
 }
@@ -30,16 +30,16 @@ func (a pausedImportAdapter) ScanFiles(root string) ([]string, []error) {
 	if a.phase == "full" {
 		a.wait() // The helper has committed an explicit deletion before rebuilding.
 	}
-	return a.FileAdapter.ScanFiles(root)
+	return a.cursorFileAdapter.ScanFiles(root)
 }
 
-func (a pausedImportAdapter) ProcessFile(newTx ingest.NewImportTransaction, path string, offset int64, at string) (ingest.ProcessResult, error) {
+func (a pausedImportAdapter) ProcessFile(newTx cursoragent.NewImportTransaction, path string, offset int64, at string) (ingest.ProcessResult, error) {
 	if a.phase == "before" {
 		a.wait() // core has selected the old offset, but has not begun saving.
 	}
 	if a.phase == "after" {
 		original := newTx
-		newTx = func() (ingest.ImportTransaction, error) {
+		newTx = func() (cursoragent.ImportTransaction, error) {
 			tx, err := original()
 			if err == nil {
 				a.wait() // The transaction has validated its state snapshot.
@@ -47,7 +47,7 @@ func (a pausedImportAdapter) ProcessFile(newTx ingest.NewImportTransaction, path
 			return tx, err
 		}
 	}
-	return a.FileAdapter.ProcessFile(newTx, path, offset, at)
+	return a.cursorFileAdapter.ProcessFile(newTx, path, offset, at)
 }
 
 type concurrentImportOutcome struct {
@@ -68,7 +68,7 @@ func TestConcurrentImportProcess(t *testing.T) {
 	importSourceSpecs = []importSourceSpec{{
 		ImportSourceCursorAgent,
 		func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error) {
-			adapter := pausedImportAdapter{FileAdapter: cursoragent.NewAdapter(), phase: phase, wait: func() {
+			adapter := pausedImportAdapter{cursorFileAdapter: cursoragent.NewAdapter(), phase: phase, wait: func() {
 				fmt.Println("ready")
 				var signal [1]byte
 				_, err := io.ReadFull(os.Stdin, signal[:])

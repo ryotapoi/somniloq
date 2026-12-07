@@ -99,12 +99,6 @@ type Adapter interface {
 	ScanFiles(rootDir string) (files []string, errs []error)
 }
 
-// FileAdapter imports one file at a time using incremental cursors.
-type FileAdapter interface {
-	Adapter
-	ProcessFile(newTransaction NewImportTransaction, path string, offset int64, importedAt string) (ProcessResult, error)
-}
-
 // Identity encodes the source identity without HTML escaping or whitespace.
 func Identity(parts ...string) string {
 	var b bytes.Buffer

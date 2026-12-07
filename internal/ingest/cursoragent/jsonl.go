@@ -31,8 +31,19 @@ func classifyLine(line []byte, sessionID, path string, lineNumber int) (*ingest.
 	if len(trimmed) == 0 {
 		return nil, false, nil
 	}
-	record, err := parseRecord(trimmed)
-	if err != nil {
+	// Struct field matching would let a differently cased key override type.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &fields); err != nil {
+		return nil, false, err
+	}
+	if rawType := fields["type"]; len(rawType) > 0 && rawType[0] == '"' {
+		var recordType string
+		if json.Unmarshal(rawType, &recordType) == nil && recordType == "turn_ended" {
+			return nil, false, nil
+		}
+	}
+	var record rawRecord
+	if err := json.Unmarshal(trimmed, &record); err != nil {
 		return nil, false, err
 	}
 	if record.Role != "user" && record.Role != "assistant" {
@@ -45,15 +56,7 @@ func classifyLine(line []byte, sessionID, path string, lineNumber int) (*ingest.
 	return normalized, strings.TrimSpace(normalized.Message.Content) != "", nil
 }
 
-func parseRecord(line []byte) (*rawRecord, error) {
-	var record rawRecord
-	if err := json.Unmarshal(line, &record); err != nil {
-		return nil, err
-	}
-	return &record, nil
-}
-
-func normalizeRecord(record *rawRecord, sessionID, path string, lineNumber int) (*ingest.NormalizedRecord, error) {
+func normalizeRecord(record rawRecord, sessionID, path string, lineNumber int) (*ingest.NormalizedRecord, error) {
 	var envelope messageEnvelope
 	if err := json.Unmarshal(record.Message, &envelope); err != nil {
 		return nil, err

@@ -179,7 +179,7 @@ func (r *ImportResult) addUnparsedDiagnostics(diagnostics []error) {
 	r.UnparsedDiagnostics = append(r.UnparsedDiagnostics, diagnostics...)
 }
 
-func importFiles(db *DB, inputID int64, adapter ingest.FileAdapter, files []string, importedAt string, result *ImportResult) {
+func importFiles(db *DB, inputID int64, adapter cursorFileAdapter, files []string, importedAt string, result *ImportResult) {
 	for _, path := range files {
 		state, err := db.GetImportState(inputID, path)
 		if err != nil {
@@ -209,7 +209,7 @@ func importFiles(db *DB, inputID int64, adapter ingest.FileAdapter, files []stri
 			}
 		}
 
-		newTransaction := func() (ingest.ImportTransaction, error) {
+		newTransaction := func() (cursoragent.ImportTransaction, error) {
 			tx, err := db.Begin()
 			if err != nil {
 				return nil, err
@@ -247,7 +247,7 @@ var timeNow = func() string {
 	return time.Now().UTC().Format(time.RFC3339)
 }
 
-func importCursorInput(db *DB, inputID int64, root string, adapter ingest.FileAdapter, importedAt string, full bool) (*ImportResult, error) {
+func importCursorInput(db *DB, inputID int64, root string, adapter cursorFileAdapter, importedAt string, full bool) (*ImportResult, error) {
 	if full {
 		return replaceCursorInput(db, inputID, root, adapter, importedAt)
 	}
@@ -261,7 +261,7 @@ type cursorFullTx struct{ importTx }
 func (cursorFullTx) Commit() error   { return nil }
 func (cursorFullTx) Rollback() error { return nil }
 
-func replaceCursorInput(db *DB, inputID int64, rootDir string, adapter ingest.FileAdapter, importedAt string) (*ImportResult, error) {
+func replaceCursorInput(db *DB, inputID int64, rootDir string, adapter cursorFileAdapter, importedAt string) (*ImportResult, error) {
 	files, scanErrs := adapter.ScanFiles(rootDir)
 	transcripts, pathErrs := collectCursorTranscripts(files)
 	result := &ImportResult{FilesScanned: len(files), Errors: append(scanErrs, pathErrs...)}
@@ -291,7 +291,7 @@ func replaceCursorInput(db *DB, inputID int64, rootDir string, adapter ingest.Fi
 	if err := deleteInputData(tx, inputID); err != nil {
 		return fail(fmt.Errorf("%s: delete: %w", rootDir, err))
 	}
-	newTransaction := func() (ingest.ImportTransaction, error) {
+	newTransaction := func() (cursoragent.ImportTransaction, error) {
 		return cursorFullTx{importTx{tx: tx, inputID: inputID}}, nil
 	}
 	for _, path := range files {

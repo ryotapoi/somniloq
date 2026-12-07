@@ -17,6 +17,13 @@ type Adapter struct{}
 
 func NewAdapter() Adapter { return Adapter{} }
 
+type ImportTransaction interface {
+	ingest.ImportTransaction
+	LastCursorBodyNumber(sessionID string) (int, error)
+}
+
+type NewImportTransaction func() (ImportTransaction, error)
+
 func (Adapter) ScanFiles(rootDir string) ([]string, []error) {
 	return ingest.ScanFilesRecursive(rootDir, func(path string, isDir bool) bool {
 		rel, err := filepath.Rel(rootDir, path)
@@ -38,13 +45,27 @@ func (Adapter) ScanFiles(rootDir string) ([]string, []error) {
 	})
 }
 
-func (Adapter) ProcessFile(newTransaction ingest.NewImportTransaction, path string, offset int64, importedAt string) (ingest.ProcessResult, error) {
+func (Adapter) ProcessFile(newTransaction NewImportTransaction, path string, offset int64, importedAt string) (ingest.ProcessResult, error) {
 	sessionID, err := SessionIDFromPath(path)
 	if err != nil {
 		return ingest.ProcessResult{}, err
 	}
 	h := &fileHandler{sessionID: sessionID, importedAt: importedAt}
-	return ingest.ProcessJSONL(newTransaction, ingest.SourceCursorAgent, h, path, offset, importedAt)
+	return ingest.ProcessJSONL(func() (ingest.ImportTransaction, error) {
+		tx, err := newTransaction()
+		if err != nil {
+			return nil, err
+		}
+		if offset > 0 {
+			lastNumber, err := tx.LastCursorBodyNumber(sessionID)
+			if err != nil {
+				tx.Rollback()
+				return nil, fmt.Errorf("read last saved message number: %w", err)
+			}
+			h.bodyNumber = max(h.bodyNumber, lastNumber)
+		}
+		return tx, nil
+	}, ingest.SourceCursorAgent, h, path, offset, importedAt)
 }
 
 // SessionIDFromPath extracts the session ID from an accepted transcript path.

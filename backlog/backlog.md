@@ -483,7 +483,7 @@
 
   根拠: `internal/ingest/codex/adapter.go:93-106`、`internal/ingest/codex/group.go:166-176`、`internal/ingest/persist.go:15`、C3-r1-F2。
 
-- [ ] Cursor Agent の turn_ended 行を発言として扱わない
+- [x] Cursor Agent の turn_ended 行を発言として扱わない
 
   Cursor Agent の行の読み取りは type を持たず、role だけで発言かを判定する。turn_ended の行に既知の role と本文が付くと発言として保存され、会話本文でないイベントが show・search に出て、以後の発言番号が一つずつずれる。Cursor Agent の形式が変わったときに起きる。
 

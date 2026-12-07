@@ -67,7 +67,7 @@ func (a cursorFullFailureAdapter) ScanFiles(root string) ([]string, []error) {
 	return a.Adapter.ScanFiles(root)
 }
 
-func (a cursorFullFailureAdapter) ProcessFile(newTx ingest.NewImportTransaction, path string, offset int64, at string) (ingest.ProcessResult, error) {
+func (a cursorFullFailureAdapter) ProcessFile(newTx cursoragent.NewImportTransaction, path string, offset int64, at string) (ingest.ProcessResult, error) {
 	if a.beforeProcess != nil {
 		a.beforeProcess(path)
 	}

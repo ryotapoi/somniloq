@@ -37,7 +37,7 @@ func TestImport_CursorAgentSkipsFileAfterReadingConcurrentAppend(t *testing.T) {
 		must(t, closeErr)
 	}
 	appendLine(`{"role":"assistant","message":{"content":[{"type":"text","text":"second"}]}}`)
-	adapter := pausedImportAdapter{FileAdapter: cursoragent.NewAdapter(), phase: "before", wait: func() {
+	adapter := pausedImportAdapter{cursorFileAdapter: cursoragent.NewAdapter(), phase: "before", wait: func() {
 		appendLine(`{"role":"user","message":{"content":[{"type":"text","text":"third"}]}}`)
 	}}
 	result, err := importCursorInput(db, inputID, root, adapter, "2026-03-28T15:01:00Z", false)
@@ -246,4 +246,87 @@ func TestImport_CursorAgentFixtureAndIncrementalContracts(t *testing.T) {
 		t.Fatalf("shrunken Import failed: %v", err)
 	}
 	assertSaved("shrink/reprocess", want)
+}
+
+func TestImport_CursorAgentTurnEnded(t *testing.T) {
+	const (
+		first  = `{"role":"user","message":{"content":[{"type":"text","text":"first"}]}}`
+		event  = `{"type":"turn_ended","role":"assistant","message":{"content":[{"type":"text","text":"event"}]}}`
+		second = `{"type":"unknown","role":"assistant","message":{"content":[{"type":"text","text":"second"}]}}`
+		third  = `{"type":123,"role":"user","message":{"content":[{"type":"text","text":"third"}]}}`
+	)
+	prefix := strings.Join([]string{first, event, second, ""}, "\n")
+	tail := "{\"type\":\"turn_ended\",\"role\":42,\"message\":false}\n" + third + "\n"
+	for _, legacy := range []bool{false, true} {
+		t.Run(fmt.Sprintf("legacy=%t", legacy), func(t *testing.T) {
+			db := testDB(t)
+			root := testTempDir(t)
+			path := writeCursorFullFixture(t, root, "session", "unused")
+			eventOnly := writeCursorFullFixture(t, root, "event-only", "unused")
+			must(t, os.WriteFile(eventOnly, []byte(event+"\n"), 0o644))
+			seed := prefix
+			if legacy {
+				// Hide the event type without changing the byte offsets so the
+				// seed matches what an older importer stored from this prefix.
+				seed = strings.Replace(prefix, `"type":"turn_ended"`, `"xxxx":"turn_ended"`, 1)
+			}
+			must(t, os.WriteFile(path, []byte(seed), 0o644))
+			opts := ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSourceCursorAgent}
+			runImport := func(wantImported, wantSkipped int) {
+				t.Helper()
+				result, err := Import(db, opts)
+				must(t, err)
+				if result.FilesImported != wantImported || result.FilesSkipped != wantSkipped || len(result.Errors) != 0 || result.UnparsedLines != 0 || len(result.UnparsedDiagnostics) != 0 {
+					t.Fatalf("import = %+v, want %d imported, %d skipped, no errors or diagnostics", result, wantImported, wantSkipped)
+				}
+			}
+			type body struct {
+				content      string
+				number, line int
+			}
+			assertBody := func(want ...body) {
+				t.Helper()
+				var sessionCount int
+				must(t, db.db.QueryRow(`SELECT COUNT(*) FROM sessions`).Scan(&sessionCount))
+				if sessionCount != 1 {
+					t.Errorf("session count = %d, want one conversation", sessionCount)
+				}
+				rows, err := db.db.Query(`SELECT uuid, content, number, origin_line FROM messages ORDER BY origin_line`)
+				must(t, err)
+				defer rows.Close()
+				var got []body
+				for rows.Next() {
+					var message body
+					var uuid string
+					must(t, rows.Scan(&uuid, &message.content, &message.number, &message.line))
+					sum := sha256.Sum256([]byte(fmt.Sprintf("%s\x00%s\x00%d", SourceCursorAgent, path, message.line)))
+					if expected := fmt.Sprintf("cursor_agent:%x", sum); uuid != expected {
+						t.Errorf("line %d UUID = %s, want %s", message.line, uuid, expected)
+					}
+					got = append(got, message)
+				}
+				must(t, rows.Err())
+				if !reflect.DeepEqual(got, want) {
+					t.Errorf("body = %+v, want %+v", got, want)
+				}
+			}
+			want := []body{{"first", 1, 1}, {"second", 2, 3}}
+			if legacy {
+				want = []body{{"first", 1, 1}, {"event", 2, 2}, {"second", 3, 3}}
+			}
+			runImport(2, 0)
+			assertBody(want...)
+
+			must(t, os.WriteFile(path, []byte(prefix+tail), 0o644))
+			want = append(want, body{"third", len(want) + 1, 5})
+			runImport(2, 0)
+			assertBody(want...)
+			runImport(1, 1)
+			assertBody(want...)
+
+			opts.Full = true
+			runImport(2, 0)
+			assertBody(body{"first", 1, 1}, body{"second", 2, 3}, body{"third", 3, 5})
+		})
+	}
 }

@@ -9,7 +9,20 @@ import (
 	"github.com/ryotapoi/somniloq/internal/ingest/cursoragent"
 )
 
-func importCursorFiles(db *DB, inputID int64, rootDir string, adapter ingest.FileAdapter, importedAt string) (*ImportResult, error) {
+type cursorFileAdapter interface {
+	ingest.Adapter
+	ProcessFile(newTransaction cursoragent.NewImportTransaction, path string, offset int64, importedAt string) (ingest.ProcessResult, error)
+}
+
+func (t importTx) LastCursorBodyNumber(sessionID string) (int, error) {
+	var number int
+	err := t.tx.QueryRow(`SELECT COALESCE(MAX(number), 0) FROM messages
+		WHERE input_id=? AND source=? AND identity=? AND membership='body'`,
+		t.inputID, SourceCursorAgent, rootIdentity(sessionID)).Scan(&number)
+	return number, err
+}
+
+func importCursorFiles(db *DB, inputID int64, rootDir string, adapter cursorFileAdapter, importedAt string) (*ImportResult, error) {
 	files, scanErrs := adapter.ScanFiles(rootDir)
 	transcripts, pathErrs := collectCursorTranscripts(files)
 	result := &ImportResult{FilesScanned: len(files), Errors: append(scanErrs, pathErrs...)}

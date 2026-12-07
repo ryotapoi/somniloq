@@ -48,6 +48,8 @@ import は通常・`--full` や source を問わず、正規化した DB パス�
 
 Cursor Agent で同じ入力の同じ session ID に複数の transcript path があると、session ID と各 path をエラーに表示します。ファイルが消えても DB に残っている path は照合に使います。差分取り込みは競合した会話を変更せず、他の会話を処理します。競合で `--full` が失敗すると、対象入力全体が保持されます。旧版で複数の transcript が混在した場合は、元ログを退避し、その会話について保存済みの由来のうち一つだけを入力に残してから、対象入力を `--full` で再構築します。
 
+Cursor Agent の取り込みは `turn_ended` を除外します。旧版がこのイベントを発言として保存した場合は、元ログが残っていることを確認し、`import --source cursor-agent --input PATH --full` で保存済みのイベントを取り除き、発言番号を振り直します。
+
 Codex の取り込みは rollout の本人会話と継承文脈を区別する。最初の有効な session metadata で本人を固定し、明示された直接親 ID は親が後着しても保持する。text block、元 path・物理行、元の発言日時（未知を含む）、1 始まりの発言番号を保存する。同じ本人の複数 rollout は相対 path・物理行順に並べ、前方の内容が変われば差分取り込みでも順序を再構築する。子本人の完全 REF を指定すればその会話を読める。show は元の発言番号と原文 blocks を返します。
 
 新しい DB は schema revision 2。v0.14 の DB を使うには、検索・表示や `--full` の前に、その DB を指定している同じ設定で `somniloq import --config NAME_OR_PATH` を実行する。旧履歴があるときは、変換前のコピーを `<db>.pre-v0.15.0` に作り、同名のファイルがあれば停止する。以前の root-only revision 1 など非対応の形式では、新しい DB に元ログを取り込む。読み取りコマンドは未存在の DB を拒否する。

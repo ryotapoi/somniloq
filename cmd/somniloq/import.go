@@ -38,6 +38,8 @@ Notes:
   session and continues with others. A conflicting --full leaves the input unchanged.
   If an older import mixed paths, back up the logs, keep exactly one previously imported
   transcript for that session in the input, then run --full on the input.
+  Cursor Agent skips turn_ended records. To remove events saved by an older import and
+  rebuild message numbers, check the original logs and use --source cursor-agent --input PATH --full.
   Codex rebuilds each changed owner across present rollouts, retaining saved records from missing
   rollouts in differential mode. Messages are ordered by relative path and physical line.
   Matching payload IDs deduplicate only identical role, text blocks, and raw timestamp; conflicts fail the group.
