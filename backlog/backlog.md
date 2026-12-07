@@ -253,7 +253,7 @@
 
   根拠: `scripts/update-third-party-notices.py:126`、D1-r1-F4。
 
-- [ ] 通知の生成で go.work の置換を使わない
+- [x] 通知の生成で go.work の置換を使わない
 
   スクリプトは子プロセスの GOWORK を指定せず、置換があれば置換先のディレクトリからライセンス文を読み、見出しには置換前の版を書く。go-licenses も同じ workspace で解決する。gitignore された go.work で依存を別ライセンスのローカル fork に置換したまま再生成すると、公開版の版名で fork のライセンス文の通知がエラーなく作られる。
 

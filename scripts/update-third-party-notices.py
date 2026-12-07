@@ -26,8 +26,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="fail if notices need updating")
     args = parser.parse_args()
-    subprocess.run(["go", "mod", "download"], cwd=ROOT, check=True)
-    requirements = json.loads(run("go", "mod", "edit", "-json"))["Require"]
+    env = {**os.environ, "GOWORK": "off"}
+    subprocess.run(["go", "mod", "download"], cwd=ROOT, check=True, env=env)
+    requirements = json.loads(run("go", "mod", "edit", "-json", env=env))["Require"]
     modules = {}
     notices = {}
     source_notice_patterns = {
@@ -38,18 +39,18 @@ def main():
 
     for requirement in requirements:
         name = requirement["Path"]
-        modules[name] = json.loads(run("go", "list", "-m", "-json", name))
+        modules[name] = json.loads(run("go", "list", "-m", "-json", name, env=env))
         notices[name + "/LICENSE"] = (Path(modules[name]["Dir"]) / "LICENSE").read_text(encoding="utf-8")
 
     with tempfile.TemporaryDirectory(prefix="somniloq-notices-") as temporary:
         for target in TARGETS:
             goos, goarch = target.split("/")
+            target_env = {**env, "GOOS": goos, "GOARCH": goarch, "CGO_ENABLED": "0"}
             destination = Path(temporary) / goos / goarch
             subprocess.run(
                 ["go-licenses", "save", "./cmd/somniloq", "--ignore",
                  "github.com/ryotapoi/somniloq", "--save_path", str(destination)],
-                cwd=ROOT, check=True,
-                env={**os.environ, "GOOS": goos, "GOARCH": goarch, "CGO_ENABLED": "0"},
+                cwd=ROOT, check=True, env=target_env,
             )
             for path in sorted(destination.rglob("*")):
                 if path.is_file():
@@ -59,7 +60,7 @@ def main():
                 "go", "list", "-deps", "-f",
                 '{{if .Module}}{{range .GoFiles}}{{$.Module.Path}}{{"\\t"}}{{$.Dir}}/{{.}}{{"\\n"}}{{end}}{{end}}',
                 "./cmd/somniloq",
-                env={**os.environ, "GOOS": goos, "GOARCH": goarch, "CGO_ENABLED": "0"},
+                env=target_env,
             )
             for source in sources.splitlines():
                 name, _, filename = source.partition("\t")
@@ -93,7 +94,7 @@ def main():
             )
         )
 
-    goroot = Path(run("go", "env", "GOROOT").strip())
+    goroot = Path(run("go", "env", "GOROOT", env=env).strip())
     # Homebrew installs LICENSE beside libexec rather than inside GOROOT.
     go_license = goroot / "LICENSE"
     if not go_license.is_file():
@@ -111,7 +112,7 @@ def main():
         "ライセンス原文は以下に保持しています。\n\n"
         "生成: scripts/update-third-party-notices.py (go-licenses v2.0.1)\n"
         "収集対象: " + ", ".join(TARGETS) + "\n"
-        "Go: " + run("go", "env", "GOVERSION").strip() + "\n\n"
+        "Go: " + run("go", "env", "GOVERSION", env=env).strip() + "\n\n"
         "依存モジュール:\n" + "".join(
             name + " " + modules[name]["Version"] + "\n" for name in sorted(modules)
         )
