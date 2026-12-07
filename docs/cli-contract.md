@@ -16,13 +16,15 @@ REF は `slq1:INPUT_KEY:SOURCE:BASE64URL_IDENTITY`。Base64 は padding なし R
 
 `search` と `show` は既定 TSV、JSON は UTF-8 object で、同じ envelope `{items,total,count,limit,offset,hasMore,nextOffset}` を使う。totalはfilter後page前、countはitems数、limitは無制限null、nextOffsetは続きがあればoffset+count、なければnull。limit=0ではhasMoreはoffset<total、nextOffset=null（進まないpageを自動反復しない）。末尾超過もtotalを返す。件数と items は同じ read transaction で取得する。
 
-一覧既定は全件（limit=null）、明示limitだけが上限。offsetのみでは整列済み結果の残り全件を返す。last既知の降順→未知は最後→まとまりkey辞書順。詳細/showは既定無制限。詳細は会話REF辞書順→番号→箇所。showは指定した REF の順序。表示日時は既知raw値、不正rawはそのまま、未知null。blocks は空の配列でも `[]`、booleanとintegerは型を保つ。`search` と `show` の JSON item は以下の全 field を常に持ち、省略しない。
+一覧既定は全件（limit=null）、明示limitだけが上限。offsetのみでは整列済み結果の残り全件を返す。last既知の降順→未知は最後→まとまりkey辞書順。詳細/showは既定無制限。詳細は会話REF辞書順→番号→箇所。showは指定した REF の順序。blocks は空の配列でも `[]`、booleanとintegerは型を保つ。`search` と `show` の JSON item は以下の全 field を常に持ち、省略しない。
 
 | item | fields |
 | --- | --- |
 | 一覧 | ref, input（canonical root。保存済み旧履歴の予約入力では null）, source, project（root値またはnull）, title（root値またはnull）, startedAt, lastAt, importedAt（membersの最大）, members（REF配列）, matchedMembers（REF配列）, memberCount |
 | 一致箇所 | ref, messageNumber, occurrenceNumber, role, timestamp, startByte, endByte, patternIndexes, matchText, lineText |
 | show発言 | ref, messageNumber, role, timestamp, text, blocks（連結前text配列）, parentRef（確定し存在する親またはnull）, rootRef（所属rootが存在する場合のREFまたはnull） |
+
+一覧の `startedAt` と `lastAt` は、まとまり内の発言日時のうち時刻として解釈できるものだけを集約し、それぞれ最も早い時刻と最も遅い時刻の元の文字列を返す。不正な日時文字列しかない場合など、解釈できる時刻が一つもなければ両方 `null` になる。詳細検索と `show` の発言ごとの `timestamp` は、不正な日時文字列も含めて元の文字列を返し、日時が未知の場合は `null` を返す。
 
 `messageNumber` は本人原文の1始まり番号で `show` と詳細検索に共通する。本文全体が空または空白だけの発言は保存せず、番号も持たない。旧 DB から変換した発言は保存済みの番号を保ち、本文全体を一つの block として返す。`occurrenceNumber` は同一発言内の1始まり番号。`startByte` / `endByte` は原文 text 内の UTF-8 byte の半開区間 `[startByte,endByte)` で、`matchText` を切り出せる。`patternIndexes` は pattern 列の1始まり番号の配列。位置引数の pattern があれば先頭に置き、その後に `-e` を指定順で並べる。`-e` だけの場合も最初は1となる。
 
