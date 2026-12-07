@@ -195,16 +195,6 @@
 
   根拠: `internal/ingest/cursoragent/adapter.go:18-22`、`internal/ingest/scan.go:14-43`、`internal/core/import.go:283-289`、C1-r1-F7、C4-r1-F8。
 
-- [ ] Codex の null の payload を未解析に数える
-
-  payload が null の response_item 行は、未解析にならず無視される。配列の payload は未解析になる。本文はないので失うものはないが、未解析件数と診断に出ず、不正な行に気づけない。
-
-  完了条件: payload が JSON object でない response_item 行が未解析件数と診断に出る。
-
-  やめる条件: まず、Codex の rollout に payload が null の response_item 行が現れることがあるかを確かめる。ないなら直さない。
-
-  根拠: `internal/ingest/codex/jsonl.go:106`、C3-r1-F3。
-
 - [ ] 別 ID に替わったログの旧本文を、旧 ID の追記で消さない
 
   Claude Code のあるログファイルが別のセッション ID のログに入れ替わり、同じ回に旧 ID の会話が別のログファイルで追記されると、旧 ID の取込済み発言のうち入れ替わったファイル由来のものが通常 import で消え、発言番号も詰め直される。追記がなければ残る。
