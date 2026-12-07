@@ -294,6 +294,7 @@ func TestClaudeChangedIDPreservesHistoryUntilFull(t *testing.T) {
 	defer func() { timeNow = priorClock }()
 	writeClaude(t, root, "p/conversation.jsonl", `{"type":"user","uuid":"same","sessionId":"a","cwd":"/old","gitBranch":"old-branch","version":"old-version","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"old history"}}`+"\n"+
 		`{"type":"custom-title","sessionId":"a","customTitle":"Old title"}`+"\n")
+	writeClaude(t, root, "q/conversation.jsonl", `{"type":"assistant","uuid":"last","sessionId":"a","message":{"role":"assistant","content":"remaining history"}}`+"\n")
 	importClaudeTest(t, db, root)
 	oldREF := claudeREF(root, "a")
 	oldSession, err := db.LookupSessionREF(oldREF)
@@ -303,7 +304,7 @@ func TestClaudeChangedIDPreservesHistoryUntilFull(t *testing.T) {
 	}
 	oldMessages, err := db.GetIdentityMessages(oldSession.InputID, oldSession.Source, oldSession.Identity)
 	must(t, err)
-	if len(oldMessages) != 1 || oldMessages[0].Content != "old history" {
+	if len(oldMessages) != 2 || oldMessages[0].Content != "old history" || oldMessages[0].Number != 1 || oldMessages[1].Content != "remaining history" || oldMessages[1].Number != 2 {
 		t.Fatalf("initial messages=%+v", oldMessages)
 	}
 	// Reopen the saved DB before replacing the same physical file's ID.
@@ -313,7 +314,7 @@ func TestClaudeChangedIDPreservesHistoryUntilFull(t *testing.T) {
 	timeNow = func() string { return "2026-01-02T00:00:00Z" }
 	writeClaude(t, root, "p/conversation.jsonl", `{"type":"user","uuid":"same","sessionId":"b","cwd":"/new","timestamp":"2026-01-02T00:00:00Z","message":{"role":"user","content":"new history"}}`+"\n")
 	for pass := 0; pass < 2; pass++ {
-		importClaudeTest(t, db, root)
+		r := importClaudeTest(t, db, root)
 		gotSession, err := db.LookupSessionREF(oldREF)
 		must(t, err)
 		if !reflect.DeepEqual(gotSession, oldSession) {
@@ -323,6 +324,9 @@ func TestClaudeChangedIDPreservesHistoryUntilFull(t *testing.T) {
 		must(t, err)
 		if !reflect.DeepEqual(gotMessages, oldMessages) {
 			t.Fatalf("pass %d changed old messages: %+v", pass, gotMessages)
+		}
+		if r.FilesImported != 1-pass || r.FilesSkipped != 1+pass {
+			t.Fatalf("pass %d import counts=%+v", pass, r)
 		}
 		var branch, version, importedAt string
 		must(t, db.db.QueryRow(`SELECT git_branch,version,imported_at FROM sessions WHERE input_id=? AND identity=?`, oldSession.InputID, oldSession.Identity).Scan(&branch, &version, &importedAt))
@@ -347,8 +351,15 @@ func TestClaudeChangedIDPreservesHistoryUntilFull(t *testing.T) {
 	}
 	gotOld, err := db.LookupSessionREF(oldREF)
 	must(t, err)
-	if gotOld != nil {
-		t.Fatalf("full retained old session: %+v", gotOld)
+	if gotOld == nil {
+		t.Fatal("full lost the remaining old session")
+	}
+	remaining, err := db.GetIdentityMessages(gotOld.InputID, gotOld.Source, gotOld.Identity)
+	must(t, err)
+	wantLast := oldMessages[1]
+	wantLast.Number = 1
+	if !reflect.DeepEqual(remaining, []MessageRow{wantLast}) {
+		t.Fatalf("full old messages=%+v", remaining)
 	}
 	gotNew, err := db.LookupSessionREF(newSession.REF)
 	must(t, err)
@@ -689,6 +700,108 @@ func TestClaudeAppendRetainsMissingFileMessages(t *testing.T) {
 	last.Number = 2
 	if got, want := readMessages(), []MessageRow{before[0], last}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("full messages=%+v want=%+v", got, want)
+	}
+}
+
+func TestClaudeRestoreSameBytesConvergesWithFullImport(t *testing.T) {
+	root := testTempDir(t)
+	db := testDB(t)
+	priorClock := timeNow
+	defer func() { timeNow = priorClock }()
+	now := "2026-01-01T00:00:00Z"
+	timeNow = func() string { return now }
+	inputs := []Input{{Source: SourceClaudeCode, Root: root}}
+	const p, q = "p/r.jsonl", "q/r.jsonl"
+	const p1 = `{"type":"user","uuid":"p1","sessionId":"r","message":{"role":"user","content":"first"}}` + "\n"
+	const p2 = `{"type":"user","uuid":"p2","sessionId":"r","message":{"role":"user","content":"appended"}}` + "\n"
+	const q1 = `{"type":"assistant","uuid":"q1","sessionId":"r","message":{"role":"assistant","content":"restored"}}` + "\n"
+	readMessages := func(db *DB) []MessageRow {
+		t.Helper()
+		session, err := db.LookupSessionREF(claudeREF(root, "r"))
+		must(t, err)
+		if session == nil {
+			t.Fatal("missing imported owner")
+		}
+		rows, err := db.GetIdentityMessages(session.InputID, session.Source, session.Identity)
+		must(t, err)
+		return rows
+	}
+	writeClaude(t, root, p, p1)
+	writeClaude(t, root, q, q1)
+	importClaudeTest(t, db, root)
+	must(t, os.Remove(filepath.Join(root, q)))
+	if r := importClaudeTest(t, db, root); r.FilesImported != 0 || r.FilesSkipped != 1 {
+		t.Fatalf("deletion alone changed import counts: %+v", r)
+	}
+	writeClaude(t, root, p, p1+p2)
+	importClaudeTest(t, db, root)
+	if got := readMessages(db); len(got) != 3 || got[0].UUID != "q1" || got[0].Number != 2 || got[0].Content != "restored" {
+		t.Fatalf("messages during deletion=%+v", got)
+	}
+
+	writeClaude(t, root, q, q1)
+	now = "2026-01-02T00:00:00Z"
+	if r := importClaudeTest(t, db, root); r.FilesImported == 0 {
+		t.Fatalf("restoration was reported as skipped: %+v", r)
+	}
+	restoredAt := now
+	fresh := testDB(t)
+	result, err := Import(fresh, ImportOptions{Full: true, Inputs: inputs})
+	must(t, err)
+	if len(result.Errors) != 0 {
+		t.Fatalf("full import=%+v", result)
+	}
+	want := readMessages(fresh)
+	if got := readMessages(db); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after restoration messages=%+v; full import=%+v", got, want)
+	}
+	now = "2026-01-03T00:00:00Z"
+	if r := importClaudeTest(t, db, root); r.FilesImported != 0 || r.FilesSkipped != 2 {
+		t.Fatalf("stable import=%+v", r)
+	}
+	if got := readMessages(db); !reflect.DeepEqual(got, want) {
+		t.Fatalf("stable messages=%+v; full import=%+v", got, want)
+	}
+	session, err := db.LookupSessionREF(claudeREF(root, "r"))
+	must(t, err)
+	var importedAt string
+	must(t, db.db.QueryRow(`SELECT imported_at FROM sessions WHERE input_id=? AND identity=?`, session.InputID, session.Identity).Scan(&importedAt))
+	if importedAt != restoredAt {
+		t.Fatalf("stable session imported_at=%s; restored at %s", importedAt, restoredAt)
+	}
+}
+
+func TestClaudeRestoreOneFileKeepsOtherMissingMessages(t *testing.T) {
+	root := testTempDir(t)
+	db := testDB(t)
+	const p, q, r = "p/r.jsonl", "q/r.jsonl", "r/r.jsonl"
+	const p1 = `{"type":"user","uuid":"p1","sessionId":"r","message":{"role":"user","content":"first"}}` + "\n"
+	const p2 = `{"type":"user","uuid":"p2","sessionId":"r","message":{"role":"user","content":"appended"}}` + "\n"
+	const q1 = `{"type":"assistant","uuid":"q1","sessionId":"r","message":{"role":"assistant","content":"restored"}}` + "\n"
+	const r1 = `{"type":"assistant","uuid":"r1","sessionId":"r","message":{"role":"assistant","content":"still missing"}}` + "\n"
+	writeClaude(t, root, p, p1)
+	writeClaude(t, root, q, q1)
+	writeClaude(t, root, r, r1)
+	importClaudeTest(t, db, root)
+	must(t, os.Remove(filepath.Join(root, q)))
+	must(t, os.Remove(filepath.Join(root, r)))
+	writeClaude(t, root, p, p1+p2)
+	importClaudeTest(t, db, root)
+	writeClaude(t, root, q, q1)
+	importClaudeTest(t, db, root)
+	session, err := db.LookupSessionREF(claudeREF(root, "r"))
+	must(t, err)
+	if session == nil {
+		t.Fatal("missing imported owner")
+	}
+	messages, err := db.GetIdentityMessages(session.InputID, session.Source, session.Identity)
+	must(t, err)
+	if len(messages) != 4 || messages[0].UUID != "r1" || messages[0].Number != 3 || messages[0].Content != "still missing" ||
+		messages[1].UUID != "p1" || messages[2].UUID != "p2" || messages[3].UUID != "q1" {
+		t.Fatalf("after partial restoration messages=%+v", messages)
+	}
+	if result := importClaudeTest(t, db, root); result.FilesImported != 0 || result.FilesSkipped != 2 {
+		t.Fatalf("stable import with missing log=%+v", result)
 	}
 }
 

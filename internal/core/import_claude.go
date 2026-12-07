@@ -46,12 +46,24 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 		return full || old == nil || old.ContentHash != state.ContentHash
 	}
 	changed := map[string]bool{}
+	owners := map[string]*claudeOwnerSnapshot{}
 	for _, f := range files {
-		if fileChanged(f.State) {
-			result.FilesImported++
-			for identity := range f.Owners {
+		changedFile := fileChanged(f.State)
+		for identity := range f.Owners {
+			if changedFile {
 				changed[identity] = true
 			}
+			if !full {
+				owner := owners[identity]
+				if owner == nil {
+					owner = &claudeOwnerSnapshot{paths: map[string]bool{}}
+					owners[identity] = owner
+				}
+				owner.paths[f.State.JSONLPath] = true
+			}
+		}
+		if changedFile {
+			result.FilesImported++
 			pr := f.Diagnostics
 			result.UnparsedLines += pr.UnparsedLines
 			result.addUnparsedDiagnostics(pr.UnparsedDiagnostics)
@@ -59,19 +71,14 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 			result.FilesSkipped++
 		}
 	}
-	owners := make(map[string]*claudeOwnerSnapshot, len(changed))
-	if !full && len(changed) > 0 {
-		// Metadata-only files can still change an owner found in another file.
-		for identity := range changed {
-			owners[identity] = &claudeOwnerSnapshot{}
-		}
+	reordered := map[string]bool{}
+	if !full {
 		for i := range files {
 			f := &files[i]
 			for j := range f.Records {
 				r := &f.Records[j]
-				if owner := owners[r.Session.Identity]; owner != nil {
-					owner.records = append(owner.records, r)
-				}
+				owner := owners[r.Session.Identity]
+				owner.records = append(owner.records, r)
 			}
 			for identity, title := range f.Titles {
 				if owner := owners[identity]; owner != nil {
@@ -85,17 +92,43 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 			}
 		}
 		for identity, owner := range owners {
+			if !changed[identity] {
+				reorder, err := owner.messageOrderChanged(db, inputID, identity, root)
+				if err != nil {
+					return nil, err
+				}
+				if !reorder {
+					continue
+				}
+			}
 			saved, err := db.GetIdentityMessages(inputID, SourceClaudeCode, identity)
 			if err != nil {
 				return nil, err
 			}
-			expectedMessages := owner.retainMissingMessages(saved, root, expected)
+			expectedMessages := owner.retainMissingMessages(saved, root)
 			unchanged, err := claudeOwnerUnchanged(db, inputID, identity, owner, expectedMessages, saved)
 			if err != nil {
 				return nil, err
 			}
 			if unchanged {
 				delete(changed, identity)
+				continue
+			}
+			if !changed[identity] {
+				reordered[identity] = true
+				changed[identity] = true
+			}
+		}
+		for _, f := range files {
+			if fileChanged(f.State) {
+				continue
+			}
+			for identity := range f.Owners {
+				if reordered[identity] {
+					result.FilesImported++
+					result.FilesSkipped--
+					break
+				}
 			}
 		}
 	}
@@ -207,18 +240,74 @@ func savedClaudeParents(tx *writeTx, inputID int64) (map[string]string, error) {
 }
 
 type claudeOwnerSnapshot struct {
+	paths         map[string]bool
 	records       []*ingest.NormalizedRecord
 	titles        []string
 	names         []string
 	retainedUUIDs []string
 }
 
-func (owner *claudeOwnerSnapshot) retainMissingMessages(saved []MessageRow, root string, scanned map[string]*ImportState) []MessageRow {
+func (owner *claudeOwnerSnapshot) messageOrderChanged(db *DB, inputID int64, identity, root string) (bool, error) {
+	type position struct {
+		number int
+		path   string
+		line   int
+	}
+	rows, err := db.db.Query(`SELECT uuid, number, origin_path, origin_line FROM messages WHERE input_id=? AND source=? AND identity=? AND membership='body'`, inputID, SourceClaudeCode, identity)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	saved := map[string]position{}
+	hasMissing := false
+	for rows.Next() {
+		var uuid string
+		var pos position
+		if err := rows.Scan(&uuid, &pos.number, &pos.path, &pos.line); err != nil {
+			return false, err
+		}
+		if !owner.hasOrigin(root, pos.path) {
+			hasMissing = true
+			continue
+		}
+		saved[uuid] = pos
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	var previous int
+	different := false
+	for _, r := range owner.records {
+		m := r.Message
+		if m.Number == 0 {
+			continue
+		}
+		pos := saved[m.UUID]
+		if pos.number != m.Number || pos.path != m.OriginPath || pos.line != m.OriginLine {
+			different = true
+		}
+		// Deletion alone can leave gaps. While logs are still missing, only
+		// a mismatch in the relative order of the present messages needs repair.
+		if hasMissing && pos.number > 0 {
+			if pos.number < previous {
+				return true, nil
+			}
+			previous = pos.number
+		}
+	}
+	return !hasMissing && different, nil
+}
+
+func (owner *claudeOwnerSnapshot) hasOrigin(root, origin string) bool {
+	return owner.paths[filepath.Join(root, filepath.FromSlash(origin))]
+}
+
+func (owner *claudeOwnerSnapshot) retainMissingMessages(saved []MessageRow, root string) []MessageRow {
 	messages := make([]MessageRow, 0, len(saved))
 	seen := make(map[string]bool, len(saved))
 	var nextNumber int
 	for _, row := range saved {
-		if _, present := scanned[filepath.Join(root, filepath.FromSlash(row.OriginPath))]; present {
+		if owner.hasOrigin(root, row.OriginPath) {
 			continue
 		}
 		messages = append(messages, row)
