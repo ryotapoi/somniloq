@@ -73,7 +73,7 @@
 
   根拠: `cmd/somniloq/config_init.go:126`、A1-r1-F1。
 
-- [ ] 設定パスの symlink と親参照を実体どおりに解決する
+- [x] 設定パスの symlink と親参照を実体どおりに解決する
 
   `--config` や `--output` に、symlink のディレクトリの直後に `..` を含むパスを渡すと、OS が解決する設定ではなく字句上の設定を読む。別の DB に import したり、init が別の場所に設定を作ったりし、エラーは出ない。スクリプトが `$DIR/../profile.toml` を組み立て、DIR が symlink のときなどに起きる。
 

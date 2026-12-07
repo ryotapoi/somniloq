@@ -52,11 +52,7 @@ func configLocation(nameOrPath string) (string, error) {
 		return "", fmt.Errorf("missing --config NAME_OR_PATH\n%s", configSetupHint)
 	}
 	if configNamePattern.MatchString(nameOrPath) {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		return filepath.Join(home, ".somniloq", "config", nameOrPath+".toml"), nil
+		nameOrPath = "~/.somniloq/config/" + nameOrPath + ".toml"
 	}
 	return absoluteConfigPath(nameOrPath)
 }
@@ -67,13 +63,16 @@ func absoluteConfigPath(path string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if path == "~" {
-			path = home
-		} else {
-			path = filepath.Join(home, path[2:])
-		}
+		path = home + path[1:]
 	}
-	return filepath.Abs(path)
+	if filepath.IsAbs(path) {
+		return path, nil
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(cwd, "/") + "/" + path, nil
 }
 
 func loadConfig(nameOrPath string) (config, error) {
@@ -84,22 +83,30 @@ func loadConfig(nameOrPath string) (config, error) {
 		}
 		return config{}, &ConfigIOError{Err: err}
 	}
-	realPath, err := filepath.EvalSymlinks(path)
+	// EvalSymlinks can skip the OS search checks on a directory followed by "..".
+	pathInfo, err := os.Stat(path)
 	if os.IsNotExist(err) {
 		return config{}, fmt.Errorf("missing config %s\n%s", path, configSetupHint)
 	}
 	if err != nil {
 		return config{}, &ConfigIOError{Err: fmt.Errorf("resolve config %s: %w", path, err)}
 	}
-	realPath, err = filepath.Abs(realPath)
+	realPath, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return config{}, &ConfigIOError{Err: err}
+		return config{}, &ConfigIOError{Err: fmt.Errorf("resolve config %s: %w", path, err)}
 	}
 	file, err := os.Open(realPath)
 	if err != nil {
 		return config{}, &ConfigIOError{Err: fmt.Errorf("read config %s: %w", path, err)}
 	}
 	defer file.Close()
+	fileInfo, err := file.Stat()
+	if err != nil {
+		return config{}, &ConfigIOError{Err: fmt.Errorf("stat config %s: %w", path, err)}
+	}
+	if !os.SameFile(pathInfo, fileInfo) {
+		return config{}, &ConfigIOError{Err: fmt.Errorf("config path changed while opening %s", path)}
+	}
 	data, err := io.ReadAll(file)
 	if err != nil {
 		return config{}, &ConfigIOError{Err: fmt.Errorf("read config %s: %w", path, err)}

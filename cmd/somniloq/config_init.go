@@ -81,17 +81,34 @@ Flags:`)
 			return 1, err
 		}
 	}
-	// Resolve the parent, leaving the final component intact so exclusive creation
-	// rejects every existing destination, including dangling symlinks.
 	destination, err := absoluteConfigPath(destination)
 	if err != nil {
 		return 1, err
 	}
-	parent, err := core.CanonicalPath(filepath.Dir(destination), "")
+	// Keep the final component intact so exclusive creation rejects dangling symlinks.
+	directory, filename := filepath.Split(destination)
+	switch filename {
+	case "", ".", "..":
+		fmt.Fprintf(errOut, "config destination must end with a filename: %s\n", destination)
+		return 2, nil
+	}
+	// EvalSymlinks can walk past a parent reference that the OS refuses to traverse.
+	if _, err := os.Stat(directory); err != nil && !os.IsNotExist(err) {
+		return 1, err
+	}
+	// CanonicalPath allows missing directories but cleans away parent references.
+	if i := strings.LastIndex(directory, "/../"); i >= 0 {
+		resolved, err := filepath.EvalSymlinks(directory[:i+len("/..")])
+		if err != nil {
+			return 1, err
+		}
+		directory = filepath.Join(resolved, directory[i+len("/../"):])
+	}
+	parent, err := core.CanonicalPath(directory, "")
 	if err != nil {
 		return 1, err
 	}
-	destination = filepath.Join(parent, filepath.Base(destination))
+	destination = filepath.Join(parent, filename)
 	dbPath := *db
 	if dbPath == "" {
 		dbPath = "~/.somniloq/" + name + ".db"
@@ -105,6 +122,7 @@ Flags:`)
 	if err != nil {
 		return 1, err
 	}
+	resolvedDB = filepath.Clean(resolvedDB)
 	dbParent, err := core.CanonicalPath(filepath.Dir(resolvedDB), "")
 	if err != nil {
 		return 1, fmt.Errorf("resolve database directory: %w", err)

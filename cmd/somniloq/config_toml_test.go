@@ -88,6 +88,70 @@ func TestLoadConfigNameAndDefaults(t *testing.T) {
 	}
 }
 
+func configParentSymlink(t *testing.T) (string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real")
+	if err := os.MkdirAll(filepath.Join(real, "child"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real/child", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	return dir, real
+}
+
+func TestLoadConfigResolvesParentAfterSymlink(t *testing.T) {
+	dir, real := configParentSymlink(t)
+	writeConfigFixture(t, dir, strings.Replace(minimalTOMLConfig, "history.db", "wrong.db", 1))
+	writeConfigFixture(t, real, minimalTOMLConfig)
+	t.Setenv("HOME", dir)
+	t.Chdir(dir)
+	canonicalReal, err := filepath.EvalSymlinks(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{dir + "/link/../config.toml", "link/../config.toml", "~/link/../config.toml"} {
+		c, err := loadConfig(path)
+		if err != nil {
+			t.Fatalf("loadConfig(%q): %v", path, err)
+		}
+		if c.Path != filepath.Join(canonicalReal, "config.toml") || c.DB != filepath.Join(canonicalReal, "history.db") || c.Inputs[0].Root != filepath.Join(canonicalReal, "logs") {
+			t.Errorf("loadConfig(%q) = %+v", path, c)
+		}
+	}
+}
+
+func TestConfigRejectsParentReferenceThroughUnsearchableDirectory(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can search directories without execute permission")
+	}
+	dir, real := configParentSymlink(t)
+	writeConfigFixture(t, real, minimalTOMLConfig)
+	child := filepath.Join(real, "child")
+	if err := os.Chmod(child, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Chmod(child, 0o700); err != nil {
+			t.Error(err)
+		}
+	})
+	if _, err := loadConfig(dir + "/link/../config.toml"); !errors.Is(err, os.ErrPermission) {
+		t.Errorf("loadConfig: err=%v, want permission denied", err)
+	}
+	var out, errOut bytes.Buffer
+	code, err := configInitCmd([]string{"--output", dir + "/link/../new/output.toml", "--db", "history.db"}, &out, &errOut)
+	if code != 1 || !errors.Is(err, os.ErrPermission) || out.Len() != 0 {
+		t.Errorf("init: code=%d err=%v stdout=%q stderr=%q, want permission denied", code, err, out.String(), errOut.String())
+	}
+	for _, base := range []string{dir, real} {
+		if _, err := os.Lstat(filepath.Join(base, "new")); !os.IsNotExist(err) {
+			t.Errorf("%q should remain absent: %v", filepath.Join(base, "new"), err)
+		}
+	}
+}
+
 func TestLoadConfigSymlinkBaseAndDuplicateInputs(t *testing.T) {
 	dir := t.TempDir()
 	real := filepath.Join(dir, "real")
@@ -623,6 +687,87 @@ func TestConfigInitOverlapThroughParentSymlink(t *testing.T) {
 	entries, err := os.ReadDir(real)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("created entries: %v, %v", entries, err)
+	}
+}
+
+func TestConfigInitResolvesParentAfterSymlink(t *testing.T) {
+	dir, real := configParentSymlink(t)
+	t.Setenv("HOME", dir)
+	t.Chdir(dir)
+	canonicalReal, err := filepath.EvalSymlinks(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path string
+		leaf string
+	}{
+		{dir + "/link/../absolute.toml", "absolute.toml"},
+		{"link/../relative.toml", "relative.toml"},
+		{"~/link/../new/home.toml", "new/home.toml"},
+	} {
+		var out, errOut bytes.Buffer
+		code, err := configInitCmd([]string{"--output", tc.path, "--db", "history.db"}, &out, &errOut)
+		want := filepath.Join(canonicalReal, tc.leaf)
+		if code != 0 || err != nil || out.String() != want+"\n" || errOut.Len() != 0 {
+			t.Errorf("init %q: code=%d err=%v stdout=%q stderr=%q, want %q", tc.path, code, err, out.String(), errOut.String(), want)
+		}
+		if c, err := loadConfig(want); err != nil || c.DB != filepath.Join(filepath.Dir(want), "history.db") {
+			t.Errorf("loadConfig(%q) = %+v, %v", want, c, err)
+		}
+		if _, err := os.Lstat(filepath.Join(dir, tc.leaf)); !os.IsNotExist(err) {
+			t.Errorf("lexical destination %q should remain absent: %v", tc.leaf, err)
+		}
+	}
+}
+
+func TestConfigInitRefusesDanglingSymlinkAfterParentReference(t *testing.T) {
+	dir, real := configParentSymlink(t)
+	destination := filepath.Join(real, "profile.toml")
+	const target = "missing.toml"
+	if err := os.Symlink(target, destination); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	code, err := configInitCmd([]string{"--output", dir + "/link/../profile.toml", "--db", "history.db"}, &out, &errOut)
+	if code != 2 || err != nil || out.Len() != 0 || !strings.Contains(errOut.String(), "config destination already exists") {
+		t.Errorf("init: code=%d err=%v stdout=%q stderr=%q", code, err, out.String(), errOut.String())
+	}
+	if got, err := os.Readlink(destination); err != nil || got != target {
+		t.Errorf("destination link = %q, %v, want %q", got, err, target)
+	}
+	for _, path := range []string{filepath.Join(real, target), filepath.Join(dir, "profile.toml")} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Errorf("%q should remain absent: %v", path, err)
+		}
+	}
+}
+
+func TestConfigInitRejectsDirectoryComponentsWithoutCreatingParents(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		suffix string
+		absent string
+	}{
+		{"dot", "new/.", "new"},
+		{"dot_dot", "new/..", "new"},
+		{"trailing_slash", "profile.toml/", "profile.toml"},
+		{"trailing_slash_with_missing_parent", "new/profile.toml/", "new"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, real := configParentSymlink(t)
+			var out, errOut bytes.Buffer
+			code, err := configInitCmd([]string{"--output", dir + "/link/../" + tc.suffix, "--db", filepath.Join(dir, "history.db")}, &out, &errOut)
+			if code != 2 || err != nil || out.Len() != 0 || errOut.Len() == 0 {
+				t.Errorf("init: code=%d err=%v stdout=%q stderr=%q", code, err, out.String(), errOut.String())
+			}
+			for _, base := range []string{dir, real} {
+				path := filepath.Join(base, tc.absent)
+				if _, err := os.Lstat(path); !os.IsNotExist(err) {
+					t.Errorf("%q should remain absent: %v", path, err)
+				}
+			}
+		})
 	}
 }
 
