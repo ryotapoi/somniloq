@@ -155,7 +155,7 @@
 
   根拠: `internal/ingest/cursoragent/adapter.go:24-53`、B1-r1-F5、B2-r1-F4、C4-r1-F3。
 
-- [ ] Codex と Cursor Agent の走査を通常ファイルに限る
+- [x] Codex と Cursor Agent の走査を通常ファイルに限る
 
   JSONL 候補の走査はファイルの種類を見ない。Codex の sessions 配下や Cursor Agent の受理 path に `.jsonl` という名前の名前付きパイプがあると、import はエラーも出さず書き手を待って終わらない。その間 lock を持つので、同じ DB への別の import も拒否される。中断すれば DB は変わらない。わざと作らないと起きない。
 

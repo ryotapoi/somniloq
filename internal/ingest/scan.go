@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 )
 
-// ScanFilesRecursive walks rootDir and returns the non-directory paths accepted
+// ScanFilesRecursive walks rootDir and returns the regular file paths accepted
 // by accept. Descendant scan failures are reported alongside files discovered
 // from healthy siblings.
 func ScanFilesRecursive(rootDir string, accept func(path string) bool) ([]string, []error) {
@@ -25,7 +25,7 @@ func ScanFilesRecursive(rootDir string, accept func(path string) bool) ([]string
 		if path == rootDir && !d.IsDir() {
 			return errors.New("root is not a directory")
 		}
-		if !d.IsDir() && accept(path) {
+		if d.Type().IsRegular() && accept(path) {
 			files = append(files, path)
 		}
 		return nil

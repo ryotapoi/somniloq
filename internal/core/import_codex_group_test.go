@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -274,6 +275,9 @@ func TestCodexImportKeepsSavedOwnersWhenReadIsIncomplete(t *testing.T) {
 	}
 	for _, phase := range []string{"preflight", "later_normal", "later_full"} {
 		t.Run(phase, func(t *testing.T) {
+			if phase == "preflight" && (runtime.GOOS == "windows" || os.Geteuid() == 0) {
+				t.Skip("requires an unreadable regular file via chmod")
+			}
 			db := testDB(t)
 			root := testTempDir(t)
 			a, b := filepath.Join(root, "a.jsonl"), filepath.Join(root, "b.jsonl")
@@ -286,8 +290,7 @@ func TestCodexImportKeepsSavedOwnersWhenReadIsIncomplete(t *testing.T) {
 			must(t, err)
 			must(t, os.WriteFile(a, []byte(line("a", "new-a")), 0600))
 			if phase == "preflight" {
-				must(t, os.Remove(b))
-				must(t, os.Symlink(filepath.Join(root, "missing"), b))
+				must(t, os.Chmod(b, 0o000))
 			}
 			resolver := func(string) string {
 				if phase != "preflight" {
