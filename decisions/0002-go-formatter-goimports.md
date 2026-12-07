@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0028-go-formatting-and-imports.md
 ---
 
 # ADR 0002: Go formatter に goimports を採用

@@ -27,7 +27,7 @@
 
   根拠: `docs/requirements.md:13`、C2-r1-F8。
 
-- [ ] ADR 0002 の format gate の記述を、gofmt だけの gate に合わせる
+- [x] ADR 0002 の format gate の記述を、gofmt だけの gate に合わせる
 
   ADR 0002 は「整形と import 整理の完了は gate で確認する」と書くが、format gate は `gofmt -l` だけを使い、標準ライブラリと外部の import を混ぜたコードも CI を通る。`docs/verification.md:32` は goimports で整理し gate の format check が空であることを確かめると書き、gate は gofmt だけとも読める。利用者は gate を gofmt だけとすると決めた。
 
