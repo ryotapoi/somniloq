@@ -195,16 +195,6 @@
 
   根拠: `internal/ingest/cursoragent/adapter.go:18-22`、`internal/ingest/scan.go:14-43`、`internal/core/import.go:283-289`、C1-r1-F7、C4-r1-F8。
 
-- [ ] Claude Code の型のない行と null の本文を未解析に数える
-
-  JSON の null、`{}`、type が user で本文が null の行は、未解析に数えられず無視される。本文はないので失うものはないが、未解析件数と診断に出ず、壊れた行に気づけない。
-
-  完了条件: これらの行が未解析件数と診断に出る。
-
-  やめる条件: まず、Claude Code が型のない JSON 行や本文が null の行を書くことがあるかを確かめる。ないなら直さない。
-
-  根拠: `internal/ingest/claudecode/jsonl.go:44,109`、C2-r1-F4。
-
 - [ ] Codex の null の payload を未解析に数える
 
   payload が null の response_item 行は、未解析にならず無視される。配列の payload は未解析になる。本文はないので失うものはないが、未解析件数と診断に出ず、不正な行に気づけない。
