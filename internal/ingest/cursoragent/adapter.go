@@ -11,6 +11,8 @@ import (
 	"github.com/ryotapoi/somniloq/internal/ingest"
 )
 
+const transcriptDirName = "agent-transcripts"
+
 type Adapter struct{}
 
 func NewAdapter() Adapter { return Adapter{} }
@@ -26,9 +28,10 @@ func (Adapter) ScanFiles(rootDir string) ([]string, []error) {
 		case 1, 3:
 			return isDir
 		case 2:
-			return isDir && parts[1] == "agent-transcripts"
+			return isDir && parts[1] == transcriptDirName
 		case 4:
-			return !isDir && parts[3] == parts[2]+".jsonl"
+			_, ok := transcriptSessionID(path)
+			return !isDir && ok
 		default:
 			return false
 		}
@@ -46,15 +49,26 @@ func (Adapter) ProcessFile(newTransaction ingest.NewImportTransaction, path stri
 
 // SessionIDFromPath extracts the session ID from an accepted transcript path.
 func SessionIDFromPath(path string) (string, error) {
-	name := filepath.Base(path)
-	sessionID := strings.TrimSuffix(name, ".jsonl")
-	if sessionID == "" || name != sessionID+".jsonl" || filepath.Base(filepath.Dir(path)) != sessionID || filepath.Base(filepath.Dir(filepath.Dir(path))) != "agent-transcripts" {
+	sessionID, ok := transcriptSessionID(path)
+	if !ok {
 		return "", fmt.Errorf("invalid Cursor Agent transcript path: %q", path)
 	}
 	if !utf8.ValidString(sessionID) {
 		return "", fmt.Errorf("invalid UTF-8 in Cursor Agent session ID: %q", path)
 	}
 	return sessionID, nil
+}
+
+func transcriptSessionID(path string) (string, bool) {
+	sessionID, ok := strings.CutSuffix(filepath.Base(path), ".jsonl")
+	if !ok || sessionID == "" {
+		return "", false
+	}
+	sessionDir := filepath.Dir(path)
+	if filepath.Base(sessionDir) != sessionID || filepath.Base(filepath.Dir(sessionDir)) != transcriptDirName {
+		return "", false
+	}
+	return sessionID, true
 }
 
 type fileHandler struct {

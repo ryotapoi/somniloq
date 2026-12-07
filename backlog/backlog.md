@@ -425,7 +425,7 @@
 
   根拠: `internal/ingest/codex/adapter.go:105`、`internal/core/import_codex.go:285-289,375-379`、C3-r1-F12。
 
-- [ ] Cursor Agent の transcript path の規則を一つにする
+- [x] Cursor Agent の transcript path の規則を一つにする
 
   走査の path 判定と、取り込み時の session ID の抽出が、transcript path の末尾の規則（agent-transcripts の位置、空でない ID、ID ディレクトリ名と basename の一致）を別々に持つ。片方だけを変えると、走査だけ広げたときは `--full` がその path のエラーで入力全体を取り消し、抽出だけ広げたときは新しい形の transcript がエラーなく取り込まれない。
 
