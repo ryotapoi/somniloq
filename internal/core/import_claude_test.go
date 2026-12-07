@@ -810,11 +810,14 @@ func TestClaudeBlankAppendPreservesOwnerAndImportTime(t *testing.T) {
 	db := testDB(t)
 	const firstTime = "2026-10-01T00:00:00Z"
 	const secondTime = "2026-10-03T00:00:00Z"
+	const thirdTime = "2026-10-04T00:00:00Z"
 	priorClock := timeNow
 	timeNow = func() string { return firstTime }
 	defer func() { timeNow = priorClock }()
 	const relative = "p/r.jsonl"
-	body := `{"type":"user","uuid":"u","sessionId":"r","timestamp":"2026-09-30T10:00:00+09:00","message":{"role":"user","content":[{"type":"text","text":" alpha "},{"type":"text","text":"\nend"}]}}` + "\n"
+	body := `{"type":"user","uuid":"u","sessionId":"r","gitBranch":"first","version":"1","timestamp":"2026-09-30T10:00:00+09:00","message":{"role":"user","content":[{"type":"text","text":" alpha "},{"type":"text","text":"\nend"}]}}` + "\n" +
+		`{"type":"assistant","uuid":"a","sessionId":"r","gitBranch":"second","version":"2","message":{"role":"assistant","content":""}}` + "\n" +
+		`{"type":"assistant","uuid":"b","sessionId":"r","message":{"role":"assistant","content":""}}` + "\n"
 	writeClaude(t, root, relative, body)
 	importClaudeTest(t, db, root)
 	session, err := db.LookupSessionREF(claudeREF(root, "r"))
@@ -874,11 +877,23 @@ func TestClaudeBlankAppendPreservesOwnerAndImportTime(t *testing.T) {
 	if result = importClaudeTest(t, db, root); result.FilesSkipped != 1 || result.FilesImported != 0 {
 		t.Fatalf("processed input not skipped: %+v", result)
 	}
+	body = strings.Replace(body, `"gitBranch":"second"`, `"gitBranch":"third"`, 1)
+	writeClaude(t, root, relative, body)
+	importClaudeTest(t, db, root)
+	var branch string
+	must(t, db.db.QueryRow(`SELECT git_branch FROM sessions WHERE input_id=? AND identity=?`, session.InputID, session.Identity).Scan(&branch))
+	after, err = db.GetIdentityMessages(session.InputID, session.Source, session.Identity)
+	must(t, err)
+	if branch != "third" || readImportedAt() != secondTime || !reflect.DeepEqual(before, after) || len(search("2026-10-02T00:00:00Z")) != 1 {
+		t.Fatalf("branch change not imported: branch=%q imported_at=%q messages=%+v", branch, readImportedAt(), after)
+	}
+
+	timeNow = func() string { return thirdTime }
 	writeClaude(t, root, relative, strings.Replace(body, "alpha", "changed", 1))
 	importClaudeTest(t, db, root)
 	changed, err := db.GetIdentityMessages(session.InputID, session.Source, session.Identity)
 	must(t, err)
-	if len(changed) != 1 || !strings.Contains(changed[0].Content, "changed") || readImportedAt() != secondTime {
+	if len(changed) != 1 || !strings.Contains(changed[0].Content, "changed") || readImportedAt() != thirdTime {
 		t.Fatalf("changed body not imported: %+v", changed)
 	}
 }
@@ -886,7 +901,13 @@ func TestClaudeBlankAppendPreservesOwnerAndImportTime(t *testing.T) {
 func TestClaudeComparisonIncludesMetadataOnlySiblingFile(t *testing.T) {
 	root := testTempDir(t)
 	db := testDB(t)
-	const body = `{"type":"user","uuid":"u","sessionId":"r","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"history"}}` + "\n"
+	const firstTime, secondTime, thirdTime = "2026-10-01T00:00:00Z", "2026-10-03T00:00:00Z", "2026-10-04T00:00:00Z"
+	priorClock := timeNow
+	timeNow = func() string { return firstTime }
+	defer func() { timeNow = priorClock }()
+	const body = `{"type":"user","uuid":"u","sessionId":"r","timestamp":"2026-01-01T00:00:00Z","message":{"role":"user","content":"history"}}` + "\n" +
+		`{"type":"custom-title","sessionId":"r","customTitle":"earlier title"}` + "\n" +
+		`{"type":"agent-name","sessionId":"r","agentName":"earlier name"}` + "\n"
 	writeClaude(t, root, "p/r.jsonl", body)
 	writeClaude(t, root, "q/metadata.jsonl", `{"type":"custom-title","sessionId":"r","customTitle":"old title"}`+"\n"+
 		`{"type":"agent-name","sessionId":"r","agentName":"old name"}`+"\n")
@@ -898,18 +919,44 @@ func TestClaudeComparisonIncludesMetadataOnlySiblingFile(t *testing.T) {
 	}
 	before, err := db.GetIdentityMessages(session.InputID, session.Source, session.Identity)
 	must(t, err)
+	type metadata struct{ title, name, importedAt string }
+	readMetadata := func() metadata {
+		t.Helper()
+		var m metadata
+		must(t, db.db.QueryRow(`SELECT custom_title,agent_name,imported_at FROM sessions WHERE input_id=? AND identity=?`, session.InputID, session.Identity).Scan(&m.title, &m.name, &m.importedAt))
+		return m
+	}
+
+	timeNow = func() string { return secondTime }
 	writeClaude(t, root, "p/r.jsonl", body+"\n")
-	writeClaude(t, root, "q/metadata.jsonl", `{"type":"custom-title","sessionId":"r","customTitle":"new title"}`+"\n"+
-		`{"type":"agent-name","sessionId":"r","agentName":"new name"}`+"\n")
+	importClaudeTest(t, db, root)
+	if got, want := readMetadata(), (metadata{"old title", "old name", firstTime}); got != want {
+		t.Fatalf("blank append changed metadata: got %+v want %+v", got, want)
+	}
+	groups, err := db.SearchGroups(SearchCandidates{ImportedSince: "2026-10-02T00:00:00Z"}, SessionFilter{}, nil, false, "active")
+	must(t, err)
+	if len(groups) != 0 {
+		t.Fatalf("blank append crossed the imported-since boundary: %+v", groups)
+	}
+
+	const newTitle = `{"type":"custom-title","sessionId":"r","customTitle":"new title"}` + "\n"
+	writeClaude(t, root, "p/r.jsonl", body+"\n\n")
+	writeClaude(t, root, "q/metadata.jsonl", newTitle+`{"type":"agent-name","sessionId":"r","agentName":"old name"}`+"\n")
+	importClaudeTest(t, db, root)
+	if got, want := readMetadata(), (metadata{"new title", "old name", secondTime}); got != want {
+		t.Fatalf("title change not imported: got %+v want %+v", got, want)
+	}
+
+	timeNow = func() string { return thirdTime }
+	writeClaude(t, root, "p/r.jsonl", body+"\n\n\n")
+	writeClaude(t, root, "q/metadata.jsonl", newTitle+`{"type":"agent-name","sessionId":"r","agentName":""}`+"\n")
 	importClaudeTest(t, db, root)
 	after, err := db.GetIdentityMessages(session.InputID, session.Source, session.Identity)
 	must(t, err)
 	if !reflect.DeepEqual(before, after) {
 		t.Fatalf("history changed: before=%+v after=%+v", before, after)
 	}
-	var title, name string
-	must(t, db.db.QueryRow(`SELECT custom_title,agent_name FROM sessions WHERE input_id=? AND identity=?`, session.InputID, session.Identity).Scan(&title, &name))
-	if title != "new title" || name != "new name" {
-		t.Fatalf("metadata=%q/%q", title, name)
+	if got, want := readMetadata(), (metadata{"new title", "", thirdTime}); got != want {
+		t.Fatalf("agent name clearing not imported: got %+v want %+v", got, want)
 	}
 }

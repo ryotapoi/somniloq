@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -80,14 +81,15 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 				owner := owners[r.Session.Identity]
 				owner.records = append(owner.records, r)
 			}
+			// An UPDATE before the first record has no replacement session row to update.
 			for identity, title := range f.Titles {
-				if owner := owners[identity]; owner != nil {
-					owner.titles = append(owner.titles, title)
+				if owner := owners[identity]; owner != nil && len(owner.records) > 0 {
+					owner.title = new(title)
 				}
 			}
 			for identity, name := range f.AgentNames {
-				if owner := owners[identity]; owner != nil {
-					owner.names = append(owner.names, name)
+				if owner := owners[identity]; owner != nil && len(owner.records) > 0 {
+					owner.name = new(name)
 				}
 			}
 		}
@@ -242,8 +244,8 @@ func savedClaudeParents(tx *writeTx, inputID int64) (map[string]string, error) {
 type claudeOwnerSnapshot struct {
 	paths         map[string]bool
 	records       []*ingest.NormalizedRecord
-	titles        []string
-	names         []string
+	title         *string
+	name          *string
 	retainedUUIDs []string
 }
 
@@ -356,7 +358,7 @@ func deleteClaudeOwnerForReplacement(tx *writeTx, inputID int64, identity string
 // Non-text appendages may change a file hash without changing stored owner text
 // or metadata. Their cursor and relation evidence still participate in the pass.
 func claudeOwnerUnchanged(db *DB, inputID int64, identity string, owner *claudeOwnerSnapshot, expected, saved []MessageRow) (bool, error) {
-	if !reflect.DeepEqual(expected, saved) {
+	if len(owner.records) == 0 || !reflect.DeepEqual(expected, saved) {
 		return false, nil
 	}
 	var sessionID, cwd, repo, branch, version, title, name string
@@ -367,21 +369,17 @@ func claudeOwnerUnchanged(db *DB, inputID int64, identity string, owner *claudeO
 	if err != nil {
 		return false, err
 	}
+	effectiveCWD, effectiveRepo, effectiveBranch, effectiveVersion := cwd, repo, branch, version
 	for _, r := range owner.records {
 		meta := r.Session
-		if meta.SessionID != sessionID || (meta.CWD != "" && meta.CWD != cwd) || (meta.RepoPath != "" && meta.RepoPath != repo) || (meta.GitBranch != "" && meta.GitBranch != branch) || (meta.Version != "" && meta.Version != version) {
+		if meta.SessionID != sessionID {
 			return false, nil
 		}
+		effectiveCWD = cmp.Or(meta.CWD, effectiveCWD)
+		effectiveRepo = cmp.Or(meta.RepoPath, effectiveRepo)
+		effectiveBranch = cmp.Or(meta.GitBranch, effectiveBranch)
+		effectiveVersion = cmp.Or(meta.Version, effectiveVersion)
 	}
-	for _, t := range owner.titles {
-		if t != title {
-			return false, nil
-		}
-	}
-	for _, n := range owner.names {
-		if n != name {
-			return false, nil
-		}
-	}
-	return len(owner.records) > 0, nil
+	return effectiveCWD == cwd && effectiveRepo == repo && effectiveBranch == branch && effectiveVersion == version &&
+		(owner.title == nil || *owner.title == title) && (owner.name == nil || *owner.name == name), nil
 }
