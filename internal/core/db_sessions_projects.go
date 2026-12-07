@@ -30,9 +30,8 @@ type SessionRow struct {
 }
 
 type SessionFilter struct {
-	Since         string // RFC3339 UTC string. Empty = no filter.
-	Until         string // RFC3339 UTC string. Empty = no filter. Exclusive upper bound.
-	ImportedSince string // RFC3339 UTC string. Empty = no filter. Inclusive lower bound.
+	Since string // RFC3339 UTC string. Empty = no filter.
+	Until string // RFC3339 UTC string. Empty = no filter. Exclusive upper bound.
 	// Projects holds repo_path literal substrings; a row matches when ANY
 	// pattern matches (project aliases expand one --project value into the
 	// whole alias group). Empty = no filter.
@@ -175,10 +174,6 @@ func projectsCondition(projects []string) (condition string, args []any) {
 // to keep session metadata and message activity distinct (ADR 0022).
 func sessionFilterConditions(filter SessionFilter, column timestampColumn) (conditions []string, args []any) {
 	conditions, args = timeFilterConditions(filter, column)
-	if filter.ImportedSince != "" {
-		conditions = append(conditions, "s.imported_at >= ?")
-		args = append(args, filter.ImportedSince)
-	}
 	if cond, condArgs := projectsCondition(filter.Projects); cond != "" {
 		conditions = append(conditions, cond)
 		args = append(args, condArgs...)

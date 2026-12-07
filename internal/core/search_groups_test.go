@@ -195,6 +195,7 @@ func TestSearchGroupsActivityModesAndImportCandidates(t *testing.T) {
 		{name: "import boundary child only", mode: "active", candidates: SearchCandidates{ImportedSince: "2026-10-02T00:00:00.000000001Z"}, want: 1},
 		{name: "import excludes parent AND", mode: "active", candidates: SearchCandidates{ImportedSince: "2026-10-02T00:00:00.000000001Z"}, patterns: []string{"alpha", "beta"}, all: true, want: 0},
 		{name: "import and project intersect", mode: "active", candidates: SearchCandidates{ImportedSince: "2026-10-02T00:00:00.000000001Z", Projects: []string{"Parent"}}, want: 0},
+		{name: "import boundary and later in project", mode: "active", candidates: SearchCandidates{ImportedSince: "2026-10-02T00:00:00Z", Projects: []string{"Child"}}, want: 2},
 		{name: "overlap lower touching", mode: "overlap", since: "2026-10-05T00:00:00Z", want: 1},
 		{name: "overlap upper touching", mode: "overlap", until: "2026-10-01T00:00:00Z", want: 0},
 	} {

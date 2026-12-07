@@ -317,13 +317,13 @@
 
   根拠: `cmd/somniloq/search.go:17`、`cmd/somniloq/show.go:16`、A2-r1-F3。
 
-- [ ] 会話一覧の内部 API の imported-since の文字列比較を消す
+- [x] 会話一覧の内部 API の imported-since の文字列比較を消す
 
   内部 API の会話一覧（ListSessions）は取り込み時刻の下限を文字列で比べるので、小数秒付きの下限より古い会話を返す。呼び出し元はテストだけで、今の CLI からは到達しない。同じ比較規則が検索側の時刻比較と 2 か所にあり、食い違っている。
 
   完了条件: 本番で使われていない文字列比較の条件がなくなり、imported-since の比較規則が検索側の一か所になる。本番の挙動は変わらない。
 
-  未決の問い: 条件を消して、それを使うテストを検索側（SearchGroups）へ移すか、比較を正規化するだけ（1 行）にするか。
+  対応: 一覧から条件を削除し、取り込み時刻の下限を検証するテストを SearchGroups に移した。
 
   根拠: `internal/core/db_sessions_projects.go:35,178-180`、B2-r1-F3。
 

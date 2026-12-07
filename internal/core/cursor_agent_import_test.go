@@ -16,6 +16,7 @@ import (
 func TestImport_CursorAgentAppendUpdatesImportedSinceCandidates(t *testing.T) {
 	db := testDB(t)
 	root := testTempDir(t)
+	wantREF := IdentityREF(InputKey(SourceCursorAgent, root), SourceCursorAgent, rootIdentity("session"))
 	path := filepath.Join(root, "project", "agent-transcripts", "session", "session.jsonl")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -39,9 +40,9 @@ func TestImport_CursorAgentAppendUpdatesImportedSinceCandidates(t *testing.T) {
 	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSourceCursorAgent}); err != nil {
 		t.Fatalf("unchanged Import: %v", err)
 	}
-	rows, err := db.ListSessions(SessionFilter{ImportedSince: "2026-03-28T15:00:01.000Z"})
-	if err != nil || len(rows) != 0 {
-		t.Fatalf("unchanged imported-since candidates = %+v, %v; want none", rows, err)
+	groups, err := db.SearchGroups(SearchCandidates{ImportedSince: "2026-03-28T15:00:01.000Z"}, SessionFilter{}, nil, false, "active")
+	if err != nil || len(groups) != 0 {
+		t.Fatalf("unchanged imported-since candidates = %+v, %v; want none", groups, err)
 	}
 	if err := os.WriteFile(path, append(initial, []byte(`{"role":"assistant","message":{"content":[{"type":"text","text":"second"}]}}`+"\n")...), 0o644); err != nil {
 		t.Fatal(err)
@@ -50,9 +51,9 @@ func TestImport_CursorAgentAppendUpdatesImportedSinceCandidates(t *testing.T) {
 		t.Fatalf("append Import: %v", err)
 	}
 
-	rows, err = db.ListSessions(SessionFilter{ImportedSince: "2026-03-28T15:01:00.000Z"})
-	if err != nil || len(rows) != 1 || rows[0].SessionID != "session" {
-		t.Fatalf("imported-since candidates = %+v, %v; want appended session", rows, err)
+	groups, err = db.SearchGroups(SearchCandidates{ImportedSince: "2026-03-28T15:01:00.000Z"}, SessionFilter{}, nil, false, "active")
+	if err != nil || len(groups) != 1 || groups[0].REF != wantREF {
+		t.Fatalf("imported-since candidates = %+v, %v; want appended session %s", groups, err, wantREF)
 	}
 	if err := os.WriteFile(path, initial, 0o644); err != nil {
 		t.Fatal(err)
@@ -60,9 +61,9 @@ func TestImport_CursorAgentAppendUpdatesImportedSinceCandidates(t *testing.T) {
 	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSourceCursorAgent}); err != nil {
 		t.Fatalf("same-body reprocess Import: %v", err)
 	}
-	rows, err = db.ListSessions(SessionFilter{ImportedSince: "2026-03-28T15:02:00.000Z"})
-	if err != nil || len(rows) != 1 || rows[0].SessionID != "session" {
-		t.Fatalf("same-body reprocess candidates = %+v, %v; want session", rows, err)
+	groups, err = db.SearchGroups(SearchCandidates{ImportedSince: "2026-03-28T15:02:00.000Z"}, SessionFilter{}, nil, false, "active")
+	if err != nil || len(groups) != 1 || groups[0].REF != wantREF {
+		t.Fatalf("same-body reprocess candidates = %+v, %v; want session %s", groups, err, wantREF)
 	}
 	var messageCount int
 	if err := db.db.QueryRow("SELECT COUNT(*) FROM messages WHERE source = ? AND session_id = ?", SourceCursorAgent, "session").Scan(&messageCount); err != nil || messageCount != 2 {
