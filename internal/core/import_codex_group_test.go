@@ -2,10 +2,12 @@ package core
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,6 +32,58 @@ func runCodexImport(t *testing.T, db *DB, root string, full bool) *ImportResult 
 	}
 	return r
 }
+
+func TestCodexImportDiagnosticOrderAndLimit(t *testing.T) {
+	root := testTempDir(t)
+	first := filepath.Join(root, "first.jsonl")
+	second := filepath.Join(root, "second.jsonl")
+	must(t, os.WriteFile(first, []byte(`{"type":"session_meta","payload":{"id":"first","subagent_history_start_ordinal":3}}
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"First unresolved"}]}}
+{
+{"type":"response_item","ordinal":3,"payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"First body"}]}}
+{
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Second unresolved"}]}}
+`), 0600))
+	must(t, os.WriteFile(second, []byte(`{"type":"session_meta","payload":{"id":"second","subagent_history_start_ordinal":3}}
+{
+{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Third unresolved"}]}}
+{
+`), 0600))
+	want := []string{
+		fmt.Sprintf("%s:3: unexpected end of JSON input", first),
+		fmt.Sprintf("%s:5: unexpected end of JSON input", first),
+		fmt.Sprintf("%s:2: unexpected end of JSON input", second),
+		fmt.Sprintf("%s:4: unexpected end of JSON input", second),
+		"first.jsonl:2: explicit inheritance boundary with missing ordinal; retained unresolved",
+	}
+	checkDiagnostics := func(t *testing.T, got []error, want []string) {
+		t.Helper()
+		if !slices.EqualFunc(got, want, func(diagnostic error, text string) bool { return diagnostic.Error() == text }) {
+			t.Fatalf("diagnostics =\n%q\nwant\n%q", got, want)
+		}
+	}
+	for _, full := range []bool{false, true} {
+		t.Run(fmt.Sprintf("full=%t", full), func(t *testing.T) {
+			r := runCodexImport(t, testDB(t), root, full)
+			if r.FilesImported != 2 || r.UnparsedLines != 4 {
+				t.Fatalf("import result = %+v", r)
+			}
+			checkDiagnostics(t, r.UnparsedDiagnostics, want)
+		})
+	}
+	t.Run("full write rollback", func(t *testing.T) {
+		db := testDB(t)
+		_, err := db.db.Exec(`CREATE TRIGGER fail_second BEFORE INSERT ON messages WHEN NEW.session_id='second' BEGIN SELECT RAISE(ABORT,'injected write failure'); END`)
+		must(t, err)
+		r, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Full: true})
+		must(t, err)
+		if r.FilesImported != 0 || r.FilesFailed != 2 || r.UnparsedLines != 4 || len(r.Errors) != 1 {
+			t.Fatalf("import result = %+v", r)
+		}
+		checkDiagnostics(t, r.UnparsedDiagnostics, want[:4])
+	})
+}
+
 func TestCodexCanonicalGroupRebuildAndConflictRollback(t *testing.T) {
 	db := testDB(t)
 	root := testTempDir(t)

@@ -40,7 +40,6 @@ type fileHandler struct {
 	meta            *ingest.SessionMeta
 	lineNumber      int
 	historyStart    *int
-	number          int
 	byteOffset      int64
 	failures        ingest.SnapshotFailures
 }
@@ -93,15 +92,9 @@ func (h *fileHandler) HandleLine(tx ingest.ImportTransaction, line []byte) (inge
 	if normalized.Message.Membership != "body" {
 		normalized.Session.StartedAt = ""
 		normalized.Session.EndedAt = ""
-	} else if strings.TrimSpace(normalized.Message.Content) != "" {
-		h.number++
-		normalized.Message.Number = h.number
 	}
 	if err := ingest.PersistMessage(tx, normalized, h.importedAt); err != nil {
 		return ingest.LineResult{}, err
-	}
-	if normalized.Message.Membership == "unresolved" {
-		return ingest.LineResult{Outcome: ingest.LineWroteBody, Diagnostic: fmt.Errorf("%s:%d: explicit inheritance boundary with missing ordinal; retained unresolved", h.path, h.lineNumber)}, nil
 	}
 	return ingest.LineResult{Outcome: ingest.LineWroteBody}, nil
 }

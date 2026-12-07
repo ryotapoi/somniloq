@@ -46,6 +46,8 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 		result.FilesFailed = len(files)
 		return result, err
 	}
+	var diagnostics codexImportDiagnostics
+	defer diagnostics.publish(result)
 	hashBuffer := make([]byte, 32*1024)
 	for _, index := range groups {
 		paths := codexGroupPaths(index)
@@ -90,11 +92,7 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 			result.Errors = append(result.Errors, fmt.Errorf("%s: cannot replace owner with an unparsed rollout", index.Session.SessionID))
 			result.FilesFailed += len(paths)
 			for _, g := range loaded {
-				for _, report := range g.Reports {
-					pr := report.Failures.Diagnostics
-					result.UnparsedLines += pr.UnparsedLines
-					result.addUnparsedDiagnostics(pr.UnparsedDiagnostics)
-				}
+				diagnostics.addParseFailures(g.Reports)
 			}
 			continue
 		}
@@ -106,11 +104,7 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 			}
 			if !hasCodexSnapshot(g) {
 				result.FilesImported += g.Files
-				for _, report := range g.Reports {
-					pr := report.Failures.Diagnostics
-					result.UnparsedLines += pr.UnparsedLines
-					result.addUnparsedDiagnostics(pr.UnparsedDiagnostics)
-				}
+				diagnostics.addParseFailures(g.Reports)
 				continue
 			}
 			unchanged := true
@@ -178,12 +172,8 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 				continue
 			}
 			result.FilesImported += g.Files
-			addCodexMembershipDiagnostics(result, g.Messages)
-			for _, report := range g.Reports {
-				pr := report.Failures.Diagnostics
-				result.UnparsedLines += pr.UnparsedLines
-				result.addUnparsedDiagnostics(pr.UnparsedDiagnostics)
-			}
+			diagnostics.addParseFailures(g.Reports)
+			diagnostics.addUnresolved(g.Messages)
 		}
 	}
 	return result, nil
@@ -252,9 +242,7 @@ func replaceCodexInput(db *DB, inputID int64, root string, adapter codex.Adapter
 		return result, err
 	}
 	t := importTx{tx: tx, inputID: inputID, allowCyclicParents: true}
-	var unparsedLines int
-	var unparsedDiagnostics []error
-	var membershipDiagnostics []error
+	var diagnostics codexImportDiagnostics
 	var writeErr error
 	for _, index := range groups {
 		loaded, readErrs := adapter.BuildGroups(root, codexGroupPaths(index), importedAt, nil)
@@ -271,20 +259,8 @@ func replaceCodexInput(db *DB, inputID int64, root string, adapter codex.Adapter
 				continue
 			}
 			if writeErr == nil {
-				for _, report := range g.Reports {
-					pr := report.Failures.Diagnostics
-					unparsedLines += pr.UnparsedLines
-					for _, diagnostic := range pr.UnparsedDiagnostics {
-						if len(unparsedDiagnostics) < ingest.MaxUnparsedDiagnostics {
-							unparsedDiagnostics = append(unparsedDiagnostics, diagnostic)
-						}
-					}
-				}
-			}
-			for _, message := range g.Messages {
-				if message.Membership == "unresolved" && len(membershipDiagnostics) < ingest.MaxUnparsedDiagnostics {
-					membershipDiagnostics = append(membershipDiagnostics, fmt.Errorf("%s:%d: explicit inheritance boundary with missing ordinal; retained unresolved", message.OriginPath, message.OriginLine))
-				}
+				diagnostics.addParseFailures(g.Reports)
+				diagnostics.addUnresolved(g.Messages)
 			}
 			if len(g.States) == 0 || writeErr != nil || len(result.Errors) > 0 {
 				continue
@@ -304,8 +280,7 @@ func replaceCodexInput(db *DB, inputID int64, root string, adapter codex.Adapter
 	}
 	if writeErr != nil || err != nil || len(result.Errors) > 0 {
 		if len(result.Errors) == 0 {
-			result.UnparsedLines = unparsedLines
-			result.addUnparsedDiagnostics(unparsedDiagnostics)
+			diagnostics.publishParseFailures(result)
 		}
 		if writeErr != nil && len(result.Errors) == 0 {
 			result.Errors = append(result.Errors, writeErr)
@@ -316,9 +291,7 @@ func replaceCodexInput(db *DB, inputID int64, root string, adapter codex.Adapter
 		result.FilesFailed = result.FilesScanned
 		return result, nil
 	}
-	result.UnparsedLines = unparsedLines
-	result.addUnparsedDiagnostics(unparsedDiagnostics)
-	result.addUnparsedDiagnostics(membershipDiagnostics)
+	diagnostics.publish(result)
 	result.FilesImported = result.FilesScanned
 	return result, nil
 }
@@ -370,12 +343,40 @@ func persistCodexGroup(t importTx, g codex.Group, importedAt string) error {
 	return nil
 }
 
-func addCodexMembershipDiagnostics(result *ImportResult, messages []ingest.NormalizedMessage) {
+type codexImportDiagnostics struct {
+	unparsedLines int
+	parseFailures []error
+	unresolved    []error
+}
+
+func (d *codexImportDiagnostics) addParseFailures(reports []codex.FileReport) {
+	for _, report := range reports {
+		pr := report.Failures.Diagnostics
+		d.unparsedLines += pr.UnparsedLines
+		remaining := ingest.MaxUnparsedDiagnostics - len(d.parseFailures)
+		d.parseFailures = append(d.parseFailures, pr.UnparsedDiagnostics[:min(remaining, len(pr.UnparsedDiagnostics))]...)
+	}
+}
+
+func (d *codexImportDiagnostics) addUnresolved(messages []ingest.NormalizedMessage) {
 	for _, m := range messages {
+		if len(d.unresolved) == ingest.MaxUnparsedDiagnostics {
+			break
+		}
 		if m.Membership == "unresolved" {
-			result.addUnparsedDiagnostics([]error{fmt.Errorf("%s:%d: explicit inheritance boundary with missing ordinal; retained unresolved", m.OriginPath, m.OriginLine)})
+			d.unresolved = append(d.unresolved, fmt.Errorf("%s:%d: explicit inheritance boundary with missing ordinal; retained unresolved", m.OriginPath, m.OriginLine))
 		}
 	}
+}
+
+func (d *codexImportDiagnostics) publishParseFailures(result *ImportResult) {
+	result.UnparsedLines += d.unparsedLines
+	result.addUnparsedDiagnostics(d.parseFailures)
+}
+
+func (d *codexImportDiagnostics) publish(result *ImportResult) {
+	d.publishParseFailures(result)
+	result.addUnparsedDiagnostics(d.unresolved)
 }
 
 func retainMissingCodexRecords(t importTx, root string, ownerPaths []string, g *codex.Group) (bool, error) {
