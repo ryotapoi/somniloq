@@ -175,7 +175,7 @@
 
   根拠: `internal/ingest/cursoragent/adapter.go:46-53`、`internal/ingest/ingest.go:108-114`、C1-r1-F5。
 
-- [ ] lock を開けない I/O 失敗で import の終了コードを 1 にする
+- [x] lock を開けない I/O 失敗で import の終了コードを 1 にする
 
   DB の隣の lock ファイルが存在しないディレクトリを指す symlink だと、import は lock を開けずにエラーを出して止まる。import は 1 を返すが、共通の終了処理が「存在しない」エラーを 2 に変えるので、help が約束する 1 ではなく設定・引数エラーを意味する 2 になる。終了コードで分岐するスクリプトが誤って分類する。
 

@@ -88,6 +88,22 @@ func TestMainDispatchReadMissingDBDoesNotCreate(t *testing.T) {
 	}
 }
 
+func TestMainDispatchImportLockOpenFailureExitsOne(t *testing.T) {
+	home := t.TempDir()
+	code, _, stderr := runSomniloqMain(t, home, "config", "init")
+	if code != 0 {
+		t.Fatalf("init: %d %q", code, stderr)
+	}
+	lockPath := filepath.Join(home, ".somniloq", "default.db.lock")
+	if err := os.Symlink(filepath.Join(home, "missing", "lock"), lockPath); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr := runSomniloqMain(t, home, "import")
+	if code != 1 || stdout != "" || !strings.Contains(stderr, "open operation lock") {
+		t.Fatalf("import: %d %q %q", code, stdout, stderr)
+	}
+}
+
 func TestExtractCommandConfigPreservesFlagValues(t *testing.T) {
 	for _, tc := range []struct {
 		command string

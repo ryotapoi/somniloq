@@ -37,14 +37,15 @@ func main() {
 	os.Exit(code)
 }
 
+type missingReadDBError struct{ error }
+
+func (e *missingReadDBError) Unwrap() error { return e.error }
+
 func runCommand(args []string, in io.Reader, out, errOut io.Writer, isTTY bool) (code int, cmdErr error) {
 	defer func() {
-		var ioErr *ConfigIOError
-		if errors.As(cmdErr, &ioErr) {
-			return
-		}
 		var schemaError *core.SchemaError
-		if errors.As(cmdErr, &schemaError) || errors.Is(cmdErr, os.ErrNotExist) {
+		var missingDB *missingReadDBError
+		if errors.As(cmdErr, &schemaError) || errors.As(cmdErr, &missingDB) {
 			code = 2
 		}
 	}()
@@ -99,16 +100,22 @@ func runCommand(args []string, in io.Reader, out, errOut io.Writer, isTTY bool) 
 			return 2, err
 		}
 	}
-	open := func() (*core.DB, error) { return core.OpenDBRead(cfg.DB) }
+	openReadDB := func() (*core.DB, error) {
+		db, err := core.OpenDBRead(cfg.DB)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, &missingReadDBError{err}
+		}
+		return db, err
+	}
 	switch command {
 	case "import":
 		return importConfiguredCmd(commandArgs, func(full bool) (*core.DB, error) { return openDB(cfg.DB, full) }, cfg, in, out, errOut, isTTY)
 	case "show":
-		return showCmd(commandArgs, open, cfg, out, errOut)
+		return showCmd(commandArgs, openReadDB, cfg, out, errOut)
 	case "search":
-		return searchCmd(commandArgs, open, cfg, out, errOut)
+		return searchCmd(commandArgs, openReadDB, cfg, out, errOut)
 	case "projects":
-		return projectsCmd(commandArgs, open, cfg, out, errOut)
+		return projectsCmd(commandArgs, openReadDB, cfg, out, errOut)
 	}
 	panic("unreachable")
 }
