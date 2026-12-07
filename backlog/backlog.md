@@ -499,7 +499,7 @@
 
   根拠: `.github/workflows/ci.yml:42`、`docs/verification.md:17`、`docs/release.md:28`、`scripts/update-third-party-notices.py:111`、D1-r1-F10。
 
-- [ ] 形式検証の必須 coverage ラベルを一か所で持つ
+- [x] 形式検証の必須 coverage ラベルを一か所で持つ
 
   必須の経過ラベルが TLA+ の Coverage と check.sh のループに別々に書かれ、check.sh は Coverage の違反を一般の違反から除く。TLA+ にだけラベルを足すと、その経過に届かなくても検査が合格する。今は 2 つの一覧が一致している。
 

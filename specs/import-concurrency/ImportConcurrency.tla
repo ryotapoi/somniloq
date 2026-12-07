@@ -1,7 +1,7 @@
 ------------------------- MODULE ImportConcurrency -------------------------
 EXTENDS Naturals
 
-CONSTANTS Source, Mutation
+CONSTANTS Source, Mutation, RequiredWitnesses
 
 VARIABLES fs, runs, clock, db, published, events, audit, siblingFirst
 
@@ -264,7 +264,5 @@ CursorPreserved == audit # "CursorRegression"
 SessionTimePreserved == audit # "SessionTimeRegression"
 CursorTimePreserved == audit # "CursorTimeRegression"
 SkipHasBody == audit # "MissingBodyOnSkip"
-Coverage == audit \notin {"Busy", "MixedModeBusy", "BusyWhileReporting", "FileAddedAfterScan",
-                          "GrowthAfterRead", "Rollback", "FullCommitted", "DeltaCommitted",
-                          "RetryCommitted", "Skipped"}
+Coverage == audit \notin RequiredWitnesses
 =============================================================================

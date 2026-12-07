@@ -13,6 +13,10 @@ mkdir -p .tmp || exit 2
 work=$(mktemp -d "$root/.tmp/import-concurrency.XXXXXX") || exit 2
 printf 'TLC logs: %s\n' "$work"
 
+required_witnesses='Busy MixedModeBusy BusyWhileReporting FileAddedAfterScan GrowthAfterRead
+FullCommitted DeltaCommitted RetryCommitted Skipped Rollback'
+required_witness_set=$(printf '"%s"\n' $required_witnesses | paste -sd, -) || exit 2
+
 result=0
 check() {
     source=$1 mutation=$2 expected=${3:-}
@@ -26,6 +30,7 @@ CHECK_DEADLOCK FALSE
 CONSTANTS
     Source = "$source"
     Mutation = "$mutation"
+    RequiredWitnesses = {$required_witness_set}
 INVARIANTS BodyPreserved CursorPreserved SessionTimePreserved CursorTimePreserved SkipHasBody Coverage
 CONFIG
 
@@ -64,8 +69,7 @@ CONFIG
     fi
     witnesses=$(sed -n 's/^\/\\ audit = "\([^"]*\)"$/\1/p' "$log" | sed '/^none$/d' | sort -u)
     printf 'Witnesses: %s\n' "$(printf '%s\n' "$witnesses" | paste -sd ' ' -)"
-    for witness in Busy MixedModeBusy BusyWhileReporting FileAddedAfterScan GrowthAfterRead \
-                   FullCommitted DeltaCommitted RetryCommitted Skipped Rollback; do
+    for witness in $required_witnesses; do
         if ! printf '%s\n' "$witnesses" | grep -Fxq "$witness"; then
             printf 'Missing witness: %s\n' "$witness" >&2
             result=1
