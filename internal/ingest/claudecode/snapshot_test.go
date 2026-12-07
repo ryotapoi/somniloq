@@ -13,7 +13,11 @@ import (
 
 func TestBuildSnapshotsReusesRepositoryPerCWDWithinPass(t *testing.T) {
 	root := t.TempDir()
-	paths := []string{filepath.Join(root, "a.jsonl"), filepath.Join(root, "b.jsonl")}
+	project := filepath.Join(root, "project")
+	if err := os.Mkdir(project, 0755); err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{filepath.Join(project, "a.jsonl"), filepath.Join(project, "b.jsonl")}
 	inputs := []struct {
 		cwd, branch, role string
 	}{
@@ -46,9 +50,13 @@ func TestBuildSnapshotsReusesRepositoryPerCWDWithinPass(t *testing.T) {
 		calls[cwd]++
 		return repositories[cwd]
 	})
+	logs, scanErrors := adapter.ScanFiles(root)
+	if len(scanErrors) != 0 || len(logs) != len(paths) {
+		t.Fatalf("logs=%v scan errors=%v", logs, scanErrors)
+	}
 	for pass := 1; pass <= 2; pass++ {
-		files, _, readErrors, diagnostics := adapter.BuildSnapshots(root, paths, "now", nil)
-		if len(readErrors) != 0 || len(diagnostics) != 0 || len(files) != len(paths) {
+		files, _, readErrors, diagnostics := adapter.BuildSnapshots(logs, "now", nil)
+		if len(readErrors) != 0 || len(diagnostics) != 0 || len(files) != len(logs) {
 			t.Fatalf("files=%d readErrors=%v diagnostics=%v", len(files), readErrors, diagnostics)
 		}
 		for _, file := range files {
@@ -122,16 +130,19 @@ func TestPhysicalParentEvidenceBoundaries(t *testing.T) {
 			if err := os.WriteFile(childPath, []byte(child), 0644); err != nil {
 				t.Fatal(err)
 			}
-			paths := []string{path, childPath}
 			if tc.sibling != "" {
 				siblingPath := filepath.Join(root, "p/r/subagents/agent-sibling.jsonl")
 				body := strings.ReplaceAll(tc.sibling, `"sessionId":"r"`, `"sessionId":"r","agentId":"sibling"`)
 				if err := os.WriteFile(siblingPath, []byte(body), 0644); err != nil {
 					t.Fatal(err)
 				}
-				paths = append(paths, siblingPath)
 			}
-			files, updates, errors, _ := NewAdapter(func(cwd string) string { return cwd }).BuildSnapshots(root, paths, "now", nil)
+			adapter := NewAdapter(func(cwd string) string { return cwd })
+			logs, scanErrors := adapter.ScanFiles(root)
+			if len(scanErrors) != 0 {
+				t.Fatal(scanErrors)
+			}
+			files, updates, errors, _ := adapter.BuildSnapshots(logs, "now", nil)
 			if len(errors) > 0 {
 				t.Fatal(errors)
 			}
@@ -160,12 +171,20 @@ func TestPhysicalParentEvidenceBoundaries(t *testing.T) {
 
 func TestBuildSnapshotsCursorDiagnostics(t *testing.T) {
 	root := t.TempDir()
-	path := filepath.Join(root, "r.jsonl")
+	project := filepath.Join(root, "project")
+	if err := os.Mkdir(project, 0755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(project, "r.jsonl")
 	adapter := NewAdapter(func(cwd string) string { return cwd })
 	if err := os.WriteFile(path, []byte("bad\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	files, _, readErrors, _ := adapter.BuildSnapshots(root, []string{path}, "before", nil)
+	logs, scanErrors := adapter.ScanFiles(root)
+	if len(scanErrors) != 0 {
+		t.Fatal(scanErrors)
+	}
+	files, _, readErrors, _ := adapter.BuildSnapshots(logs, "before", nil)
 	if len(readErrors) != 0 || len(files) != 1 {
 		t.Fatalf("files=%v errors=%v", files, readErrors)
 	}
@@ -188,7 +207,7 @@ func TestBuildSnapshotsCursorDiagnostics(t *testing.T) {
 			if tc.full {
 				expected = nil
 			}
-			files, _, readErrors, _ := adapter.BuildSnapshots(root, []string{path}, "after", expected)
+			files, _, readErrors, _ := adapter.BuildSnapshots(logs, "after", expected)
 			if len(readErrors) != 0 || len(files) != 1 {
 				t.Fatalf("files=%v errors=%v", files, readErrors)
 			}

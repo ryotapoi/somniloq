@@ -13,8 +13,8 @@ import (
 )
 
 func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecode.Adapter, importedAt string, full bool) (returned *ImportResult, returnedErr error) {
-	paths, scanErrors := adapter.ScanFiles(root)
-	result := &ImportResult{FilesScanned: len(paths), Errors: scanErrors}
+	logs, scanErrors := adapter.ScanFiles(root)
+	result := &ImportResult{FilesScanned: len(logs), Errors: scanErrors}
 	defer func() {
 		if returnedErr != nil {
 			result.FilesImported = 0
@@ -22,24 +22,24 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 			returned = result
 		}
 	}()
-	expected := make(map[string]*ImportState, len(paths))
+	expected := make(map[string]*ImportState, len(logs))
 	if !full {
-		for _, path := range paths {
-			old, err := db.GetImportState(inputID, path)
+		for _, log := range logs {
+			old, err := db.GetImportState(inputID, log.Path)
 			if err != nil {
 				return nil, err
 			}
-			expected[path] = old
+			expected[log.Path] = old
 		}
 	}
-	files, parentUpdates, readErrors, diagnostics := adapter.BuildSnapshots(root, paths, importedAt, expected)
+	files, parentUpdates, readErrors, diagnostics := adapter.BuildSnapshots(logs, importedAt, expected)
 	result.Errors = append(result.Errors, readErrors...)
 	result.addUnparsedDiagnostics(diagnostics)
 	result.FilesFailed = len(readErrors)
 	// Owner snapshots are complete only when every physical file was readable.
 	// A missing file can belong to the same owner as a successfully read file.
 	if len(result.Errors) > 0 {
-		result.FilesFailed = len(paths)
+		result.FilesFailed = len(logs)
 		return result, nil
 	}
 	fileChanged := func(state ImportState) bool {

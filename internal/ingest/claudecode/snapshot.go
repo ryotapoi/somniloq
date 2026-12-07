@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -32,18 +31,18 @@ type FileSnapshot struct {
 // Direct-parent evidence pairs calls and results within one conversation and physical file.
 // A candidate child belongs to the physical file's path root.
 // Parent updates use an empty value to clear a parent and omit unobserved children.
-func (a Adapter) BuildSnapshots(root string, paths []string, importedAt string, expected map[string]*ingest.ImportState) ([]FileSnapshot, map[string]string, []error, []error) {
+func (a Adapter) BuildSnapshots(logs []LogFile, importedAt string, expected map[string]*ingest.ImportState) ([]FileSnapshot, map[string]string, []error, []error) {
 	type toolCallKey struct {
 		identity  string
 		toolUseID string
 	}
 
-	sort.Strings(paths)
 	var files []FileSnapshot
 	var readErrors, diagnostics []error
 	candidates := map[string]map[string]bool{}
 	repoCache := map[string]string{}
-	for _, path := range paths {
+	for _, log := range logs {
+		path := log.Path
 		data, err := os.ReadFile(path)
 		if err != nil {
 			readErrors = append(readErrors, fmt.Errorf("%s: %w", path, err))
@@ -55,12 +54,7 @@ func (a Adapter) BuildSnapshots(root string, paths []string, importedAt string, 
 		if old == nil || old.ContentHash != f.State.ContentHash {
 			f.Failures = ingest.NewSnapshotFailures(data, old)
 		}
-		rootID := strings.TrimSuffix(filepath.Base(path), ".jsonl")
-		agent := ""
-		if filepath.Base(filepath.Dir(path)) == "subagents" {
-			rootID = filepath.Base(filepath.Dir(filepath.Dir(path)))
-			agent = strings.TrimSuffix(strings.TrimPrefix(filepath.Base(path), "agent-"), ".jsonl")
-		}
+		rootID, agent := log.rootID, log.agentID
 		calls := map[toolCallKey]bool{}
 		results := map[toolCallKey][]string{}
 		var offset int64
@@ -116,8 +110,7 @@ func (a Adapter) BuildSnapshots(root string, paths []string, importedAt string, 
 				if agent != "" {
 					normalized.Session.RootIdentity = ingest.Identity(rootID)
 				}
-				rel, _ := filepath.Rel(root, path)
-				normalized.Message.OriginPath = filepath.ToSlash(rel)
+				normalized.Message.OriginPath = log.originPath
 				normalized.Message.OriginLine = lineNumber
 				normalized.Message.Membership = "body"
 				f.Records = append(f.Records, *normalized)

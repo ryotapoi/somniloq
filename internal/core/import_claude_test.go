@@ -111,6 +111,38 @@ func claudeResult(id, agent string) string {
 	return `{"type":"user","uuid":"result-` + id + `","sessionId":"r","toolUseResult":{"agentId":"` + agent + `"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"` + id + `"}]}}` + "\n"
 }
 
+func TestClaudeImportsProjectNamedSubagents(t *testing.T) {
+	root := testTempDir(t)
+	db := testDB(t)
+	const rootLog = "subagents/r.jsonl"
+	const childLog = "subagents/r/subagents/agent-child.jsonl"
+	writeClaude(t, root, rootLog, `{"type":"user","uuid":"root","sessionId":"r","message":{"role":"user","content":"root body"}}`+"\n")
+	writeClaude(t, root, childLog, `{"type":"user","uuid":"child","sessionId":"r","agentId":"child","message":{"role":"user","content":"child body"}}`+"\n")
+
+	result := importClaudeTest(t, db, root)
+	if result.FilesScanned != 2 || result.FilesImported != 2 || result.UnparsedLines != 0 || len(result.UnparsedDiagnostics) != 0 {
+		t.Fatalf("import=%+v", result)
+	}
+	rootREF := claudeREF(root, "r")
+	for _, want := range []struct {
+		ref, rootREF, path, text string
+	}{
+		{rootREF, "", rootLog, "root body"},
+		{claudeREF(root, "r", "child"), rootREF, childLog, "child body"},
+	} {
+		session, err := db.LookupSessionREF(want.ref)
+		must(t, err)
+		if session == nil || session.RootREF != want.rootREF {
+			t.Fatalf("%s session=%+v, want root REF %q", want.path, session, want.rootREF)
+		}
+		messages, err := db.GetIdentityMessages(session.InputID, session.Source, session.Identity)
+		must(t, err)
+		if len(messages) != 1 || messages[0].Content != want.text || messages[0].OriginPath != want.path {
+			t.Fatalf("%s messages=%+v, want %q", want.path, messages, want.text)
+		}
+	}
+}
+
 func TestClaudeKeepsConfirmedParentAfterParentLogDeletion(t *testing.T) {
 	root := testTempDir(t)
 	db := testDB(t)

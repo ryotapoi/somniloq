@@ -459,7 +459,7 @@
 
   根拠: `internal/core/import_codex.go:180-186,375-381`、`internal/core/import.go:24-26,191-200`、`internal/ingest/codex/adapter.go:104`、C1-r1-F3。
 
-- [ ] subagents という名の project の root ログを子ログとして読まない
+- [x] subagents という名の project の root ログを子ログとして読まない
 
   Claude Code の projects root の直下に subagents という名前の project ディレクトリがあると、その中の root ログは root として列挙されるが、子ログとして解釈されて本文が取り込まれない。import の要約に未解析行の件数と agentId 不一致の診断が出るので気づける。root と子の配置の規則が、走査とスナップショット作成の 2 か所に別の形で書かれている。わざと作らないと起きない。
 

@@ -14,10 +14,6 @@ import (
 	"github.com/ryotapoi/somniloq/internal/ingest/claudecode"
 )
 
-func scanJSONLFiles(projectsDir string) ([]string, []error) {
-	return claudecode.NewAdapter(ResolveRepoPath).ScanFiles(projectsDir)
-}
-
 type failingFileAdapter struct {
 	files     []string
 	failPath  string
@@ -112,7 +108,7 @@ func TestScanJSONLFiles(t *testing.T) {
 	os.MkdirAll(memDir, 0o755)
 	os.WriteFile(filepath.Join(memDir, "data.md"), []byte("x"), 0o644)
 
-	files, errs := scanJSONLFiles(dir)
+	files, errs := claudecode.NewAdapter(ResolveRepoPath).ScanFiles(dir)
 	if len(errs) != 0 {
 		t.Fatalf("ScanJSONLFiles failed: %v", errs)
 	}
@@ -122,8 +118,8 @@ func TestScanJSONLFiles(t *testing.T) {
 	}
 
 	found := map[string]bool{}
-	for _, path := range files {
-		found[filepath.Base(path)] = true
+	for _, file := range files {
+		found[filepath.Base(file.Path)] = true
 	}
 	for _, name := range []string{"sess1.jsonl", "sess2.jsonl", "sess3.jsonl"} {
 		if !found[name] {
@@ -418,7 +414,7 @@ func TestImport_InvalidSourceDoesNotDelete(t *testing.T) {
 }
 
 func TestScanJSONLFiles_NonexistentDir(t *testing.T) {
-	files, errs := scanJSONLFiles("/nonexistent/path")
+	files, errs := claudecode.NewAdapter(ResolveRepoPath).ScanFiles("/nonexistent/path")
 	if len(errs) != 0 {
 		t.Fatalf("ScanJSONLFiles should not error on missing dir: %v", errs)
 	}
@@ -442,7 +438,7 @@ func TestScanJSONLFiles_UnreadableProjectDirIsNonFatal(t *testing.T) {
 	}
 	t.Cleanup(func() { os.Chmod(projBad, 0o755) })
 
-	files, errs := scanJSONLFiles(dir)
+	files, errs := claudecode.NewAdapter(ResolveRepoPath).ScanFiles(dir)
 	if len(errs) != 1 {
 		t.Fatalf("got %d scan errors, want 1: %v", len(errs), errs)
 	}
@@ -452,8 +448,8 @@ func TestScanJSONLFiles_UnreadableProjectDirIsNonFatal(t *testing.T) {
 	if len(files) != 1 {
 		t.Fatalf("got %d files, want 1: %+v", len(files), files)
 	}
-	if filepath.Base(files[0]) != "sess1.jsonl" {
-		t.Errorf("path: got %q, want sess1.jsonl", files[0])
+	if filepath.Base(files[0].Path) != "sess1.jsonl" {
+		t.Errorf("path: got %q, want sess1.jsonl", files[0].Path)
 	}
 }
 
