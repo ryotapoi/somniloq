@@ -55,7 +55,7 @@
 
   根拠: `cmd/somniloq/import.go:21`、`internal/core/import_codex.go:107-114`、`internal/core/import.go:257-265`、C1-r1-F2、C3-r1-F5。
 
-- [ ] `import --full` が壊れた rollout の旧本文を捨てて作り直す意図を要件に書く
+- [x] `import --full` が壊れた rollout の旧本文を捨てて作り直す意図を要件に書く
 
   Codex の同じ会話に rollout が 2 つあり、一方の本文行がすべて読めなくなると、通常 import は止まって旧本文を守る。`import --full` は読めた rollout だけで会話を作り直して成功し、読めなかった rollout 由来の旧本文は消える（未解析行の件数と診断は出る）。利用者は、full は壊れた rollout の旧本文を捨てて作り直すものであり、消えて困るなら元のログを取っておくと決めた。コードは変えない。
 
