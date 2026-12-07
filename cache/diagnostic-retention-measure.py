@@ -138,7 +138,7 @@ func BenchmarkDiagnosticRetention(b *testing.B) {
      runtime.GC(); runtime.ReadMemStats(&after); runtime.KeepAlive(groups)
     }
    }
-   b.ReportMetric(float64(after.HeapAlloc-before.HeapAlloc)/float64(b.N), "retained-B")
+   b.ReportMetric(float64(int64(after.HeapAlloc)-int64(before.HeapAlloc))/float64(b.N), "retained-B")
   })
  }
 }
