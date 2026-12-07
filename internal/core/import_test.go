@@ -771,8 +771,6 @@ func TestImport_ClaudeCodeMissingIDs(t *testing.T) {
 	}
 	assertMessages([]string{"u1:s1:user:before", "a1:s1:assistant:after"})
 
-	// Append a duplicate with changed content to prove INSERT OR IGNORE is
-	// exercised, followed by a new message to prove incremental continuation.
 	duplicate := strings.Replace(before, `"before"`, `"replacement"`, 1)
 	appended := jsonl + duplicate + `{"type":"user","uuid":"u2","sessionId":"s1","timestamp":"2026-03-28T14:02:00Z","message":{"role":"user","content":"appended"}}` + "\n"
 	must(t, os.WriteFile(path, []byte(appended), 0o644))

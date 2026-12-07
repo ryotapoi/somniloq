@@ -130,8 +130,9 @@ func insertMessage(e execer, inputID int64, msg NormalizedMessage) error {
 		membership = "body"
 	}
 	_, err = e.Exec(`
-		INSERT OR IGNORE INTO messages (input_id, uuid, source, session_id, identity, parent_uuid, role, content, blocks_json, timestamp, is_sidechain, number, origin_path, origin_line, membership, payload_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		INSERT INTO messages (input_id, uuid, source, session_id, identity, parent_uuid, role, content, blocks_json, timestamp, is_sidechain, number, origin_path, origin_line, membership, payload_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(input_id, identity, uuid) DO NOTHING`,
 		inputID, msg.UUID, string(msg.Source), msg.SessionID, identity, msg.ParentUUID, msg.Role,
 		msg.Content, string(encodedBlocks), msg.Timestamp, msg.IsSidechain, msg.Number, msg.OriginPath, msg.OriginLine, membership, msg.PayloadID,
 	)

@@ -135,7 +135,7 @@
 
   根拠: `docs/cli-contract.md:17`、B2-r1-F2。
 
-- [ ] 発言の保存で重複以外の制約違反をエラーにする
+- [x] 発言の保存で重複以外の制約違反をエラーにする
 
   発言の挿入は `INSERT OR IGNORE` で、結果の行数を見ない。SQLite の OR IGNORE は CHECK 制約違反の行も黙って捨てるので、membership が body・context・unresolved 以外の発言は保存されないまま成功扱いになり、同じ transaction で cursor が進む。次の差分 import でも拾われず、search や show でその発言が欠ける。今の adapter はこの 3 つのどれかを渡すので、adapter か schema の一方だけを変えたときに起きる。
 

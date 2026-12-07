@@ -2,7 +2,11 @@ package core
 
 import (
 	"database/sql"
+	"errors"
 	"testing"
+
+	"modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 func TestUpsertSession_ChoosesInstantsAndPreservesUnknowns(t *testing.T) {
@@ -199,6 +203,30 @@ func TestInsertMessage(t *testing.T) {
 
 	if err := db.InsertMessage(testInput(t, db, msg.Source), msg); err != nil {
 		t.Fatalf("duplicate InsertMessage should not error: %v", err)
+	}
+}
+
+func TestImportTxInsertMessageRejectsInvalidMembership(t *testing.T) {
+	db := testDB(t)
+	inputID := testInput(t, db, SourceClaudeCode)
+	tx, err := db.Begin()
+	must(t, err)
+	defer tx.Rollback()
+	writer := importTx{tx: tx, inputID: inputID}
+	must(t, writer.UpsertSession(SessionMeta{Source: SourceClaudeCode, SessionID: "s1"}, "2026-03-28T15:00:00Z"))
+
+	err = writer.InsertMessage(NormalizedMessage{
+		Source:     SourceClaudeCode,
+		UUID:       "m1",
+		SessionID:  "s1",
+		Role:       "user",
+		Content:    "hello",
+		Timestamp:  "2026-03-28T14:00:00Z",
+		Membership: "invalid",
+	})
+	var constraint *sqlite.Error
+	if !errors.As(err, &constraint) || constraint.Code() != sqlite3.SQLITE_CONSTRAINT_CHECK {
+		t.Fatalf("InsertMessage with invalid membership = %v, want SQLite CHECK constraint error", err)
 	}
 }
 
