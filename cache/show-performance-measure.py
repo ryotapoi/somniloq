@@ -3,10 +3,14 @@ import json
 import os
 import pathlib
 import subprocess
+import sys
 import time
 
 
 ROOT = pathlib.Path(".tmp/show-performance")
+BYTES_PER_MIB = 1024**2
+RSS_LIMIT_MIB = 512
+BYTES_PER_RSS_UNIT = 1024 if sys.platform == "linux" else 1
 CASES = {
     "tail": ["--tail", "5"],
     "range": ["--messages", "1996:2000"],
@@ -41,6 +45,7 @@ ref = json.loads(
 for name, options in CASES.items():
     for iteration in range(6):
         order = ("baseline", "candidate") if iteration % 2 == 0 else ("candidate", "baseline")
+        pair = []
         for side in order:
             destination = ROOT / "output.json"
             with destination.open("wb") as output:
@@ -56,21 +61,29 @@ for name, options in CASES.items():
                 stderr = process.stderr.read()
                 if process.returncode:
                     raise RuntimeError((name, side, process.returncode, stderr))
+            rss_bytes = usage.ru_maxrss * BYTES_PER_RSS_UNIT
+            if rss_bytes > RSS_LIMIT_MIB * BYTES_PER_MIB:
+                raise RuntimeError(
+                    f"{name} round {iteration} {side}: peak RSS {rss_bytes} bytes exceeds {RSS_LIMIT_MIB} MiB"
+                )
             data = destination.read_bytes()
             result = json.loads(data)
-            print(
-                json.dumps(
-                    {
-                        "case": name,
-                        "round": iteration,
-                        "side": side,
-                        "wall_ms": round(wall_ms, 3),
-                        "cpu_ms": round((usage.ru_utime + usage.ru_stime) * 1000, 3),
-                        "rss_mib": round(usage.ru_maxrss / 1048576, 3),
-                        "hash": hashlib.sha256(data).hexdigest(),
-                        "total": result["total"],
-                        "count": result["count"],
-                    }
-                ),
-                flush=True,
+            pair.append(
+                {
+                    "case": name,
+                    "round": iteration,
+                    "side": side,
+                    "wall_ms": round(wall_ms, 3),
+                    "cpu_ms": round((usage.ru_utime + usage.ru_stime) * 1000, 3),
+                    "rss_mib": round(rss_bytes / BYTES_PER_MIB, 3),
+                    "hash": hashlib.sha256(data).hexdigest(),
+                    "total": result["total"],
+                    "count": result["count"],
+                }
             )
+        first, second = pair
+        for field in ("hash", "total", "count"):
+            if first[field] != second[field]:
+                raise RuntimeError(f"{name} round {iteration}: baseline and candidate {field} differ")
+        for measurement in pair:
+            print(json.dumps(measurement), flush=True)

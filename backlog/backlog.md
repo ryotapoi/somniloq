@@ -291,7 +291,7 @@
 
   根拠: `cache/codex-owner-scan-eqp.go.txt:28`、`cache/legacy-show-measure.go.txt:104,113`、D3-r1-F2。
 
-- [ ] 少量表示の対比較で出力の違いと RSS 超過を失敗にする
+- [x] 少量表示の対比較で出力の違いと RSS 超過を失敗にする
 
   show の性能計測 helper は子の終了値だけを検査し、出力の hash、total・count、peak RSS は記録するだけなので、両版の不一致や記録上の予算 512 MiB の超過でも成功する。違う仕事をした版や予算外の版の時間を、比較結果としてそのまま採ってしまう。
 
