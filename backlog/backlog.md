@@ -135,18 +135,6 @@
 
   根拠: `docs/cli-contract.md:17`、B2-r1-F2。
 
-- [ ] show の親循環の診断を一度だけ出す
-
-  親の循環を含む Codex 入力について、同じ入力・source の REF を show に複数渡すと、循環と無関係な REF でも同じ「unconfirmed cyclic parent」の警告が REF の数だけ stderr に繰り返される。同じ REF の重複指定でも起きる。stdout の結果は正しい。
-
-  完了条件: show の一回の実行で、同じ診断が一度だけ出る。
-
-  未決の問い: 既出の診断を覚えて一度だけ出すか、namespace ごとに一度出すか。
-
-  やめる条件: まず、Codex の入力で親の記録が循環する会話が実際に作られるかを確かめる。作られないなら直さない。
-
-  根拠: `cmd/somniloq/show.go:121-140`、`internal/core/session_relations.go:160`、A2-r1-F5、B2-r1-F5。
-
 - [ ] 発言の保存で重複以外の制約違反をエラーにする
 
   発言の挿入は `INSERT OR IGNORE` で、結果の行数を見ない。SQLite の OR IGNORE は CHECK 制約違反の行も黙って捨てるので、membership が body・context・unresolved 以外の発言は保存されないまま成功扱いになり、同じ transaction で cursor が進む。次の差分 import でも拾われず、search や show でその発言が欠ける。今の adapter はこの 3 つのどれかを渡すので、adapter か schema の一方だけを変えたときに起きる。
