@@ -67,6 +67,8 @@ Search listings use the `{items,total,count,limit,offset,hasMore,nextOffset}` JS
 
 Search accepts dates or RFC3339 timestamps with a time zone. Dates start at `dayBoundary`, which can be overridden on the CLI. An `--until` date includes the whole specified day; a timestamp upper bound is exclusive. `--time-mode` accepts `active` (default), `started`, `last`, or `overlap`; explicitly selecting a mode requires a time range. `active` matches candidate messages within the range and requires actual messages even without a pattern. Other modes select groups by the start, last activity, or overlapping activity interval across all members, then match all candidate messages. `--imported-since RFC3339` sets a lower bound on candidate conversations' import times; excluded parent messages cannot satisfy AND matching. Detailed search supports only `active`. Relative times, timestamps without a time zone, empty values, and offsets outside hours 00–23 or minutes 00–59 are rejected.
 
+All time bounds for `search` and `projects` must resolve to UTC years 0000–9999. For date-only upper bounds, this check applies to the start of the following day.
+
 The following example selects REFs from all matching groups, which is the default. When you explicitly set a limit, use `hasMore` and `nextOffset` to retrieve subsequent pages. Each page is a separate read, so an import between pages can shift results and duplicate or skip conversations. If `total` changes, start again from offset 0.
 
 ```sh

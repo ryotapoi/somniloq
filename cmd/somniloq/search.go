@@ -46,6 +46,7 @@ Time filters:
   Other modes match candidate full bodies, including unknown timestamps.
   --imported-since accepts RFC3339 with timezone and selects candidate owners before matching.
   RFC3339 offset hours must be 00-23 and minutes 00-59.
+  All resolved time bounds must be in UTC years 0000-9999.
   Detail accepts active only and applies the period to actual messages.
   Display dates and ordering always use all group members' original body timestamps.
 
@@ -96,7 +97,10 @@ func searchCandidateFilter(f searchFlags, cfg config) (core.SearchCandidates, er
 		if err != nil {
 			return c, fmt.Errorf("invalid --imported-since: require RFC3339 with timezone")
 		}
-		c.ImportedSince = t.UTC().Format(time.RFC3339Nano)
+		c.ImportedSince, err = formatFilterTime(*f.importedSince, t)
+		if err != nil {
+			return c, err
+		}
 	}
 	for _, path := range *f.inputs {
 		if path == "" {
@@ -257,7 +261,10 @@ func buildSearchFilter(fs *flag.FlagSet, f searchFlags, boundary dayBoundary, de
 		if err != nil {
 			return filter, fmt.Errorf("invalid search time %q: require date or RFC3339 with timezone", bound.value)
 		}
-		*bound.target = t.UTC().Format(time.RFC3339Nano)
+		*bound.target, err = formatFilterTime(bound.value, t)
+		if err != nil {
+			return filter, err
+		}
 	}
 	if filter.Since != "" && filter.Until != "" {
 		lower, _ := time.Parse(time.RFC3339Nano, filter.Since)

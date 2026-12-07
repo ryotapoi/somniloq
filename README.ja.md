@@ -67,6 +67,8 @@ somniloq show --config default REF --messages 12:18 --limit 50 --format json
 
 search の日時は日付または zone 付き RFC3339。日付は dayBoundary（CLI で上書き可）が起点で、until 日付は指定日全体を含み、日時の上限は排他です。--time-mode は active（既定）/started/last/overlap、明示時は期間必須。active は期間内候補本文で照合し、pattern なしでも実発言が必要です。他 mode は全 members の開始/最後・重なる期間でまとまりを選び、候補全文を照合します。--imported-since RFC3339 は候補本人の取り込み下限で、除外された親本文を AND に使いません。詳細は active のみです。相対時刻・zone なし日時・空値・時00〜23または分00〜59の範囲外の offset は拒否します。
 
+`search` と `projects` の日時境界は、UTC に換算した年が 0000〜9999 の範囲内である必要があります。日付だけで上限を指定した場合は、翌日の開始時刻を換算します。
+
 次は条件に合う全まとまりから REF を選ぶ例です（既定は全件取得）。明示 limit で件数を制限する場合は、hasMore/nextOffset を見て続きのページを取得します。ページごとに別の読み取りになるので、ページの間に import があると結果がずれて、会話が重複したり抜けたりします。total が変わったら offset 0 から取り直してください。
 
 ```sh

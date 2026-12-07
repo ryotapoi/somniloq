@@ -109,13 +109,13 @@
 
   根拠: `internal/core/db.go:115`、`internal/core/db_schema.go:145`、B1-r1-F6。
 
-- [ ] UTC で 5 桁年になる日時の上限で search と projects が 0 件を返さないようにする
+- [x] UTC で 5 桁年になる日時の上限で search と projects が 0 件を返さないようにする
 
   UTC か西側のタイムゾーンで `--until 9999-12-31` や負の offset 付きの 9999-12-31T23:xx を渡すと、search（active/started/last/overlap、詳細検索）と projects は受理したうえで、エラーなく 0 件で成功終了する。show は同じ入力で発言を返す。利用者は「該当なし」と誤って受け取る。
 
   完了条件: UTC 換算で 4 桁年を超える境界に対し、search と projects がエラーにするか、範囲内の結果を返す。
 
-  未決の問い: 入力の境界で拒否するか、比較できる形のまま渡すか。
+  対応: search と projects の日時境界は、日付・タイムゾーンを解決した後の UTC 年が 0000〜9999 の範囲外なら入力エラーにする。search の `--imported-since` にも同じ規則を適用する。
 
   根拠: `cmd/somniloq/show.go:324`、`cmd/somniloq/filter.go:50`、A2-r1-F1、B2-r1-F1。
 

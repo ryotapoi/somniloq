@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -167,7 +169,7 @@ func TestRFC3339TimeFiltersAcrossCommands(t *testing.T) {
 
 func timeFilterHasResults(t *testing.T, command string, out *bytes.Buffer) bool {
 	t.Helper()
-	if command != "search" {
+	if command == "projects" {
 		return out.Len() > 0
 	}
 	first := strings.SplitN(out.String(), "\n", 2)[0]
@@ -178,6 +180,68 @@ func timeFilterHasResults(t *testing.T, command string, out *bytes.Buffer) bool 
 		t.Fatal(err, out.String())
 	}
 	return metadata.Total > 0
+}
+
+func TestTimeFilterUTCYearRange(t *testing.T) {
+	oldLocal := time.Local
+	t.Cleanup(func() { time.Local = oldLocal })
+
+	tests := []struct {
+		name       string
+		zone       *time.Location
+		args       []string
+		wantError  bool
+		searchOnly bool
+	}{
+		{name: "upper date overflows", zone: time.UTC, args: []string{"--until", "9999-12-31"}, wantError: true},
+		{name: "upper offset overflows", zone: time.UTC, args: []string{"--until", "9999-12-31T23:00:00-01:00"}, wantError: true},
+		{name: "lower offset underflows", zone: time.UTC, args: []string{"--since", "0000-01-01T00:59:59+01:00"}, wantError: true},
+		{name: "lower local date underflows", zone: time.FixedZone("UTC+1", 3600), args: []string{"--since", "0000-01-01"}, wantError: true},
+		{name: "UTC year edges", zone: time.UTC, args: []string{"--since", "0000-01-01T00:00:00Z", "--until", "9999-12-31T23:59:59.999999999Z"}},
+		{name: "offsets reach UTC year edges", zone: time.UTC, args: []string{"--since", "0000-01-01T01:00:00+01:00", "--until", "9999-12-31T22:59:59.999999999-01:00"}},
+		{name: "following local day still within UTC", zone: time.FixedZone("UTC+1", 3600), args: []string{"--until", "9999-12-31"}},
+		{name: "imported-since underflows", zone: time.UTC, args: []string{"--imported-since", "0000-01-01T00:00:00+01:00"}, wantError: true, searchOnly: true},
+		{name: "imported-since overflows", zone: time.UTC, args: []string{"--imported-since", "9999-12-31T23:59:59-01:00"}, wantError: true, searchOnly: true},
+		{name: "imported-since reaches UTC year zero", zone: time.UTC, args: []string{"--imported-since", "0000-01-01T01:00:00+01:00"}, searchOnly: true},
+	}
+
+	for _, command := range []struct {
+		name       string
+		run        func([]string, func() (*core.DB, error), config, io.Writer, io.Writer) (int, error)
+		args       []string
+		inputError int
+	}{
+		{name: "projects", run: projectsCmd, inputError: 1},
+		{name: "search list", run: searchCmd, args: []string{"needle"}, inputError: 2},
+		{name: "search detail", run: searchCmd, args: []string{"--session", fixtureREF(core.SourceClaudeCode, "rfc3339-session"), "needle"}, inputError: 2},
+	} {
+		t.Run(command.name, func(t *testing.T) {
+			for _, test := range tests {
+				if test.searchOnly && command.name == "projects" {
+					continue
+				}
+				t.Run(test.name, func(t *testing.T) {
+					time.Local = test.zone
+					var out, diag bytes.Buffer
+					open := func() (*core.DB, error) { return newRFC3339FilterDB(t, rfc3339UTC), nil }
+					args := slices.Concat(test.args, command.args)
+					code, err := command.run(args, open, config{}, &out, &diag)
+					if test.wantError {
+						if code != command.inputError || err == nil || out.Len() != 0 {
+							t.Fatalf("exit %d, err %v, stdout %q, want input error exit %d with empty stdout", code, err, out.String(), command.inputError)
+						}
+						return
+					}
+					if code != 0 || err != nil || diag.Len() != 0 {
+						t.Fatalf("exit %d, err %v, stderr %q, want success", code, err, diag.String())
+					}
+					if !timeFilterHasResults(t, command.name, &out) {
+						t.Fatalf("expected matching output, got %q", out.String())
+					}
+				})
+			}
+		})
+	}
 }
 
 func TestRFC3339OffsetValidation(t *testing.T) {

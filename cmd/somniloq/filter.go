@@ -64,7 +64,15 @@ func resolveTimeFlag(value string, now time.Time, isUntil bool, loc *time.Locati
 		}
 		t = boundary.onDate(t, dayOffset, loc)
 	}
-	return t.UTC().Format(time.RFC3339Nano), nil
+	return formatFilterTime(value, t)
+}
+
+func formatFilterTime(value string, resolved time.Time) (string, error) {
+	encoded, err := resolved.UTC().MarshalText()
+	if err != nil {
+		return "", fmt.Errorf("invalid time %q: UTC year must be 0000-9999", value)
+	}
+	return string(encoded), nil
 }
 
 // onDate constructs a local clock boundary, rather than adding elapsed time
