@@ -123,11 +123,17 @@ Flags:`)
 			break
 		}
 	}
-	if _, err := os.Lstat(resolvedDB); err == nil {
-		fmt.Fprintf(errOut, "database destination already exists: %s\n", resolvedDB)
-		return 2, nil
-	} else if !os.IsNotExist(err) {
-		return 1, fmt.Errorf("check database destination: %w", err)
+	checkDatabaseDestination := func() (int, error) {
+		if _, err := os.Lstat(resolvedDB); err == nil {
+			fmt.Fprintf(errOut, "database destination already exists: %s\n", resolvedDB)
+			return 2, nil
+		} else if !os.IsNotExist(err) {
+			return 1, fmt.Errorf("check database destination: %w", err)
+		}
+		return 0, nil
+	}
+	if code, err := checkDatabaseDestination(); code != 0 {
+		return code, err
 	}
 	boundary := "00:00"
 	data, err := toml.Marshal(tomlConfig{
@@ -143,6 +149,9 @@ Flags:`)
 	}
 	if err := os.MkdirAll(parent, 0o700); err != nil {
 		return 1, fmt.Errorf("create config directory: %w", err)
+	}
+	if code, err := checkDatabaseDestination(); code != 0 {
+		return code, err
 	}
 	file, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if os.IsExist(err) {

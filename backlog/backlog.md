@@ -63,7 +63,7 @@
 
   根拠: `docs/requirements.md:13`、`internal/core/import_codex.go:192`、C3-r1-F4。
 
-- [ ] config init が大小文字違いの DB パスで使えない設定を作らないようにする
+- [x] config init が大小文字違いの DB パスで使えない設定を作らないようにする
 
   大小文字を区別しない APFS で、まだない設定の親ディレクトリ名と大小文字だけが違う名前を `--db` に渡すと、config init は成功を報告するが、設定の DB は init が作ったディレクトリと同じ実体を指す。以後の import は DB を開けずに失敗する。わざと作らないと起きない。
 

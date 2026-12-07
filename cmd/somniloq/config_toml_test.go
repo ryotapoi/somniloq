@@ -236,6 +236,40 @@ func TestConfigInitConfigAndDatabaseNamesDifferingInCase(t *testing.T) {
 	}
 }
 
+func TestConfigInitNewParentAndDatabaseNamesDifferingInCase(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "PROBE"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_, statErr := os.Lstat(filepath.Join(dir, "probe"))
+	if statErr != nil && !os.IsNotExist(statErr) {
+		t.Fatal(statErr)
+	}
+
+	destination := filepath.Join(dir, "NewParent", "config.toml")
+	db := filepath.Join(dir, "newparent")
+	var out, errOut bytes.Buffer
+	code, err := runCommand([]string{"config", "init", "--output", destination, "--db", db}, nil, &out, &errOut, false)
+	if statErr == nil {
+		if code != 2 || err != nil || out.Len() != 0 || errOut.Len() == 0 {
+			t.Fatalf("init: code=%d err=%v stdout=%q stderr=%q", code, err, out.String(), errOut.String())
+		}
+		if _, err := os.Lstat(destination); !os.IsNotExist(err) {
+			t.Fatalf("config file should remain absent: %v", err)
+		}
+		return
+	}
+	if code != 0 || err != nil || out.Len() == 0 || errOut.Len() != 0 {
+		t.Fatalf("init distinct DB path: code=%d err=%v stdout=%q stderr=%q", code, err, out.String(), errOut.String())
+	}
+	if _, err := loadConfig(destination); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(db); !os.IsNotExist(err) {
+		t.Fatalf("database should remain absent: %v", err)
+	}
+}
+
 func TestConfigInitNamedArbitraryOutputAndNoDatabase(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
