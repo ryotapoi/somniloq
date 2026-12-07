@@ -393,7 +393,7 @@
 
   根拠: `internal/ingest/claudecode/jsonl.go:104`、C2-r1-F14。
 
-- [ ] source の登録表に import の実行方法を持たせる
+- [x] source の登録表に import の実行方法を持たせる
 
   import は adapter を 3 つの型で順に判定し、どれにも当たらないと何もせず次へ進む。adapter の作成関数の戻り値の型を変えるか、新しい source を登録表にだけ足すと、その source は取り込まれないまま import が成功として 0 件を表示し、利用者は検索に履歴が出ないことで後から気づく。
 

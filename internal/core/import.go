@@ -43,28 +43,23 @@ const (
 	ImportSourceCursorAgent ImportSource = "cursor-agent"
 )
 
-// importSourceSpec ties a concrete ImportSource to its adapter constructor
-// used to scan each configured input root.
-// ImportSourceAll is intentionally not listed: it means "every entry in this
-// table".
+type importRunner func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error)
+
 type importSourceSpec struct {
-	source     ImportSource
-	newAdapter func() ingest.Adapter
+	source ImportSource
+	run    importRunner
 }
 
 var importSourceSpecs = []importSourceSpec{
-	{
-		source:     ImportSourceClaudeCode,
-		newAdapter: func() ingest.Adapter { return claudecode.NewAdapter(ResolveRepoPath) },
-	},
-	{
-		source:     ImportSourceCodex,
-		newAdapter: func() ingest.Adapter { return codex.NewAdapter(ResolveRepoPath) },
-	},
-	{
-		source:     ImportSourceCursorAgent,
-		newAdapter: func() ingest.Adapter { return cursoragent.NewAdapter() },
-	},
+	{ImportSourceClaudeCode, func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error) {
+		return importClaudeSnapshots(db, inputID, root, claudecode.NewAdapter(ResolveRepoPath), importedAt, full)
+	}},
+	{ImportSourceCodex, func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error) {
+		return importCodexGroups(db, inputID, root, codex.NewAdapter(ResolveRepoPath), importedAt, full)
+	}},
+	{ImportSourceCursorAgent, func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error) {
+		return importCursorInput(db, inputID, root, cursoragent.NewAdapter(), importedAt, full)
+	}},
 }
 
 // Import uses an already opened DB. Operation callers must hold LockOperation
@@ -79,11 +74,12 @@ func Import(db *DB, opts ImportOptions) (*ImportResult, error) {
 	}
 	// One import time keeps all writes in this run comparable without inventing source timestamps.
 	importedAt := timeNow()
-	selected := []struct {
-		input   Input
-		id      int64
-		adapter ingest.Adapter
-	}{}
+	type selectedInput struct {
+		id   int64
+		root string
+		run  importRunner
+	}
+	var selected []selectedInput
 	seen := map[string]bool{}
 	paths := map[string]bool{}
 	for _, path := range opts.InputPaths {
@@ -114,36 +110,19 @@ func Import(db *DB, opts ImportOptions) (*ImportResult, error) {
 			continue
 		}
 		seen[key] = true
+		run := cliSource.runner()
+		if run == nil {
+			return nil, fmt.Errorf("unknown import source: %s", cliSource)
+		}
 		id, err := db.EnsureInput(input)
 		if err != nil {
 			return nil, err
 		}
-		for _, spec := range importSourceSpecs {
-			if spec.source == cliSource {
-				selected = append(selected, struct {
-					input   Input
-					id      int64
-					adapter ingest.Adapter
-				}{input, id, spec.newAdapter()})
-				break
-			}
-		}
+		selected = append(selected, selectedInput{id: id, root: root, run: run})
 	}
 	result := &ImportResult{}
 	for _, item := range selected {
-		var r *ImportResult
-		var err error
-		if a, ok := item.adapter.(codex.Adapter); ok {
-			r, err = importCodexGroups(db, item.id, item.input.Root, a, importedAt, opts.Full)
-		} else if a, ok := item.adapter.(claudecode.Adapter); ok {
-			r, err = importClaudeSnapshots(db, item.id, item.input.Root, a, importedAt, opts.Full)
-		} else if a, ok := item.adapter.(ingest.FileAdapter); ok {
-			if opts.Full {
-				r, err = replaceCursorInput(db, item.id, item.input.Root, a, importedAt)
-			} else {
-				r, err = importCursorFiles(db, item.id, item.input.Root, a, importedAt)
-			}
-		}
+		r, err := item.run(db, item.id, item.root, importedAt, opts.Full)
 		if r != nil {
 			result.add(r)
 		}
@@ -167,15 +146,16 @@ func ImportSourceChoices() []string {
 // Valid reports whether s is ImportSourceAll or one of the sources listed in
 // importSourceSpecs.
 func (s ImportSource) Valid() bool {
-	if s == ImportSourceAll {
-		return true
-	}
+	return s == ImportSourceAll || s.runner() != nil
+}
+
+func (s ImportSource) runner() importRunner {
 	for _, spec := range importSourceSpecs {
 		if s == spec.source {
-			return true
+			return spec.run
 		}
 	}
-	return false
+	return nil
 }
 
 func (r *ImportResult) add(other *ImportResult) {
@@ -265,6 +245,13 @@ func importFiles(db *DB, inputID int64, adapter ingest.FileAdapter, files []stri
 // timeNow returns the current time in RFC3339 UTC. Overridable for testing.
 var timeNow = func() string {
 	return time.Now().UTC().Format(time.RFC3339)
+}
+
+func importCursorInput(db *DB, inputID int64, root string, adapter ingest.FileAdapter, importedAt string, full bool) (*ImportResult, error) {
+	if full {
+		return replaceCursorInput(db, inputID, root, adapter, importedAt)
+	}
+	return importCursorFiles(db, inputID, root, adapter, importedAt)
 }
 
 // cursorFullTx leaves transaction completion to the input replacement, while

@@ -66,14 +66,15 @@ func TestConcurrentImportProcess(t *testing.T) {
 	must(t, err)
 	defer db.Close()
 	importSourceSpecs = []importSourceSpec{{
-		source: ImportSourceCursorAgent,
-		newAdapter: func() ingest.Adapter {
-			return pausedImportAdapter{FileAdapter: cursoragent.NewAdapter(), phase: phase, wait: func() {
+		ImportSourceCursorAgent,
+		func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error) {
+			adapter := pausedImportAdapter{FileAdapter: cursoragent.NewAdapter(), phase: phase, wait: func() {
 				fmt.Println("ready")
 				var signal [1]byte
 				_, err := io.ReadFull(os.Stdin, signal[:])
 				must(t, err)
 			}}
+			return importCursorInput(db, inputID, root, adapter, importedAt, full)
 		},
 	}}
 	input := Input{Source: SourceCursorAgent, Root: os.Getenv("SOMNILOQ_IMPORT_TEST_ROOT")}
