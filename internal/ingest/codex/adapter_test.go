@@ -112,7 +112,7 @@ func TestFileHandler_HandleLineReportsMalformedPayloads(t *testing.T) {
 				resolveRepoPath: func(string) string { return "/repo" },
 			}
 
-			result, err := h.HandleLine(&collector{}, []byte(tt.line))
+			result, err := h.HandleLine(&collector{}, []byte(tt.line), &ingest.SnapshotFailures{})
 			if err != nil {
 				t.Fatalf("HandleLine error = %v, want nil", err)
 			}

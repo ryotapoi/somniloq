@@ -605,7 +605,7 @@
 
   根拠: `internal/ingest/cursoragent/jsonl.go:37`、`internal/ingest/cursoragent/adapter.go:93`、C4-r1-F9。
 
-- [ ] Codex の rollout 全体をバイト配列に確保しない
+- [x] Codex の rollout 全体をバイト配列に確保しない
 
   Codex の取り込みは rollout ごとに全 bytes を確保し、prefix の hash、行の処理、全体の hash に使う。巨大な tool 出力などで大きい rollout を取り込むと、一時メモリが保存する本文量ではなく最大の rollout の bytes に比例して増える。
 

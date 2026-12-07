@@ -4,9 +4,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/ryotapoi/somniloq/internal/ingest"
@@ -45,6 +47,80 @@ func TestHashBeforeAppendDoesNotBecomeParsedCursor(t *testing.T) {
 	if _, err := HashFile(filepath.Join(root, "missing.jsonl"), make([]byte, 32*1024)); err == nil {
 		t.Fatal("missing rollout must fail hash preflight")
 	}
+}
+
+func TestAppendDuringRolloutReadKeepsCursorAndBodyTogether(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "rollout.jsonl")
+	message := func(text string) string {
+		return fmt.Sprintf(`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":%q}]}}`+"\n", text)
+	}
+	const meta = `{"type":"session_meta","payload":{"id":"owner"}}` + "\r\n"
+	before := meta + strings.Repeat("{\n", 6) + "\n" + message("first")
+	tail := message("third")
+	at := len(tail) / 2
+	during := message("second") + tail[:at]
+	if err := os.WriteFile(path, []byte(before), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	build := func(adapter Adapter, old *ingest.ImportState) Group {
+		t.Helper()
+		groups, errs := adapter.BuildGroups(root, []string{path}, "now", map[string]*ingest.ImportState{path: old})
+		if len(errs) != 0 || len(groups) != 1 || len(groups[0].States) != 1 || groups[0].Err != nil {
+			t.Fatalf("groups=%+v errors=%v", groups, errs)
+		}
+		return groups[0]
+	}
+	check := func(group Group, data string, unconsumed int, diagnostics int, texts ...string) {
+		t.Helper()
+		state := group.States[0]
+		if want := fmt.Sprintf("%x", sha256.Sum256([]byte(data))); state.ContentHash != want || state.FileSize != int64(len(data)) || state.LastOffset != int64(len(data)-unconsumed) {
+			t.Fatalf("state=%+v want hash=%s size=%d offset=%d", state, want, len(data), len(data)-unconsumed)
+		}
+		if len(group.Messages) != len(texts) {
+			t.Fatalf("messages=%+v want %v", group.Messages, texts)
+		}
+		for i, text := range texts {
+			if group.Messages[i].Content != text {
+				t.Fatalf("message %d=%+v want %q", i, group.Messages[i], text)
+			}
+		}
+		failures := group.Reports[0].Failures
+		first, ok := failures.First.(*ParseFailure)
+		if failures.Count != 6+diagnostics || !ok || first.Line != 2 ||
+			failures.Diagnostics.UnparsedLines != diagnostics || len(failures.Diagnostics.UnparsedDiagnostics) != diagnostics {
+			t.Fatalf("failures=%+v want %d new diagnostics", failures, diagnostics)
+		}
+	}
+	appendToRollout := func(data string) {
+		t.Helper()
+		file, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, writeErr := file.WriteString(data)
+		closeErr := file.Close()
+		if writeErr != nil || closeErr != nil {
+			t.Fatalf("append=%v close=%v", writeErr, closeErr)
+		}
+	}
+
+	unchanged := NewAdapter(func(string) string { return "" })
+	initial := build(unchanged, nil)
+	changed := build(NewAdapter(func(string) string {
+		appendToRollout(during)
+		return ""
+	}), &initial.States[0])
+	if len(changed.Messages) == 1 {
+		check(changed, before, 0, 0, "first")
+	} else {
+		check(changed, before+during, at, 1, "first", "second")
+	}
+
+	appendToRollout(tail[at:])
+	complete := build(unchanged, &changed.States[0])
+	check(complete, before+during+tail[at:], 0, 0, "first", "second", "third")
 }
 
 func TestSamePayloadPreservesSignatureFields(t *testing.T) {

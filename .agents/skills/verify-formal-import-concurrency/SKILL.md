@@ -21,7 +21,7 @@ description: 同じ操作 lock を使う Codex・Claude Code の差分 import �
 以下の対応を照合した Go の commit は、リポジトリのルートで次のコマンドから取得できる。件名の直後の改行まで含めて照合する。
 
 ```sh
-git rev-parse --verify 'HEAD^{/^fix: wait for SQLite readers during import commits
+git rev-parse --verify 'HEAD^{/^perf: stream Codex rollouts while rebuilding owners
 }'
 ```
 
@@ -31,7 +31,7 @@ git rev-parse --verify 'HEAD^{/^fix: wait for SQLite readers during import commi
 |---|---|
 | `Start` | `cmd/somniloq/import.go` の `importConfiguredCmd`、`internal/core/operation_lock*.go` の `LockOperation` と `lockOperationFile`、`internal/core/import.go` の `Import` と `timeNow` |
 | `Report` | `importConfiguredCmd` が lock を保持したまま出力する取り込み結果と診断。返されたコマンドエラーを `cmd/somniloq/main.go` の `main` が表示するのは lock の解放後で、モデルの範囲外。 |
-| `Scan`、`Index`、`Read` | `internal/ingest/codex` の `ScanFiles`、`BuildImportIndex`、`BuildGroups`、`internal/ingest/claudecode` の `ScanFiles` と `BuildSnapshots`。`Grow` は入力側の追加・追記を表す。 |
+| `Scan`、`Index`、`Read` | `internal/ingest/codex` の `ScanFiles`、`BuildImportIndex`、`BuildGroups` と `readRollout`、`internal/ingest/claudecode` の `ScanFiles` と `BuildSnapshots`。`Grow` は入力側の追加・追記を表す。 |
 | `Capture`、`FindMissing`、`Hash`、`Compare` | `internal/core/db_import_state.go` の `GetImportState`、`internal/core/import_codex.go` の `importCodexGroups` と `codexImportHasMissingSavedPath`、`internal/ingest/codex` の `HashFile`、`internal/core/import_claude.go` の `importClaudeSnapshots` と `claudeOwnerUnchanged` |
 | `Begin`、`Write`、`Commit`、`Rollback` | `internal/core/db.go` の `Begin`、`writeTx.Commit`、`writeTx.Rollback`。`importCodexGroups`、`replaceCodexInput`、`retainMissingCodexRecords`、`persistCodexGroup`、`importClaudeSnapshots` が `internal/core/db_write.go` の `ReplaceSession`、`upsertImportState`、`upsertSession` などを使って行う保存・削除を、commit 時にまとめて反映する。 |
 
@@ -70,7 +70,7 @@ Codex と Claude Code の両方で、通常設定と 5 通りの壊し方を検�
 ## 検査の範囲と前提
 
 - source ごとに、DB 1 個、入力 1 個、session 1 個で検査する。競合しうる起動 2 回があり、両方の終了後に差分 import を 1 回起動できる。先の 2 回が取得した時刻は同じ秒か 1 秒ずつ進み、後続の差分 import は最後に取得した秒を使う。
-- ファイルは最大 2 個。最初に存在するファイルに完全な行を 1 回追記でき、同じ session の別ファイルを 1 回追加できる。DB は空か、最初のファイルを取り込み済み。2 ファイルを読む順は両方調べる。ファイルの版は本文の長さ、取り込み位置、hash をまとめた値で表す。
+- ファイルは最大 2 個。最初に存在するファイルに完全な行を 1 回追記でき、同じ session の別ファイルを 1 回追加できる。DB は空か、最初のファイルを取り込み済み。2 ファイルを読む順は両方調べる。ファイルの版は本文の長さ、取り込み位置、hash をまとめた値で表す。 Codex の `readRollout` は、処理した物理行の生 bytes から全体 hash・ファイルサイズを求め、未解析の未改行末尾を `LastOffset` から除く。読み取り中の完全な行の追記は EOF に到達する前なら同じ `Read` の版に入り、EOF に到達した後なら次の差分 import が読む。
 - `--full` の commit は、列挙したファイルの読み取り結果で入力を再構築する。走査から外れたファイルの保存済み履歴が実際に消える過程は、ファイル削除がないこの探索の範囲外。次の差分 import はファイルを列挙し直し、読み取った版と保存済みの版を比較する。
 - DB の書き込みは commit 時にまとめて反映され、失敗時は rollback されると仮定する。1 session の失敗は扱う。Codex 差分 import の複数 session にまたがる一部失敗は、このモデルで探索しない。
 - Codex と Claude Code は `InputKey(source, root)` が異なり、`input_id` ごとに保存される。source をまたぐ SQLite の待ち、SQLite の journal mode や OS の lock 実装そのものは扱わない。

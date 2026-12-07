@@ -40,25 +40,22 @@ type fileHandler struct {
 	meta            *ingest.SessionMeta
 	lineNumber      int
 	historyStart    *int
-	byteOffset      int64
-	failures        ingest.SnapshotFailures
 }
 
-func (h *fileHandler) HandleLine(tx ingest.ImportTransaction, line []byte) (ingest.LineResult, error) {
+func (h *fileHandler) HandleLine(tx ingest.ImportTransaction, line []byte, failures *ingest.SnapshotFailures) (ingest.LineResult, error) {
 	h.lineNumber++
-	defer func() { h.byteOffset += int64(len(line)) }()
 	trimmed := bytes.TrimSpace(line)
 	if len(trimmed) == 0 {
 		return ingest.LineResult{Outcome: ingest.LineIgnored}, nil
 	}
 	rec, err := ParseRecord(trimmed)
 	if err != nil {
-		return h.unparsed(err), nil
+		return h.unparsed(failures, err), nil
 	}
 
 	if rec.Type == "session_meta" {
 		if err := h.applySessionMeta(rec); err != nil {
-			return h.unparsed(err), nil
+			return h.unparsed(failures, err), nil
 		}
 		return ingest.LineResult{Outcome: ingest.LineIgnored}, nil
 	}
@@ -68,7 +65,7 @@ func (h *fileHandler) HandleLine(tx ingest.ImportTransaction, line []byte) (inge
 	}
 	payload, err := parseResponseItem(rec)
 	if err != nil {
-		return h.unparsed(err), nil
+		return h.unparsed(failures, err), nil
 	}
 	// A message arriving before session_meta is Ignored, not Unparsed: the line
 	// parses fine, we just cannot attribute it to a session yet. Counting it as
@@ -80,7 +77,7 @@ func (h *fileHandler) HandleLine(tx ingest.ImportTransaction, line []byte) (inge
 
 	normalized, err := normalizeMessage(rec, payload, *h.meta, h.path, h.lineNumber)
 	if err != nil {
-		return h.unparsed(err), nil
+		return h.unparsed(failures, err), nil
 	}
 	if h.historyStart != nil {
 		if rec.Ordinal == nil {
@@ -99,8 +96,8 @@ func (h *fileHandler) HandleLine(tx ingest.ImportTransaction, line []byte) (inge
 	return ingest.LineResult{Outcome: ingest.LineWroteBody}, nil
 }
 
-func (h *fileHandler) unparsed(err error) ingest.LineResult {
-	diagnostic := h.failures.Add(h.byteOffset, func() error {
+func (h *fileHandler) unparsed(failures *ingest.SnapshotFailures, err error) ingest.LineResult {
+	diagnostic := failures.Add(0, func() error {
 		return &ParseFailure{path: h.path, Line: h.lineNumber, cause: err}
 	})
 	return ingest.LineResult{
