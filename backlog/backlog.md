@@ -361,7 +361,7 @@
 
   根拠: `cmd/somniloq/config.go:265,280,295`、`cmd/somniloq/filter.go:46`、`cmd/somniloq/projects.go:53`、A1-r1-F8。
 
-- [ ] projects の日時フィルタから使われない project 条件を外す
+- [x] projects の日時フィルタから使われない project 条件を外す
 
   日時フィルタを組む関数は project と設定を受け取ってフィルタに入れるが、テスト以外の唯一の呼び出し元 projects は空の値を渡し、projects の一覧はその値を無視する。値を渡しても絞られず、関数名とコメントが約束する project の絞り込みが効かないことで開発者が誤解する。上の alias のタスクも同じ引数を外す。
 
