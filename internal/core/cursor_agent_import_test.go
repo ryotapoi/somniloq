@@ -89,19 +89,20 @@ func TestImport_CursorAgentFixtureAndIncrementalContracts(t *testing.T) {
 		uuid, source, sessionID, role, content, timestamp string
 		parentUUID                                        sql.NullString
 		isSidechain                                       bool
+		number                                            int
 	}
 	messageID := func(line int) string {
 		sum := sha256.Sum256([]byte(string(SourceCursorAgent) + "\x00" + path + "\x00" + strconv.Itoa(line)))
 		return fmt.Sprintf("cursor_agent:%x", sum)
 	}
 	want := []savedMessage{
-		{uuid: messageID(1), source: string(SourceCursorAgent), sessionID: "session-sample", role: "user", content: "Plan a harmless sample."},
-		{uuid: messageID(2), source: string(SourceCursorAgent), sessionID: "session-sample", role: "assistant", content: "First answer paragraph.\n\nSecond answer paragraph."},
-		{uuid: messageID(7), source: string(SourceCursorAgent), sessionID: "session-sample", role: "user", content: "Keep <timestamp>, <user_query>, and <cwd> as text."},
+		{uuid: messageID(1), source: string(SourceCursorAgent), sessionID: "session-sample", role: "user", content: "Plan a harmless sample.", number: 1},
+		{uuid: messageID(2), source: string(SourceCursorAgent), sessionID: "session-sample", role: "assistant", content: "First answer paragraph.\n\nSecond answer paragraph.", number: 2},
+		{uuid: messageID(7), source: string(SourceCursorAgent), sessionID: "session-sample", role: "user", content: "Keep <timestamp>, <user_query>, and <cwd> as text.", number: 3},
 	}
 	assertSaved := func(stage string, expected []savedMessage) {
 		t.Helper()
-		rows, err := db.db.Query(`SELECT uuid, source, session_id, parent_uuid, role, content, timestamp, is_sidechain
+		rows, err := db.db.Query(`SELECT uuid, source, session_id, parent_uuid, role, content, timestamp, is_sidechain, number
 			FROM messages ORDER BY rowid`)
 		if err != nil {
 			t.Fatalf("%s messages query: %v", stage, err)
@@ -110,7 +111,7 @@ func TestImport_CursorAgentFixtureAndIncrementalContracts(t *testing.T) {
 		for rows.Next() {
 			var message savedMessage
 			if err := rows.Scan(&message.uuid, &message.source, &message.sessionID, &message.parentUUID,
-				&message.role, &message.content, &message.timestamp, &message.isSidechain); err != nil {
+				&message.role, &message.content, &message.timestamp, &message.isSidechain, &message.number); err != nil {
 				rows.Close()
 				t.Fatalf("%s messages scan: %v", stage, err)
 			}
@@ -144,7 +145,7 @@ func TestImport_CursorAgentFixtureAndIncrementalContracts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Import failed: %v", err)
 	}
-	if result.FilesImported != 1 || result.UnparsedLines != 3 {
+	if result.FilesImported != 1 || result.UnparsedLines != 3 || len(result.UnparsedDiagnostics) != 3 {
 		t.Fatalf("Import result = %+v, want one file and three unparsed lines", result)
 	}
 	for i, line := range []int{9, 10, 11} {
@@ -167,11 +168,26 @@ func TestImport_CursorAgentFixtureAndIncrementalContracts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("incremental Import failed: %v", err)
 	}
-	if appended.UnparsedLines != 0 {
-		t.Errorf("incremental unparsed lines = %d, want 0", appended.UnparsedLines)
+	if appended.UnparsedLines != 0 || len(appended.UnparsedDiagnostics) != 0 {
+		t.Errorf("incremental unparsed lines = %d, diagnostics = %v; want no unparsed lines or diagnostics", appended.UnparsedLines, appended.UnparsedDiagnostics)
 	}
-	want = append(want, savedMessage{uuid: messageID(12), source: string(SourceCursorAgent), sessionID: "session-sample", role: "assistant", content: "new reply"})
+	want = append(want, savedMessage{uuid: messageID(12), source: string(SourceCursorAgent), sessionID: "session-sample", role: "assistant", content: "new reply", number: 4})
 	assertSaved("append", want)
+
+	full, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSourceCursorAgent, Full: true})
+	if err != nil {
+		t.Fatalf("full Import failed: %v", err)
+	}
+	if full.FilesImported != 1 || full.UnparsedLines != result.UnparsedLines || len(full.UnparsedDiagnostics) != len(result.UnparsedDiagnostics) {
+		t.Fatalf("full Import result = %+v, want one file and three unparsed lines", full)
+	}
+	for i, diagnostic := range result.UnparsedDiagnostics {
+		if got := full.UnparsedDiagnostics[i].Error(); got != diagnostic.Error() {
+			t.Errorf("full diagnostic[%d] = %q, want %q", i, got, diagnostic.Error())
+		}
+	}
+	assertSaved("full", want)
+
 	if err := os.WriteFile(path, fixture[:bytes.IndexByte(fixture, '\n')+1], 0o644); err != nil {
 		t.Fatal(err)
 	}

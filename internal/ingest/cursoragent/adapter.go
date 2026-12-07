@@ -1,7 +1,6 @@
 package cursoragent
 
 import (
-	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -80,12 +79,8 @@ func (h *fileHandler) Begin(path string, offset int64) error {
 		if len(line) > 0 && line[len(line)-1] == '\n' {
 			h.lineNumber++
 		}
-		record, err := parseRecord(bytes.TrimSpace(line))
-		if err != nil || (record.Role != "user" && record.Role != "assistant") {
-			return nil
-		}
-		normalized, err := normalizeRecord(record, h.sessionID, path, h.lineNumber)
-		if err == nil && strings.TrimSpace(normalized.Message.Content) != "" {
+		_, hasBody, _ := classifyLine(line, h.sessionID, path, h.lineNumber)
+		if hasBody {
 			h.bodyNumber++
 		}
 		return nil
@@ -98,22 +93,14 @@ func (h *fileHandler) Begin(path string, offset int64) error {
 
 func (h *fileHandler) HandleLine(tx ingest.ImportTransaction, line []byte) (ingest.LineResult, error) {
 	h.lineNumber++
-	trimmed := bytes.TrimSpace(line)
-	if len(trimmed) == 0 {
-		return ingest.LineResult{Outcome: ingest.LineIgnored}, nil
-	}
-	record, err := parseRecord(trimmed)
+	normalized, hasBody, err := classifyLine(line, h.sessionID, h.path, h.lineNumber)
 	if err != nil {
 		return h.unparsed(err), nil
 	}
-	if record.Role != "user" && record.Role != "assistant" {
+	if normalized == nil {
 		return ingest.LineResult{Outcome: ingest.LineIgnored}, nil
 	}
-	normalized, err := normalizeRecord(record, h.sessionID, h.path, h.lineNumber)
-	if err != nil {
-		return h.unparsed(err), nil
-	}
-	if strings.TrimSpace(normalized.Message.Content) != "" {
+	if hasBody {
 		h.bodyNumber++
 		normalized.Message.Number = h.bodyNumber
 	}

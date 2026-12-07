@@ -409,7 +409,7 @@
 
   根拠: `internal/core/import_claude.go:108-113`、`internal/core/import_codex.go:250-255`、`internal/core/import.go:300-304`、`internal/core/db_write.go:182-199`、B1-r1-F9、C4-r1-F12。
 
-- [ ] Cursor Agent の発言番号に含める行の判定を一つにする
+- [x] Cursor Agent の発言番号に含める行の判定を一つにする
 
   Cursor Agent の再開時に番号を数え直す処理と保存の処理が、番号に含める行の判定（role、正規化、空でない本文）を別々に持つ。今は同じ結果だが、保存側だけを変えると、追記後の差分 import と full で同じ発言に違う番号が付き、要件の番号一致が崩れる。
 

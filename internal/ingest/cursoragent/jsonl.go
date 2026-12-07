@@ -26,6 +26,25 @@ type contentBlock struct {
 	Text json.RawMessage `json:"text"`
 }
 
+func classifyLine(line []byte, sessionID, path string, lineNumber int) (*ingest.NormalizedRecord, bool, error) {
+	trimmed := bytes.TrimSpace(line)
+	if len(trimmed) == 0 {
+		return nil, false, nil
+	}
+	record, err := parseRecord(trimmed)
+	if err != nil {
+		return nil, false, err
+	}
+	if record.Role != "user" && record.Role != "assistant" {
+		return nil, false, nil
+	}
+	normalized, err := normalizeRecord(record, sessionID, path, lineNumber)
+	if err != nil {
+		return nil, false, err
+	}
+	return normalized, strings.TrimSpace(normalized.Message.Content) != "", nil
+}
+
 func parseRecord(line []byte) (*rawRecord, error) {
 	var record rawRecord
 	if err := json.Unmarshal(line, &record); err != nil {
