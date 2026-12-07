@@ -31,8 +31,8 @@ type MessageEnvelope struct {
 }
 
 // ContentBlock intentionally remains separate from codex.ContentBlock.
-// Claude Code ExtractText accepts only text blocks; the source-specific sets
-// must not be unified (ADR 0023).
+// ExtractTextBlocks accepts only blocks of type text in a content array.
+// The source-specific sets must not be unified (ADR 0023).
 type ContentBlock struct {
 	Type      string `json:"type"`
 	Text      string `json:"text"`
@@ -99,11 +99,6 @@ func ParseMessage(rec *RawRecord) (*ingest.NormalizedMessage, error) {
 		Timestamp:   rec.Timestamp,
 		IsSidechain: rec.IsSidechain,
 	}, nil
-}
-
-func ExtractText(raw json.RawMessage) (string, error) {
-	blocks, err := ExtractTextBlocks(raw)
-	return strings.Join(blocks, "\n\n"), err
 }
 
 func ExtractTextBlocks(raw json.RawMessage) ([]string, error) {

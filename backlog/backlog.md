@@ -385,7 +385,7 @@
 
   根拠: `internal/core/db_sessions_projects.go:261`、B2-r1-F14。
 
-- [ ] 呼び出し元のない Claude Code の ExtractText を消す
+- [x] 呼び出し元のない Claude Code の ExtractText を消す
 
   Claude Code の ExtractText は text block の抽出と連結を呼ぶだけで、リポジトリ内（テストを含む）に呼び出し元がない。発言の解析は同じ連結を自分で行う。ContentBlock のコメントは ExtractText を入口のように書く。開発者が使われない入口を直して本文の振る舞いを直したと誤解する。
 
