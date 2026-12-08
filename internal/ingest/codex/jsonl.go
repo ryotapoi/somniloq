@@ -38,7 +38,7 @@ type ResponseItemPayload struct {
 }
 
 // ContentBlock intentionally remains separate from claudecode.ContentBlock.
-// Codex accepts input_text, output_text, and text in ExtractText; the
+// Codex accepts input_text, output_text, and text in extractTextBlocks; the
 // source-specific sets must not be unified (ADR 0023).
 type ContentBlock struct {
 	Type string `json:"type"`
@@ -106,14 +106,6 @@ func parseResponseItem(rec *RawRecord) (*ResponseItemPayload, error) {
 
 func isConversationMessage(payload *ResponseItemPayload) bool {
 	return payload.Type == "message" && (payload.Role == "user" || payload.Role == "assistant")
-}
-
-func ExtractText(raw json.RawMessage) (string, error) {
-	texts, err := extractTextBlocks(raw)
-	if err != nil {
-		return "", err
-	}
-	return strings.Join(texts, "\n\n"), nil
 }
 
 func extractTextBlocks(raw json.RawMessage) ([]string, error) {

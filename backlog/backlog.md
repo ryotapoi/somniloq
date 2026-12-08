@@ -69,7 +69,7 @@
 
   出典: finding-triage（NF-C4-sol-F15）。
 
-- [ ] 呼び出し元のない `codex.ExtractText` を消し、`ContentBlock` のコメントを合わせる
+- [x] 呼び出し元のない `codex.ExtractText` を消し、`ContentBlock` のコメントを合わせる
 
   `codex.ExtractText` に呼び出し元はなく、`normalizeMessage` は `extractTextBlocks` と `strings.Join` を使う。`jsonl.go:40-42` のコメントは未使用の `ExtractText` を入口として指している。関数を消し、コメントを `extractTextBlocks` に合わせる。`f77e77b` の Claude Code の同種の整理と同じ向き。
 
