@@ -2,7 +2,7 @@
 
 English · [日本語](CHANGELOG.ja.md)
 
-## v0.15.1
+## v0.15.1 — 2026-12-08
 
 ### Fixed
 
