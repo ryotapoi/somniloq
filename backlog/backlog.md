@@ -81,7 +81,7 @@
 
   出典: finding-triage（v0.15.1-57 の report_only）。
 
-- [ ] 不正な正規表現の診断で入力の制御文字をエスケープする
+- [x] 不正な正規表現の診断で入力の制御文字をエスケープする
 
   `CompilePatterns` は `regexp.Compile` のエラーを `%w` で包み、`regexp/syntax` のエラーは入力の断片をそのまま含む。main が stderr にそのまま書くため、パターン中の改行や ESC が生で出る。`main.go` の出口でエスケープするか、`CompilePatterns` で引用する。stdout は制御文字をエスケープする方針（`docs/cli-contract.md:31`）。下の Codex import の診断のタスクと同じ選択なので、一緒に決める。
 

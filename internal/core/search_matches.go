@@ -24,7 +24,7 @@ func CompilePatterns(patterns []string, fixed bool) (*PatternMatcher, error) {
 		}
 		r, err := regexp.Compile(p)
 		if err != nil {
-			return nil, fmt.Errorf("invalid pattern %d: %w", i+1, err)
+			return nil, fmt.Errorf("invalid pattern %d: %q", i+1, err)
 		}
 		m.patterns = append(m.patterns, r)
 	}

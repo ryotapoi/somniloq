@@ -4,8 +4,25 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
+
+func TestCompilePatternsEscapesInvalidPattern(t *testing.T) {
+	_, err := CompilePatterns([]string{"ok", "[a\n\x1b\u009b\u2028"}, false)
+	if err == nil {
+		t.Fatal("accepted invalid pattern")
+	}
+	diagnostic := err.Error()
+	if strings.ContainsAny(diagnostic, "\n\x1b\u009b\u2028") {
+		t.Fatalf("diagnostic contains unescaped characters: %q", diagnostic)
+	}
+	for _, want := range []string{"invalid pattern 2:", "missing closing ]", `[a\n\x1b\u009b\u2028`} {
+		if !strings.Contains(diagnostic, want) {
+			t.Errorf("diagnostic %q is missing %q", diagnostic, want)
+		}
+	}
+}
 
 func TestPatternFixture(t *testing.T) {
 	data, err := os.ReadFile("../ingest/testdata/v0.14.0-query/expected.json")
