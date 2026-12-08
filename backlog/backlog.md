@@ -103,7 +103,7 @@
 
   出典: finding-triage（C4-FR-02）。
 
-- [ ] Codex でメタデータだけの rollout が消えた後に追記しても、会話情報を空にしない
+- [x] Codex でメタデータだけの rollout が消えた後に追記しても、会話情報を空にしない
 
   メタデータだけの rollout は cursor を持たない。それを削除した後、cwd・branch・version・repository が空の残りの rollout への追記で置き換えると、これらが黙って空になり、projects や project の絞り込みから外れる。`retainMissingCodexRecords` の、保存済み会話情報で空の項目を埋める処理を、本文を残さない場合にも当てる。
 

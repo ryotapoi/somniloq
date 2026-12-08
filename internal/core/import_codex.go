@@ -2,7 +2,9 @@ package core
 
 import (
 	"cmp"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -125,9 +127,10 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 				// owner metadata. Compare that snapshot before skipping its body.
 				meta := g.Session
 				err := db.db.QueryRow(`SELECT EXISTS(
-				 SELECT 1 FROM sessions WHERE input_id=? AND source=? AND session_id=?
-				 AND parent_session_id=? AND cwd=? AND COALESCE(repo_path,'')=? AND git_branch=? AND version=?)`,
-					inputID, string(ingest.SourceCodex), meta.SessionID, meta.ParentSessionID,
+					 SELECT 1 FROM sessions WHERE input_id=? AND source=? AND identity=?
+					 AND parent_session_id=? AND ? IN ('',cwd) AND ? IN ('',COALESCE(repo_path,''))
+					 AND ? IN ('',git_branch) AND ? IN ('',version))`,
+					inputID, string(ingest.SourceCodex), rootIdentity(meta.SessionID), meta.ParentSessionID,
 					meta.CWD, meta.RepoPath, meta.GitBranch, meta.Version).Scan(&unchanged)
 				if err != nil {
 					result.FilesFailed += g.Files
@@ -454,32 +457,31 @@ func retainMissingCodexRecords(t importTx, root string, g *codex.Group) (bool, e
 	}
 	err = rows.Err()
 	rows.Close()
-	if err != nil || !retained {
+	if err != nil || (!retained && len(g.States) == 0) {
 		return false, err
 	}
 	var saved ingest.SessionMeta
-	if err := t.tx.QueryRow(`SELECT parent_session_id, parent_identity, cwd, COALESCE(repo_path,''), git_branch, version
+	err = t.tx.QueryRow(`SELECT parent_session_id, parent_identity, cwd, COALESCE(repo_path,''), git_branch, version
   FROM sessions WHERE input_id=? AND source=? AND identity=?`, t.inputID, string(ingest.SourceCodex), rootIdentity(g.Session.SessionID)).
-		Scan(&saved.ParentSessionID, &saved.ParentIdentity, &saved.CWD, &saved.RepoPath, &saved.GitBranch, &saved.Version); err != nil {
+		Scan(&saved.ParentSessionID, &saved.ParentIdentity, &saved.CWD, &saved.RepoPath, &saved.GitBranch, &saved.Version)
+	if errors.Is(err, sql.ErrNoRows) && !retained {
+		return false, nil
+	}
+	if err != nil {
 		return false, err
 	}
-	// Missing rollouts cannot retract known direct-parent evidence or metadata.
+	g.Session.CWD = cmp.Or(g.Session.CWD, saved.CWD)
+	g.Session.RepoPath = cmp.Or(g.Session.RepoPath, saved.RepoPath)
+	g.Session.GitBranch = cmp.Or(g.Session.GitBranch, saved.GitBranch)
+	g.Session.Version = cmp.Or(g.Session.Version, saved.Version)
+	if !retained {
+		return false, nil
+	}
+	// Missing rollouts cannot retract known direct-parent evidence.
 	if g.Session.ParentSessionID == "" {
 		g.Session.ParentSessionID, g.Session.ParentIdentity = saved.ParentSessionID, saved.ParentIdentity
 	} else if saved.ParentSessionID != "" && g.Session.ParentSessionID != saved.ParentSessionID {
 		return false, fmt.Errorf("%s: conflicting explicit parent references", g.Session.SessionID)
-	}
-	if g.Session.CWD == "" {
-		g.Session.CWD = saved.CWD
-	}
-	if g.Session.RepoPath == "" {
-		g.Session.RepoPath = saved.RepoPath
-	}
-	if g.Session.GitBranch == "" {
-		g.Session.GitBranch = saved.GitBranch
-	}
-	if g.Session.Version == "" {
-		g.Session.Version = saved.Version
 	}
 
 	g.Canonicalize()

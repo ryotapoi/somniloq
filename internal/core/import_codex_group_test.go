@@ -848,6 +848,77 @@ func TestCodexNewMetadataOnlyRolloutUpdatesOwner(t *testing.T) {
 	}
 }
 
+func TestCodexMissingMetadataOnlyRolloutKeepsSessionMetadataUntilFull(t *testing.T) {
+	const first = `{"type":"response_item","payload":{"type":"message","id":"first","role":"user","content":[{"type":"input_text","text":"First message"}]}}` + "\n"
+	const second = `{"type":"response_item","payload":{"type":"message","id":"second","role":"assistant","content":[{"type":"output_text","text":"Second message"}]}}` + "\n"
+	const emptyMeta = `{"type":"session_meta","payload":{"id":"owner"}}` + "\n"
+	const savedMeta = `{"type":"session_meta","payload":{"id":"owner","cwd":"/fixtures/repo/.claude/worktrees/feature","cli_version":"old","git":{"branch":"feature"}}}` + "\n"
+	const newMeta = `{"type":"session_meta","payload":{"id":"owner","cli_version":"new"}}` + "\n"
+
+	db, root := testDB(t), testTempDir(t)
+	inputID, err := db.EnsureInput(Input{Source: SourceCodex, Root: root})
+	must(t, err)
+	metaPath := filepath.Join(root, "a.jsonl")
+	bodyPath := filepath.Join(root, "b.jsonl")
+	must(t, os.WriteFile(metaPath, []byte(savedMeta), 0600))
+	must(t, os.WriteFile(bodyPath, []byte(emptyMeta+first), 0600))
+
+	savedFields := [4]string{"/fixtures/repo/.claude/worktrees/feature", "/fixtures/repo", "feature", "old"}
+	checkMetadata := func(want [4]string) {
+		t.Helper()
+		var got [4]string
+		must(t, db.db.QueryRow(`SELECT cwd, COALESCE(repo_path,''), git_branch, version
+			FROM sessions WHERE input_id=? AND source='codex' AND session_id='owner'`, inputID).
+			Scan(&got[0], &got[1], &got[2], &got[3]))
+		if got != want {
+			t.Fatalf("metadata (cwd, repo, branch, version)=%q, want %q", got, want)
+		}
+	}
+	checkBody := func(want ...string) {
+		t.Helper()
+		rows, err := db.GetMessages(inputID, SourceCodex, "owner")
+		must(t, err)
+		if len(rows) != len(want) {
+			t.Fatalf("body count=%d, want %d", len(rows), len(want))
+		}
+		for i, row := range rows {
+			if row.Number != i+1 || row.Content != want[i] {
+				t.Fatalf("body %d: number=%d content=%q, want %q", i+1, row.Number, row.Content, want[i])
+			}
+		}
+	}
+	runCodexImport(t, db, root, false)
+	checkMetadata(savedFields)
+	checkBody("First message")
+	must(t, os.Remove(metaPath))
+	f, err := os.OpenFile(bodyPath, os.O_WRONLY|os.O_APPEND, 0600)
+	must(t, err)
+	_, err = f.WriteString(second)
+	must(t, f.Close())
+	must(t, err)
+	if result := runCodexImport(t, db, root, false); result.FilesImported != 1 {
+		t.Fatalf("append import=%+v", result)
+	}
+	checkMetadata(savedFields)
+	checkBody("First message", "Second message")
+	if result := runCodexImport(t, db, root, false); result.FilesSkipped != 1 || result.FilesImported != 0 {
+		t.Fatalf("unchanged body import=%+v", result)
+	}
+
+	must(t, os.WriteFile(metaPath, []byte(newMeta), 0600))
+	if result := runCodexImport(t, db, root, false); result.FilesImported != 2 {
+		t.Fatalf("new metadata import=%+v", result)
+	}
+	savedFields[3] = "new"
+	checkMetadata(savedFields)
+	if result := runCodexImport(t, db, root, false); result.FilesSkipped != 2 || result.FilesImported != 0 {
+		t.Fatalf("unchanged partial metadata import=%+v", result)
+	}
+	runCodexImport(t, db, root, true)
+	checkMetadata([4]string{"", "", "", "new"})
+	checkBody("First message", "Second message")
+}
+
 func TestCodexMissingRolloutHistorySurvivesAppendUntilFull(t *testing.T) {
 	for _, missing := range []string{"child-extra.jsonl", "child.jsonl"} {
 		t.Run(missing, func(t *testing.T) {
