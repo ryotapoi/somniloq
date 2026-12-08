@@ -67,6 +67,22 @@ func TestSearchGroupsCandidatesAndMetadata(t *testing.T) {
 	if root.Project == nil || *root.Project != "/parent/App" || root.Title == nil || *root.Title != "root title" || root.StartedAt == nil || *root.StartedAt != "2026-10-01T10:00:00+09:00" || root.LastAt == nil || *root.LastAt != "2026-10-01T02:00:00Z" || root.ImportedAt == nil || *root.ImportedAt != "2026-10-04T17:00:00Z" || root.MemberCount != 2 {
 		t.Fatal(root)
 	}
+	orphanREF := IdentityREF(strings.Repeat("a", 64), SourceCodex, `["orphan"]`)
+	wantOR := []SearchGroup{items[0], root}
+	for _, group := range items {
+		if group.REF == orphanREF {
+			wantOR = append(wantOR, group)
+		}
+	}
+	gotOR := query(SearchCandidates{}, SessionFilter{}, []string{"^alpha beta$", "^beta$"}, false)
+	if !reflect.DeepEqual(gotOR, wantOR) {
+		t.Fatalf("multi-pattern OR = %+v, want %+v", gotOR, wantOR)
+	}
+	emptyAND, err := db.SearchGroups(SearchCandidates{}, SessionFilter{}, &PatternMatcher{}, true, SearchTimeActive)
+	must(t, err)
+	if !reflect.DeepEqual(emptyAND, items) {
+		t.Fatalf("empty AND = %+v, want %+v", emptyAND, items)
+	}
 	items = query(SearchCandidates{Inputs: []string{"/input/a"}}, SessionFilter{}, []string{"^beta$"}, false)
 	if len(items) != 1 || !reflect.DeepEqual(items[0].MatchedMembers, root.Members) {
 		t.Fatalf("single member hit must keep both eligible members: %+v", items)

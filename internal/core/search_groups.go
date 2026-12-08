@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -362,16 +363,12 @@ func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, mat
 			if mode != SearchTimeActive {
 				bodyFilter = SessionFilter{}
 			}
-			matches, err := d.matchCandidateBodies(selected, bodyFilter, matcher)
+			matches, err := d.matchCandidateBodies(selected, bodyFilter, matcher, all)
 			if err != nil {
 				return nil, err
 			}
 			groups = slices.DeleteFunc(groups, func(group orderedGroup) bool {
-				seen := matches[group.key]
-				if all {
-					return len(seen) != len(matcher.patterns) || slices.Contains(seen, false)
-				}
-				return !slices.Contains(seen, true)
+				return !matches[group.key]
 			})
 		}
 	}
@@ -399,13 +396,20 @@ func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, mat
 	return result, nil
 }
 
-func (d *DB) matchCandidateBodies(candidates []searchCandidate, filter SessionFilter, matcher *PatternMatcher) (map[string][]bool, error) {
+func (d *DB) matchCandidateBodies(candidates []searchCandidate, filter SessionFilter, matcher *PatternMatcher, all bool) (map[string]bool, error) {
 	rows, err := d.queryCandidateBodies(candidates, filter, "c.owner_index,m.content", "")
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	matches := make(map[string][]bool)
+	matches := make(map[string]bool)
+	if all && len(matcher.patterns) == 0 {
+		for _, candidate := range candidates {
+			matches[candidate.groupKey] = true
+		}
+	}
+	pending := make(map[string][]*regexp.Regexp)
+	matchAny := !all || len(matcher.patterns) < 2
 	for rows.Next() {
 		var ownerIndex int
 		var content string
@@ -413,16 +417,28 @@ func (d *DB) matchCandidateBodies(candidates []searchCandidate, filter SessionFi
 			return nil, err
 		}
 		groupKey := candidates[ownerIndex].groupKey
-		seen := matches[groupKey]
-		for i, pattern := range matcher.patterns {
-			if (seen != nil && seen[i]) || !pattern.MatchString(content) {
-				continue
+		if matches[groupKey] {
+			continue
+		}
+		matchesBody := func(pattern *regexp.Regexp) bool {
+			return pattern.MatchString(content)
+		}
+		if matchAny {
+			if slices.ContainsFunc(matcher.patterns, matchesBody) {
+				matches[groupKey] = true
 			}
-			if seen == nil {
-				seen = make([]bool, len(matcher.patterns))
-				matches[groupKey] = seen
-			}
-			seen[i] = true
+			continue
+		}
+		remaining, started := pending[groupKey]
+		if !started {
+			remaining = slices.Clone(matcher.patterns)
+		}
+		remaining = slices.DeleteFunc(remaining, matchesBody)
+		if len(remaining) == 0 {
+			matches[groupKey] = true
+			delete(pending, groupKey)
+		} else {
+			pending[groupKey] = remaining
 		}
 	}
 	return matches, rows.Err()
