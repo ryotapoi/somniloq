@@ -95,14 +95,6 @@
 
   出典: finding-triage（C4-FR-11）。
 
-- [ ] Codex で片方の rollout だけが親を書いていても、親の衝突にしない
-
-  `BuildGroups` は同じ本人の rollout の `ParentSessionID` を文字列のまま比べ、空（親の記載なし）と明示の親 ID の組も `conflicting explicit parent references` にする。通常 import はその会話で毎回エラー終了し、full も失敗する。空を欠落として扱い、空でない親 ID どうしの違いだけを衝突にする。保存済みの親との比較（`retainMissingCodexRecords`）の規則に揃う。
-
-  最初に確かめる: Codex が同じ本人 ID の rollout の一方だけに親（thread_spawn の source）を書く形（resume など）を作るか。作らないなら取りやめる。同じ内容の backlog 項目が `0beb7aa` で理由の記録なしに削除されているため、削除時にこの確認を済ませていたなら、このタスクも取りやめる。
-
-  出典: finding-triage（CR-C4:2、C4-FR-04、NF-C4-sol-F6）。
-
 - [ ] Codex の相対パスの cwd で、import 実行場所の repository に帰属させない
 
   `applySessionMeta` はログの cwd をそのまま `ResolveRepoPath` に渡し、相対パスでも `git -C` を実行する。import を実行した作業ディレクトリを基準に repository が決まり、無関係な repository に属して警告も出ない。`ResolveRepoPath` の入口で、空文字と同じく絶対パスでない cwd を Git に渡さない。Claude Code の取り込みも `ResolveRepoPath` を共有するが、その経路は未確認。
