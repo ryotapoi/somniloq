@@ -561,6 +561,9 @@ func TestClaudeArrivalAppendIsolationAndFull(t *testing.T) {
 }
 
 func TestClaudeIncompleteSnapshotRetainsOwnerAndCursors(t *testing.T) {
+	if os.Geteuid() <= 0 {
+		t.Skip("requires POSIX file permissions and a non-root user")
+	}
 	root := testTempDir(t)
 	db := testDB(t)
 	first := strings.Replace(claudeBody("", "first"), `"uuid":"same"`, `"uuid":"first"`, 1) + claudeCall("child-call") + claudeResult("child-call", "child")
@@ -589,16 +592,14 @@ func TestClaudeIncompleteSnapshotRetainsOwnerAndCursors(t *testing.T) {
 		states[i], err = db.GetImportState(inputID, filepath.Join(root, path))
 		must(t, err)
 	}
-	// Keep the failed physical path discoverable while making ReadFile fail.
 	failedPath := filepath.Join(root, "p2/r.jsonl")
-	must(t, os.Remove(failedPath))
-	must(t, os.Symlink(filepath.Join(root, "missing-target"), failedPath))
+	must(t, os.Chmod(failedPath, 0o000))
 	appended := `{"type":"assistant","uuid":"new","sessionId":"r","message":{"role":"assistant","content":"new"}}` + "\n"
 	writeClaude(t, root, "p1/r.jsonl", first+appended)
 	for _, full := range []bool{false, true} {
 		r, err := Import(db, ImportOptions{Full: full, Inputs: []Input{{Source: SourceClaudeCode, Root: root}}})
 		must(t, err)
-		if len(r.Errors) != 1 || r.FilesImported != 0 {
+		if len(r.Errors) != 1 || r.FilesScanned != len(paths) || r.FilesImported != 0 {
 			t.Fatalf("full=%t result=%+v", full, r)
 		}
 		after, err := db.GetMessages(inputID, SourceClaudeCode, "r")
@@ -619,8 +620,7 @@ func TestClaudeIncompleteSnapshotRetainsOwnerAndCursors(t *testing.T) {
 			}
 		}
 	}
-	must(t, os.Remove(failedPath))
-	writeClaude(t, root, "p2/r.jsonl", second)
+	must(t, os.Chmod(failedPath, 0o644))
 	importClaudeTest(t, db, root)
 	after, err := db.GetMessages(inputID, SourceClaudeCode, "r")
 	must(t, err)

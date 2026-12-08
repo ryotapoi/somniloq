@@ -23,7 +23,7 @@
 
   出典: finding-triage の verify（現 HEAD 4a55653 で成立を確認）。
 
-- [ ] Claude Code の走査を通常ファイルに限る
+- [x] Claude Code の走査を通常ファイルに限る
 
   Claude Code の走査は `scan.go` を使わない独自のもので、`IsRegular()` が効かない（`internal/ingest/claudecode/adapter.go:70-72`・`:81-82`、`:60`）。root の外を指す `.jsonl` の symlink、`subagents` 配下の symlink、`.jsonl` という名前の名前付きパイプが走査に入る。リンク先の会話を黙って保存し、両方を入力に登録していれば同じログが二重に出る。名前付きパイプでは import が lock を持ったまま止まる。利用者は「たどらない（通常のファイルだけを対象にする）」でよいとしている。
 

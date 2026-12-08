@@ -39,7 +39,7 @@ somniloq show --config default REF --messages 12:18 # 発言番号で読む
 | `show` | 複数会話の原文を TSV / JSON で取得し、発言フィルタ・ページ・一行表示を選ぶ。 |
 
 `import` は差分取り込み。複数 input 条件は OR、source 条件とは交差する。差分取り込みは欠落した Codex rollout の履歴と、ログの session ID が変わった Claude の旧会話を保持する。**`--full` は選択入力の会話・差分状態だけを現在のログから再構築し、他入力を保持する。** その旧履歴は除去され得るため、対象入力の元ログが残っていることを確認して使う。確認プロンプトは `--yes` で省略でき、非対話環境では `--yes` が必須。
-Codex と Cursor Agent はシンボリックリンクをたどらず通常ファイルのみを走査するため、旧版で入力 root の外を指すリンクから取り込んだ履歴は通常 import で残り、`import --full` で消える。
+Claude Code、Codex、Cursor Agent は入力 root 内のシンボリックリンクをたどらず、通常のログファイルだけを走査する。旧版でシンボリックリンクを経由してのみ取り込んだ履歴は通常 import で残り、`import --full` で消える。
 
 import は通常・`--full` や source を問わず、正規化した DB パスに対応する lock で操作全体を排他する。同じ lock を使う後発の importは DB を開いたりログを読んだりする前に、待機せずに stderr に `another import is running for this database`（別の取込が実行中）を表示して終了 1 となる。別 DB は独立して実行できる。`<db>.lock` sidecar は残るため削除しない。操作の終了・失敗・プロセス終了で lock は解放される。lock 導入前の版と同時に実行する場合や、ハードリンクなどで同じ DB を別のパスから開き、それぞれが異なる lock ファイルを使う場合は、操作は排他されず、同時実行の保証の対象外となる。
 

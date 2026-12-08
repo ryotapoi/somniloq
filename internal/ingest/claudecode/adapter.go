@@ -60,7 +60,14 @@ func (a Adapter) ScanFiles(projectsDir string) ([]LogFile, []error) {
 			if se.IsDir() {
 				agentsRelative := filepath.Join(projDir, se.Name(), "subagents")
 				agents := filepath.Join(projectsDir, agentsRelative)
-				entries, err := os.ReadDir(agents)
+				info, err := os.Lstat(agents)
+				var entries []os.DirEntry
+				if err == nil {
+					if info.Mode()&os.ModeSymlink != 0 {
+						continue
+					}
+					entries, err = os.ReadDir(agents)
+				}
 				if err != nil {
 					if !errors.Is(err, os.ErrNotExist) {
 						errs = append(errs, fmt.Errorf("scan %s: %w", agents, err))
@@ -68,7 +75,7 @@ func (a Adapter) ScanFiles(projectsDir string) ([]LogFile, []error) {
 					continue
 				}
 				for _, e := range entries {
-					if e.IsDir() {
+					if !e.Type().IsRegular() {
 						continue
 					}
 					base, jsonl := strings.CutSuffix(e.Name(), ".jsonl")
@@ -79,7 +86,7 @@ func (a Adapter) ScanFiles(projectsDir string) ([]LogFile, []error) {
 				}
 				continue
 			}
-			if rootID, jsonl := strings.CutSuffix(se.Name(), ".jsonl"); jsonl {
+			if rootID, jsonl := strings.CutSuffix(se.Name(), ".jsonl"); jsonl && se.Type().IsRegular() {
 				addFile(filepath.Join(projDir, se.Name()), rootID, "")
 			}
 		}
