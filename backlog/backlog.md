@@ -119,14 +119,6 @@
 
   出典: finding-triage（B6-FR-06）。
 
-- [ ] Claude Code で、本文を持たない別ファイルのタイトル・agent 名の変化を通常 import で取り込む
-
-  `internal/core/import_claude.go:51-65` は変わったファイルの `f.Owners` の identity だけを比較対象にする。本文 record のない別ファイルは `Owners` が空（`internal/ingest/claudecode/snapshot.go:168`）なので、その `Titles`・`AgentNames` が変わっても取り込まれず、保存されたタイトルが古いまま残る。`--full` では新しくなる。owner の選び方にメタデータの変化を含める方法と、そのファイルにも import_state を持たせる方法があり、毎回比較が走らない扱いを決める。
-
-  最初に確かめる: Claude Code が通常の操作で、本文 record のないファイルに既存会話の custom-title・agent-name だけを書くか。書かないなら取りやめる。
-
-  出典: finding-triage（v0.15.1-27 の report_only）。
-
 - [ ] パターン付き検索で、候補の本文をすべて読み込まずに照合する
 
   `candidateBodies` は候補本人の本文を全行 `[]searchBody` に読み込んでから照合するため、ピークメモリが一致数ではなく候補本文の総バイト数に比例する。`candidateBodies` を行ごとに処理する形へ変える（一覧と詳細の 2 つの呼び出し側）。SQL 側で絞る方法もある。一覧では本人ごとの一致状態の map が代わりに要る。
