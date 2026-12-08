@@ -13,6 +13,7 @@ REF は `slq1:INPUT_KEY:SOURCE:BASE64URL_IDENTITY`。Base64 は padding なし R
 ## 出力
 
 `import` の概要の `imported` は、ファイル単位の処理が正常に完了した件数。DB への書き込みが不要だったファイルも含む。個々の行が解析できなくても、ファイルの処理が正常に完了すれば数える。走査開始後に失敗した場合も stdout に同じ定義で途中集計を表示する。失敗理由は stderr に表示し、終了コードは 1。
+Codex の会話を取り込み直すと、追記時も保存する会話全体から、継承境界があり ordinal を欠く発言を既報の行も含めて診断候補にする。Codex 入力内では解析失敗の診断と合わせてパス・行番号順に選び、`import` 全体で行単位の診断の先頭 5 件までを stderr に表示する。
 
 `search` と `show` は既定 TSV、JSON は UTF-8 object で、同じ envelope `{items,total,count,limit,offset,hasMore,nextOffset}` を使う。totalはfilter後page前、countはitems数、limitは無制限null、nextOffsetは続きがあればoffset+count、なければnull。limit=0ではhasMoreはoffset<total、nextOffset=null（進まないpageを自動反復しない）。末尾超過もtotalを返す。件数と items は同じ read transaction で取得する。
 
