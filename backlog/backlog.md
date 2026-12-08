@@ -57,7 +57,7 @@
 
   出典: finding-triage（NF-B6-sol-F14）。
 
-- [ ] Codex の collector が持つ保存用 transaction の真似を消す
+- [x] Codex の collector が持つ保存用 transaction の真似を消す
 
   `HandleLine` は保存用インターフェースを真似た collector に書く。`Commit`・`Rollback` は空実装、`UpsertImportState` は呼ばれず、会話時刻の消去が `normalizeMessage`・`adapter.go:89-92`・`collector.UpsertSession`・`persistCodexGroup` に重なる。`HandleLine` が正規化済みの発言を返す形にして真似の層を消す。`adapter.go`・`group.go`・`rollout.go`・`adapter_test.go` が対象。仮の発言番号と診断整形の部分は `23e312c` で解消済み。
 
@@ -198,3 +198,9 @@
   最初に確かめる: 早い会話で失敗する大きな入力で、full import が失敗を報告するまでの時間を、変更の前後で測る。改善がない、または読みにくくなるなら取りやめる。
 
   出典: finding-triage（C4-FR-15）。
+
+### 版未定
+
+- [ ] （承認待ち）取り込み診断の `SnapshotFailures.Add` から未使用の戻り値をなくす
+
+  Codex が正規化した発言を直接返すようになり、`internal/ingest/snapshot_diagnostics.go` の `Add` の戻り値を使う呼び出し元がなくなった。戻り値がなくなり、Codex と Claude Code の診断件数、最初の失敗、報告する診断の上限が既存テストで保たれれば完了。

@@ -11,15 +11,21 @@ import (
 	"github.com/ryotapoi/somniloq/internal/ingest"
 )
 
-func readRollout(path, importedAt string, resolve ingest.RepoResolver, old *ingest.ImportState) (collector, FileReport, error) {
+type rolloutSnapshot struct {
+	meta     *ingest.SessionMeta
+	messages []ingest.NormalizedMessage
+	state    ingest.ImportState
+}
+
+func readRollout(path, importedAt string, resolve ingest.RepoResolver, old *ingest.ImportState) (rolloutSnapshot, FileReport, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return collector{}, FileReport{}, err
+		return rolloutSnapshot{}, FileReport{}, err
 	}
 	defer file.Close()
 
-	c := collector{}
-	h := fileHandler{resolveRepoPath: resolve, importedAt: importedAt, path: path}
+	var messages []ingest.NormalizedMessage
+	h := fileHandler{resolveRepoPath: resolve, path: path}
 	var beforeCursor, afterCursor ingest.SnapshotFailures
 	var offset, unfinishedTail int64
 	var awaitingTail bool
@@ -52,27 +58,28 @@ func readRollout(path, importedAt string, resolve ingest.RepoResolver, old *inge
 			failures = &beforeCursor
 		}
 		offset += int64(len(line))
-		outcome, err := h.HandleLine(&c, line, failures)
-		if err == nil && outcome.Outcome == ingest.LineUnparsed && line[len(line)-1] != '\n' {
+		message, malformed := h.HandleLine(line, failures)
+		if message != nil {
+			messages = append(messages, *message)
+		}
+		if malformed && line[len(line)-1] != '\n' {
 			unfinishedTail = int64(len(line))
-			if len(c.messages) == 0 && beforeCursor.Count+afterCursor.Count == 1 {
+			if len(messages) == 0 && beforeCursor.Count+afterCursor.Count == 1 {
 				awaitingTail = json.NewDecoder(bytes.NewReader(line)).Decode(new(json.RawMessage)) == io.ErrUnexpectedEOF
 			}
 		}
-		return err
+		return nil
 	})
 	if err != nil {
-		return collector{}, FileReport{}, err
+		return rolloutSnapshot{}, FileReport{}, err
 	}
 
-	if len(c.messages) > 0 {
-		c.state = ingest.ImportState{
+	snapshot := rolloutSnapshot{meta: h.meta, messages: messages}
+	if len(messages) > 0 {
+		snapshot.state = ingest.ImportState{
 			JSONLPath: path, Source: ingest.SourceCodex, ImportedAt: importedAt,
 			FileSize: size, LastOffset: size - unfinishedTail, ContentHash: hex.EncodeToString(digest.Sum(nil)),
 		}
-	}
-	if c.meta == nil {
-		c.meta = h.meta
 	}
 	failures := afterCursor
 	failures.Count += beforeCursor.Count
@@ -86,5 +93,5 @@ func readRollout(path, importedAt string, resolve ingest.RepoResolver, old *inge
 			failures.Diagnostics.UnparsedDiagnostics = append(historical, recent[:min(remaining, len(recent))]...)
 		}
 	}
-	return c, FileReport{Path: path, Failures: failures, AwaitingTail: awaitingTail}, nil
+	return snapshot, FileReport{Path: path, Failures: failures, AwaitingTail: awaitingTail}, nil
 }

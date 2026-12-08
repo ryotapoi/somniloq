@@ -35,75 +35,67 @@ func (a Adapter) ScanFiles(rootDir string) ([]string, []error) {
 // derived from file path + line number.
 type fileHandler struct {
 	resolveRepoPath ingest.RepoResolver
-	importedAt      string
 	path            string
 	meta            *ingest.SessionMeta
 	lineNumber      int
 	historyStart    *int
 }
 
-func (h *fileHandler) HandleLine(tx ingest.ImportTransaction, line []byte, failures *ingest.SnapshotFailures) (ingest.LineResult, error) {
+func (h *fileHandler) HandleLine(line []byte, failures *ingest.SnapshotFailures) (message *ingest.NormalizedMessage, malformed bool) {
 	h.lineNumber++
 	trimmed := bytes.TrimSpace(line)
 	if len(trimmed) == 0 {
-		return ingest.LineResult{Outcome: ingest.LineIgnored}, nil
+		return nil, false
 	}
 	rec, err := ParseRecord(trimmed)
 	if err != nil {
-		return h.unparsed(failures, err), nil
+		return h.unparsed(failures, err)
 	}
 
 	if rec.Type == "session_meta" {
 		if err := h.applySessionMeta(rec); err != nil {
-			return h.unparsed(failures, err), nil
+			return h.unparsed(failures, err)
 		}
-		return ingest.LineResult{Outcome: ingest.LineIgnored}, nil
+		return nil, false
 	}
 
 	if rec.Type != "response_item" {
-		return ingest.LineResult{Outcome: ingest.LineIgnored}, nil
+		return nil, false
 	}
 	payload, err := parseResponseItem(rec)
 	if err != nil {
-		return h.unparsed(failures, err), nil
+		return h.unparsed(failures, err)
 	}
 	// A message arriving before session_meta is Ignored, not Unparsed: the line
 	// parses fine, we just cannot attribute it to a session yet. Counting it as
 	// unparsed would put a non-zero number on structurally valid rollouts and
 	// drown out the real signal.
 	if !isConversationMessage(payload) || h.meta == nil {
-		return ingest.LineResult{Outcome: ingest.LineIgnored}, nil
+		return nil, false
 	}
 
-	normalized, err := normalizeMessage(rec, payload, *h.meta, h.path, h.lineNumber)
+	normalized, err := normalizeMessage(rec, payload, h.meta.SessionID, h.path, h.lineNumber)
 	if err != nil {
-		return h.unparsed(failures, err), nil
+		return h.unparsed(failures, err)
+	}
+	if strings.TrimSpace(normalized.Content) == "" {
+		return nil, false
 	}
 	if h.historyStart != nil {
 		if rec.Ordinal == nil {
-			normalized.Message.Membership = "unresolved"
+			normalized.Membership = "unresolved"
 		} else if *rec.Ordinal < *h.historyStart {
-			normalized.Message.Membership = "context"
+			normalized.Membership = "context"
 		}
 	}
-	if normalized.Message.Membership != "body" {
-		normalized.Session.StartedAt = ""
-		normalized.Session.EndedAt = ""
-	}
-	if err := ingest.PersistMessage(tx, normalized, h.importedAt); err != nil {
-		return ingest.LineResult{}, err
-	}
-	return ingest.LineResult{Outcome: ingest.LineWroteBody}, nil
+	return normalized, false
 }
 
-func (h *fileHandler) unparsed(failures *ingest.SnapshotFailures, err error) ingest.LineResult {
-	diagnostic := failures.Add(0, func() error {
+func (h *fileHandler) unparsed(failures *ingest.SnapshotFailures, err error) (*ingest.NormalizedMessage, bool) {
+	failures.Add(0, func() error {
 		return &ParseFailure{path: h.path, Line: h.lineNumber, cause: err}
 	})
-	return ingest.LineResult{
-		Outcome:    ingest.LineUnparsed,
-		Diagnostic: diagnostic,
-	}
+	return nil, true
 }
 
 type ParseFailure struct {

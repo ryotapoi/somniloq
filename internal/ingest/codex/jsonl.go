@@ -75,31 +75,24 @@ func parseSessionMeta(rec *RawRecord) (*ingest.SessionMeta, error) {
 	}, nil
 }
 
-func normalizeMessage(rec *RawRecord, payload *ResponseItemPayload, meta ingest.SessionMeta, rolloutPath string, lineNumber int) (*ingest.NormalizedRecord, error) {
+func normalizeMessage(rec *RawRecord, payload *ResponseItemPayload, sessionID, rolloutPath string, lineNumber int) (*ingest.NormalizedMessage, error) {
 	blocks, err := extractTextBlocks(payload.Content)
 	if err != nil {
 		return nil, err
 	}
 
-	timestamp := rec.Timestamp
-	meta.StartedAt = timestamp
-	meta.EndedAt = timestamp
-
-	return &ingest.NormalizedRecord{
-		Session: meta,
-		Message: ingest.NormalizedMessage{
-			UUID:       messageUUID(rolloutPath, lineNumber),
-			Blocks:     blocks,
-			PayloadID:  payload.ID,
-			OriginPath: rolloutPath,
-			OriginLine: lineNumber,
-			Membership: "body",
-			Source:     ingest.SourceCodex,
-			SessionID:  meta.SessionID,
-			Role:       payload.Role,
-			Content:    strings.Join(blocks, "\n\n"),
-			Timestamp:  timestamp,
-		},
+	return &ingest.NormalizedMessage{
+		UUID:       messageUUID(rolloutPath, lineNumber),
+		Blocks:     blocks,
+		PayloadID:  payload.ID,
+		OriginPath: rolloutPath,
+		OriginLine: lineNumber,
+		Membership: "body",
+		Source:     ingest.SourceCodex,
+		SessionID:  sessionID,
+		Role:       payload.Role,
+		Content:    strings.Join(blocks, "\n\n"),
+		Timestamp:  rec.Timestamp,
 	}, nil
 }
 

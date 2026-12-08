@@ -112,17 +112,15 @@ func TestFileHandler_HandleLineReportsMalformedPayloads(t *testing.T) {
 				resolveRepoPath: func(string) string { return "/repo" },
 			}
 
-			result, err := h.HandleLine(&collector{}, []byte(tt.line), &ingest.SnapshotFailures{})
-			if err != nil {
-				t.Fatalf("HandleLine error = %v, want nil", err)
+			var failures ingest.SnapshotFailures
+			message, malformed := h.HandleLine([]byte(tt.line), &failures)
+			if message != nil || !malformed {
+				t.Errorf("HandleLine = (%+v, %t), want no message and malformed", message, malformed)
 			}
-			if result.Outcome != ingest.LineUnparsed {
-				t.Errorf("HandleLine outcome = %v, want %v", result.Outcome, ingest.LineUnparsed)
-			}
-			if result.Diagnostic == nil {
-				t.Error("HandleLine diagnostic = nil, want malformed payload diagnostic")
-			} else if !strings.HasPrefix(result.Diagnostic.Error(), h.path+":1:") {
-				t.Errorf("HandleLine diagnostic = %q, want path and physical line prefix", result.Diagnostic)
+			if failures.First == nil {
+				t.Error("first diagnostic = nil, want malformed payload diagnostic")
+			} else if !strings.HasPrefix(failures.First.Error(), h.path+":1:") {
+				t.Errorf("first diagnostic = %q, want path and physical line prefix", failures.First)
 			}
 		})
 	}

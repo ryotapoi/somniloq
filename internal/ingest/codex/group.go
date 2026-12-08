@@ -34,29 +34,6 @@ type Group struct {
 	Files      int
 }
 
-type collector struct {
-	meta     *ingest.SessionMeta
-	messages []ingest.NormalizedMessage
-	state    ingest.ImportState
-}
-
-func (c *collector) UpsertSession(meta ingest.SessionMeta, _ string) error {
-	if c.meta == nil {
-		m := meta
-		m.StartedAt = ""
-		m.EndedAt = ""
-		c.meta = &m
-	}
-	return nil
-}
-func (c *collector) InsertMessage(m ingest.NormalizedMessage) error {
-	c.messages = append(c.messages, m)
-	return nil
-}
-func (c *collector) UpsertImportState(s ingest.ImportState) error { c.state = s; return nil }
-func (c *collector) Commit() error                                { return nil }
-func (c *collector) Rollback() error                              { return nil }
-
 // HashFile streams the whole rollout without retaining its body. The caller
 // can reuse buf across files when checking saved import cursors.
 func HashFile(path string, buf []byte) (string, error) {
@@ -149,40 +126,40 @@ func (a Adapter) BuildGroups(root string, paths []string, importedAt string, exp
 	indexes := map[string]int{}
 	var errs []error
 	for _, path := range paths {
-		c, report, err := readRollout(path, importedAt, resolveRepoPath, expected[path])
+		snapshot, report, err := readRollout(path, importedAt, resolveRepoPath, expected[path])
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", path, err))
 			continue
 		}
 		rel, _ := filepath.Rel(root, path)
 		report.RelativePath = filepath.ToSlash(rel)
-		if c.meta == nil || (c.state.JSONLPath == "" && report.Failures.Count > 0 && !report.AwaitingTail) {
+		if snapshot.meta == nil || (snapshot.state.JSONLPath == "" && report.Failures.Count > 0 && !report.AwaitingTail) {
 			g := Group{Files: 1, Reports: []FileReport{report}}
-			if c.meta != nil {
-				g.Session.SessionID = c.meta.SessionID
+			if snapshot.meta != nil {
+				g.Session.SessionID = snapshot.meta.SessionID
 			}
 			groups = append(groups, g)
 			continue
 		}
-		id := c.meta.SessionID
+		id := snapshot.meta.SessionID
 		index, ok := indexes[id]
 		if !ok {
 			index = len(groups)
 			indexes[id] = index
-			groups = append(groups, Group{Session: *c.meta})
+			groups = append(groups, Group{Session: *snapshot.meta})
 		}
 		g := &groups[index]
 		g.Files++
-		if g.Session.ParentSessionID != c.meta.ParentSessionID {
+		if g.Session.ParentSessionID != snapshot.meta.ParentSessionID {
 			g.Err = fmt.Errorf("%s: conflicting explicit parent references", id)
 		}
-		if c.state.JSONLPath != "" {
-			g.States = append(g.States, c.state)
+		if snapshot.state.JSONLPath != "" {
+			g.States = append(g.States, snapshot.state)
 		} else if !report.AwaitingTail {
 			g.EmptyPaths = append(g.EmptyPaths, path)
 		}
 		g.Reports = append(g.Reports, report)
-		for _, m := range c.messages {
+		for _, m := range snapshot.messages {
 			m.OriginPath = report.RelativePath
 			g.Messages = append(g.Messages, m)
 		}

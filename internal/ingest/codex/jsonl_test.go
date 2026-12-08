@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
-
-	"github.com/ryotapoi/somniloq/internal/ingest"
 )
 
 func TestNormalizeMessageTextBlocks(t *testing.T) {
@@ -23,18 +21,18 @@ func TestNormalizeMessageTextBlocks(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			payload := &ResponseItemPayload{Role: "user", Content: tc.content}
-			record, err := normalizeMessage(&RawRecord{}, payload, ingest.SessionMeta{SessionID: "owner"}, "rollout.jsonl", 1)
+			message, err := normalizeMessage(&RawRecord{}, payload, "owner", "rollout.jsonl", 1)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("normalizeMessage error = %v, wantErr %v", err, tc.wantErr)
 			}
 			if tc.wantErr {
-				if record != nil {
-					t.Fatalf("record = %+v, want nil", record)
+				if message != nil {
+					t.Fatalf("message = %+v, want nil", message)
 				}
 				return
 			}
-			if !reflect.DeepEqual(record.Message.Blocks, tc.blocks) || record.Message.Content != tc.text {
-				t.Fatalf("blocks = %#v, content = %q; want %#v, %q", record.Message.Blocks, record.Message.Content, tc.blocks, tc.text)
+			if !reflect.DeepEqual(message.Blocks, tc.blocks) || message.Content != tc.text {
+				t.Fatalf("blocks = %#v, content = %q; want %#v, %q", message.Blocks, message.Content, tc.blocks, tc.text)
 			}
 		})
 	}
