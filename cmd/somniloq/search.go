@@ -68,7 +68,7 @@ type searchFlags struct {
 func newSearchFlagSet() (*flag.FlagSet, searchFlags) {
 	fs := flag.NewFlagSet("search", flag.ContinueOnError)
 	f := searchFlags{session: fs.String("session", "", "search self and confirmed descendants"), since: fs.String("since", "", "inclusive activity lower bound (date or RFC3339)"), until: fs.String("until", "", "activity upper bound (date includes day; RFC3339 exclusive)"), dayBoundary: fs.String("day-boundary", "", "logical day boundary (HH:MM)"), project: fs.String("project", "", "case-sensitive project basename substring or exact alias"), limit: fs.Int("limit", 0, "maximum results (at least 0; default unlimited)"), offset: fs.Int("offset", 0, "ordered results to skip (at least 0)"), format: fs.String("format", "tsv", "output format (tsv, json)")}
-	f.timeMode = fs.String("time-mode", "active", "list activity mode: active, started, last, overlap")
+	f.timeMode = fs.String("time-mode", string(core.SearchTimeActive), "list activity mode: active, started, last, overlap")
 	f.importedSince = fs.String("imported-since", "", "candidate importedAt inclusive RFC3339 lower bound")
 	f.fixed = fs.Bool("F", false, "treat all patterns as fixed strings")
 	f.all = fs.Bool("all", false, "require every pattern across candidate bodies")
@@ -158,7 +158,7 @@ func searchCmd(args []string, openDB func() (*core.DB, error), cfg config, out, 
 	if err != nil {
 		return 2, err
 	}
-	filter, err := buildSearchFilter(fs, f, boundary, false)
+	filter, mode, err := buildSearchFilter(fs, f, boundary, false)
 	if err != nil {
 		return 2, err
 	}
@@ -174,7 +174,7 @@ func searchCmd(args []string, openDB func() (*core.DB, error), cfg config, out, 
 	var items []core.SearchGroup
 	err = db.ReadSnapshot(func(snapshot *core.DB) error {
 		var e error
-		items, e = snapshot.SearchGroups(candidates, filter, matcher, *f.all, *f.timeMode)
+		items, e = snapshot.SearchGroups(candidates, filter, matcher, *f.all, mode)
 		return e
 	})
 	if err != nil {
@@ -210,18 +210,17 @@ func writeSearchGroupTSV(out io.Writer, page searchGroupJSON) error {
 	return nil
 }
 
-func buildSearchFilter(fs *flag.FlagSet, f searchFlags, boundary dayBoundary, detail bool) (core.SessionFilter, error) {
+func buildSearchFilter(fs *flag.FlagSet, f searchFlags, boundary dayBoundary, detail bool) (core.SessionFilter, core.SearchTimeMode, error) {
 	filter := core.SessionFilter{}
-	switch *f.timeMode {
-	case "active", "started", "last", "overlap":
-	default:
-		return filter, fmt.Errorf("invalid --time-mode %q", *f.timeMode)
+	mode, ok := core.ParseSearchTimeMode(*f.timeMode)
+	if !ok {
+		return filter, mode, fmt.Errorf("invalid --time-mode %q", *f.timeMode)
 	}
-	if detail && *f.timeMode != "active" {
-		return filter, fmt.Errorf("--time-mode %s is list-only", *f.timeMode)
+	if detail && mode != core.SearchTimeActive {
+		return filter, mode, fmt.Errorf("--time-mode %s is list-only", mode)
 	}
 	if flagWasProvided(fs, "time-mode") && *f.since == "" && *f.until == "" {
-		return filter, fmt.Errorf("--time-mode requires --since or --until")
+		return filter, mode, fmt.Errorf("--time-mode requires --since or --until")
 	}
 	for _, name := range []string{"since", "until", "imported-since", "day-boundary"} {
 		var value string
@@ -236,7 +235,7 @@ func buildSearchFilter(fs *flag.FlagSet, f searchFlags, boundary dayBoundary, de
 			value = *f.dayBoundary
 		}
 		if flagWasProvided(fs, name) && value == "" {
-			return filter, fmt.Errorf("--%s requires a non-empty value", name)
+			return filter, mode, fmt.Errorf("--%s requires a non-empty value", name)
 		}
 	}
 	for _, bound := range []struct {
@@ -249,19 +248,19 @@ func buildSearchFilter(fs *flag.FlagSet, f searchFlags, boundary dayBoundary, de
 		}
 		t, err := parseShowTime(bound.value, bound.upper, boundary, time.Local)
 		if err != nil {
-			return filter, fmt.Errorf("invalid search time %q: require date or RFC3339 with timezone", bound.value)
+			return filter, mode, fmt.Errorf("invalid search time %q: require date or RFC3339 with timezone", bound.value)
 		}
 		*bound.target, err = formatFilterTime(bound.value, t)
 		if err != nil {
-			return filter, err
+			return filter, mode, err
 		}
 	}
 	if filter.Since != "" && filter.Until != "" {
 		lower, _ := time.Parse(time.RFC3339Nano, filter.Since)
 		upper, _ := time.Parse(time.RFC3339Nano, filter.Until)
 		if !lower.Before(upper) {
-			return filter, fmt.Errorf("--since must be before --until")
+			return filter, mode, fmt.Errorf("--since must be before --until")
 		}
 	}
-	return filter, nil
+	return filter, mode, nil
 }

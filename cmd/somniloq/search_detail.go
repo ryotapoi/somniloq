@@ -32,7 +32,7 @@ func searchDetailCmd(fs *flag.FlagSet, f searchFlags, openDB func() (*core.DB, e
 	if err != nil {
 		return 2, err
 	}
-	filter, err := buildSearchFilter(fs, f, boundary, true)
+	filter, _, err := buildSearchFilter(fs, f, boundary, true)
 	if err != nil {
 		return 2, err
 	}

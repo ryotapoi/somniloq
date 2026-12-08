@@ -181,7 +181,7 @@ func TestSearchTimeParsingAndBoundaryOverride(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		filter, err := buildSearchFilter(fs, f, boundary, false)
+		filter, _, err := buildSearchFilter(fs, f, boundary, false)
 		if err != nil || filter.Since != c.since || filter.Until != c.until {
 			t.Fatal(filter, err)
 		}

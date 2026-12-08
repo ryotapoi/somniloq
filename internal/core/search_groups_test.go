@@ -141,6 +141,33 @@ func TestSearchGroupsSnapshotConsistentWithWriter(t *testing.T) {
 	}
 }
 
+func TestSearchGroupsRejectsUnknownTimeMode(t *testing.T) {
+	db := testDB(t)
+	_, err := db.db.Exec(`INSERT INTO inputs(id,input_key,source,root) VALUES(1,?,'codex','/fixture');
+ INSERT INTO sessions(input_id,source,identity,session_id,imported_at) VALUES(1,'codex','["root"]','root','2026-10-01T00:00:00Z');
+ INSERT INTO messages(input_id,source,identity,session_id,uuid,role,content,timestamp,number) VALUES(1,'codex','["root"]','root','one','user','body','2026-10-01T00:00:00Z',1)`, strings.Repeat("a", 64))
+	must(t, err)
+	period := SessionFilter{Since: "2026-10-01T00:00:00Z"}
+	noCandidates := SearchCandidates{Projects: []string{"missing"}}
+	for _, tc := range []struct {
+		name       string
+		candidates SearchCandidates
+		filter     SessionFilter
+	}{
+		{name: "with candidates and period", filter: period},
+		{name: "with candidates and no period"},
+		{name: "without candidates and with period", candidates: noCandidates, filter: period},
+		{name: "without candidates or period", candidates: noCandidates},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			groups, err := db.SearchGroups(tc.candidates, tc.filter, nil, false, "unknown")
+			if err == nil {
+				t.Fatalf("unknown time mode succeeded with %d groups", len(groups))
+			}
+		})
+	}
+}
+
 func TestSearchGroupsActivityModesAndImportCandidates(t *testing.T) {
 	db := testDB(t)
 	key := strings.Repeat("e", 64)
@@ -175,38 +202,39 @@ func TestSearchGroupsActivityModesAndImportCandidates(t *testing.T) {
  VALUES (1,'codex','["child"]','child','context','user','context only','2026-10-02T00:00:00Z',6,'context')`)
 	must(t, err)
 	for _, c := range []struct {
-		name, mode, since, until string
-		candidates               SearchCandidates
-		patterns                 []string
-		all                      bool
-		want                     int
-		matched                  []string
+		name, since, until string
+		mode               SearchTimeMode
+		candidates         SearchCandidates
+		patterns           []string
+		all                bool
+		want               int
+		matched            []string
 	}{
-		{name: "unbounded retains empty and unknown", mode: "active", want: 3},
-		{name: "active gap", mode: "active", since: "2026-10-02T00:00:00Z", until: "2026-10-03T00:00:00Z", want: 0},
-		{name: "overlap gap", mode: "overlap", since: "2026-10-02T00:00:00Z", until: "2026-10-03T00:00:00Z", want: 1},
-		{name: "started lower included", mode: "started", since: "2026-10-01T00:00:00Z", until: "2026-10-02T00:00:00Z", want: 1},
-		{name: "started upper excluded", mode: "started", until: "2026-10-01T00:00:00Z", want: 0},
-		{name: "last grandchild lower included", mode: "last", since: "2026-10-05T00:00:00Z", want: 1},
-		{name: "last upper excluded", mode: "last", until: "2026-10-05T00:00:00Z", want: 0},
-		{name: "active nanos excluded", mode: "active", since: "2026-10-03T00:00:00Z", until: "2026-10-03T00:00:00.000000001Z", want: 0},
-		{name: "active nanos included", mode: "active", since: "2026-10-03T00:00:00.000000001Z", until: "2026-10-03T00:00:00.000000002Z", want: 1},
-		{name: "active keeps all candidates in surviving group", mode: "active", until: "2026-10-03T00:00:00.000000002Z", candidates: SearchCandidates{Projects: []string{"Child"}}, want: 1, matched: []string{"child", "grand"}},
-		{name: "active AND outside period", mode: "active", since: "2026-10-03T00:00:00Z", patterns: []string{"alpha", "beta"}, all: true, want: 0},
-		{name: "started AND across members", mode: "started", until: "2026-10-02T00:00:00Z", patterns: []string{"alpha", "beta"}, all: true, want: 1},
-		{name: "nonactive unknown body", mode: "overlap", since: "2026-10-02T00:00:00Z", patterns: []string{"unknown needle"}, want: 1},
-		{name: "active unknown body", mode: "active", since: "2026-10-02T00:00:00Z", patterns: []string{"unknown needle"}, want: 0},
-		{name: "child only project uses whole dates", mode: "started", until: "2026-10-02T00:00:00Z", candidates: SearchCandidates{Projects: []string{"Child"}}, want: 1, matched: []string{"child", "grand"}},
-		{name: "parent only project uses descendant last time", mode: "last", since: "2026-10-05T00:00:00Z", candidates: SearchCandidates{Projects: []string{"Parent"}}, want: 1, matched: []string{"root"}},
-		{name: "parent only project uses descendant time for overlap", mode: "overlap", since: "2026-10-05T00:00:00Z", candidates: SearchCandidates{Projects: []string{"Parent"}}, want: 1, matched: []string{"root"}},
-		{name: "parent only active excludes descendant activity", mode: "active", since: "2026-10-05T00:00:00Z", candidates: SearchCandidates{Projects: []string{"Parent"}}, want: 0},
-		{name: "parent only patterns exclude descendant bodies", mode: "last", since: "2026-10-05T00:00:00Z", candidates: SearchCandidates{Projects: []string{"Parent"}}, patterns: []string{"gamma"}, want: 0},
-		{name: "import boundary child only", mode: "active", candidates: SearchCandidates{ImportedSince: "2026-10-02T00:00:00.000000001Z"}, want: 1, matched: []string{"child", "grand"}},
-		{name: "import excludes parent AND", mode: "active", candidates: SearchCandidates{ImportedSince: "2026-10-02T00:00:00.000000001Z"}, patterns: []string{"alpha", "beta"}, all: true, want: 0},
-		{name: "import and project intersect", mode: "active", candidates: SearchCandidates{ImportedSince: "2026-10-02T00:00:00.000000001Z", Projects: []string{"Parent"}}, want: 0},
-		{name: "import boundary and later in project", mode: "active", candidates: SearchCandidates{ImportedSince: "2026-10-02T00:00:00Z", Projects: []string{"Child"}}, want: 2},
-		{name: "overlap lower touching", mode: "overlap", since: "2026-10-05T00:00:00Z", want: 1},
-		{name: "overlap upper touching", mode: "overlap", until: "2026-10-01T00:00:00Z", want: 0},
+		{name: "unbounded retains empty and unknown", mode: SearchTimeActive, want: 3},
+		{name: "active gap", mode: SearchTimeActive, since: "2026-10-02T00:00:00Z", until: "2026-10-03T00:00:00Z", want: 0},
+		{name: "overlap gap", mode: SearchTimeOverlap, since: "2026-10-02T00:00:00Z", until: "2026-10-03T00:00:00Z", want: 1},
+		{name: "started lower included", mode: SearchTimeStarted, since: "2026-10-01T00:00:00Z", until: "2026-10-02T00:00:00Z", want: 1},
+		{name: "started upper excluded", mode: SearchTimeStarted, until: "2026-10-01T00:00:00Z", want: 0},
+		{name: "last grandchild lower included", mode: SearchTimeLast, since: "2026-10-05T00:00:00Z", want: 1},
+		{name: "last upper excluded", mode: SearchTimeLast, until: "2026-10-05T00:00:00Z", want: 0},
+		{name: "active nanos excluded", mode: SearchTimeActive, since: "2026-10-03T00:00:00Z", until: "2026-10-03T00:00:00.000000001Z", want: 0},
+		{name: "active nanos included", mode: SearchTimeActive, since: "2026-10-03T00:00:00.000000001Z", until: "2026-10-03T00:00:00.000000002Z", want: 1},
+		{name: "active keeps all candidates in surviving group", mode: SearchTimeActive, until: "2026-10-03T00:00:00.000000002Z", candidates: SearchCandidates{Projects: []string{"Child"}}, want: 1, matched: []string{"child", "grand"}},
+		{name: "active AND outside period", mode: SearchTimeActive, since: "2026-10-03T00:00:00Z", patterns: []string{"alpha", "beta"}, all: true, want: 0},
+		{name: "started AND across members", mode: SearchTimeStarted, until: "2026-10-02T00:00:00Z", patterns: []string{"alpha", "beta"}, all: true, want: 1},
+		{name: "nonactive unknown body", mode: SearchTimeOverlap, since: "2026-10-02T00:00:00Z", patterns: []string{"unknown needle"}, want: 1},
+		{name: "active unknown body", mode: SearchTimeActive, since: "2026-10-02T00:00:00Z", patterns: []string{"unknown needle"}, want: 0},
+		{name: "child only project uses whole dates", mode: SearchTimeStarted, until: "2026-10-02T00:00:00Z", candidates: SearchCandidates{Projects: []string{"Child"}}, want: 1, matched: []string{"child", "grand"}},
+		{name: "parent only project uses descendant last time", mode: SearchTimeLast, since: "2026-10-05T00:00:00Z", candidates: SearchCandidates{Projects: []string{"Parent"}}, want: 1, matched: []string{"root"}},
+		{name: "parent only project uses descendant time for overlap", mode: SearchTimeOverlap, since: "2026-10-05T00:00:00Z", candidates: SearchCandidates{Projects: []string{"Parent"}}, want: 1, matched: []string{"root"}},
+		{name: "parent only active excludes descendant activity", mode: SearchTimeActive, since: "2026-10-05T00:00:00Z", candidates: SearchCandidates{Projects: []string{"Parent"}}, want: 0},
+		{name: "parent only patterns exclude descendant bodies", mode: SearchTimeLast, since: "2026-10-05T00:00:00Z", candidates: SearchCandidates{Projects: []string{"Parent"}}, patterns: []string{"gamma"}, want: 0},
+		{name: "import boundary child only", mode: SearchTimeActive, candidates: SearchCandidates{ImportedSince: "2026-10-02T00:00:00.000000001Z"}, want: 1, matched: []string{"child", "grand"}},
+		{name: "import excludes parent AND", mode: SearchTimeActive, candidates: SearchCandidates{ImportedSince: "2026-10-02T00:00:00.000000001Z"}, patterns: []string{"alpha", "beta"}, all: true, want: 0},
+		{name: "import and project intersect", mode: SearchTimeActive, candidates: SearchCandidates{ImportedSince: "2026-10-02T00:00:00.000000001Z", Projects: []string{"Parent"}}, want: 0},
+		{name: "import boundary and later in project", mode: SearchTimeActive, candidates: SearchCandidates{ImportedSince: "2026-10-02T00:00:00Z", Projects: []string{"Child"}}, want: 2},
+		{name: "overlap lower touching", mode: SearchTimeOverlap, since: "2026-10-05T00:00:00Z", want: 1},
+		{name: "overlap upper touching", mode: SearchTimeOverlap, until: "2026-10-01T00:00:00Z", want: 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var matcher *PatternMatcher
@@ -284,8 +312,8 @@ func TestSearchGroupsPeriodWithoutPatternsDoesNotReadContent(t *testing.T) {
  CREATE VIEW messages AS SELECT ` + strings.Join(columns, ",") + ` FROM stored_messages`)
 	must(t, err)
 	filter := SessionFilter{Since: "2026-10-01T00:00:00Z", Until: "2026-10-02T00:00:00Z"}
-	for _, mode := range []string{"started", "last", "overlap", "active"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, mode := range []SearchTimeMode{SearchTimeStarted, SearchTimeLast, SearchTimeOverlap, SearchTimeActive} {
+		t.Run(string(mode), func(t *testing.T) {
 			var groups []SearchGroup
 			must(t, db.ReadSnapshot(func(snapshot *DB) error {
 				groups, err = snapshot.SearchGroups(SearchCandidates{}, filter, nil, false, mode)
@@ -340,12 +368,15 @@ func TestSearchGroupsPeriodReadsOnlySurvivingCandidateBodies(t *testing.T) {
 	must(t, err)
 	root := RootREF(key, SourceCodex, "root")
 	child := RootREF(key, SourceCodex, "child")
-	for _, tc := range []struct{ mode, since, until string }{
-		{"started", "2026-10-01T00:00:00Z", "2026-10-02T00:00:00Z"},
-		{"last", "2026-10-05T00:00:00Z", "2026-10-06T00:00:00Z"},
-		{"overlap", "2026-10-03T00:00:00Z", "2026-10-04T00:00:00Z"},
+	for _, tc := range []struct {
+		mode         SearchTimeMode
+		since, until string
+	}{
+		{SearchTimeStarted, "2026-10-01T00:00:00Z", "2026-10-02T00:00:00Z"},
+		{SearchTimeLast, "2026-10-05T00:00:00Z", "2026-10-06T00:00:00Z"},
+		{SearchTimeOverlap, "2026-10-03T00:00:00Z", "2026-10-04T00:00:00Z"},
 	} {
-		t.Run(tc.mode, func(t *testing.T) {
+		t.Run(string(tc.mode), func(t *testing.T) {
 			filter := SessionFilter{Since: tc.since, Until: tc.until}
 			var groups []SearchGroup
 			must(t, db.ReadSnapshot(func(snapshot *DB) error {

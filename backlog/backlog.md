@@ -51,7 +51,7 @@
 
   出典: finding-triage（NF-B6-sol-F2）。
 
-- [ ] time mode の列挙を CLI と core で一つにし、未知の mode をエラーにする
+- [x] time mode の列挙を CLI と core で一つにし、未知の mode をエラーにする
 
   mode 名が CLI の `buildSearchFilter` と core の `searchGroupInPeriod`・`SearchGroups` で別々に列挙され、core の default 分岐は未知の mode を 0 件の成功として返す。core に検証済みの mode 型を置き、CLI と core の分岐が使う。公開契約は変えない。
 

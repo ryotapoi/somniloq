@@ -10,6 +10,28 @@ import (
 	"time"
 )
 
+type SearchTimeMode string
+
+const (
+	SearchTimeActive  SearchTimeMode = "active"
+	SearchTimeStarted SearchTimeMode = "started"
+	SearchTimeLast    SearchTimeMode = "last"
+	SearchTimeOverlap SearchTimeMode = "overlap"
+)
+
+func ParseSearchTimeMode(name string) (SearchTimeMode, bool) {
+	mode := SearchTimeMode(name)
+	return mode, mode.valid()
+}
+
+func (mode SearchTimeMode) valid() bool {
+	switch mode {
+	case SearchTimeActive, SearchTimeStarted, SearchTimeLast, SearchTimeOverlap:
+		return true
+	}
+	return false
+}
+
 // SearchCandidates selects saved owners before their bodies are read or matched.
 type SearchCandidates struct {
 	Inputs        []string
@@ -260,7 +282,10 @@ func (d *DB) candidateBodies(owners []searchOwner, filter SessionFilter) ([]sear
 
 // SearchGroups returns the complete filtered group set. The caller pages only
 // after this read, within the same ReadSnapshot used for all related data.
-func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, matcher *PatternMatcher, all bool, mode string) ([]SearchGroup, error) {
+func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, matcher *PatternMatcher, all bool, mode SearchTimeMode) ([]SearchGroup, error) {
+	if !mode.valid() {
+		return nil, fmt.Errorf("invalid search time mode %q", mode)
+	}
 	owners, err := d.searchOwners()
 	if err != nil {
 		return nil, err
@@ -328,7 +353,7 @@ func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, mat
 		item.MemberCount = len(item.Members)
 		groups = append(groups, orderedGroup{item, g.GroupKey})
 	}
-	if len(groups) > 0 && (matcher != nil || mode == "active" && (filter.Since != "" || filter.Until != "")) {
+	if len(groups) > 0 && (matcher != nil || mode == SearchTimeActive && (filter.Since != "" || filter.Until != "")) {
 		var selected []searchOwner
 		for _, group := range groups {
 			for _, ref := range group.item.MatchedMembers {
@@ -345,7 +370,7 @@ func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, mat
 			})
 		} else {
 			bodyFilter := filter
-			if mode != "active" {
+			if mode != SearchTimeActive {
 				bodyFilter = SessionFilter{}
 			}
 			bodies, err := d.candidateBodies(selected, bodyFilter)
@@ -402,8 +427,8 @@ func searchGroupMatches(refs []string, bodyGroups map[string][]searchBody, match
 	return slices.Contains(seen, true)
 }
 
-func searchGroupInPeriod(item SearchGroup, filter SessionFilter, mode string) bool {
-	if mode == "active" || filter.Since == "" && filter.Until == "" {
+func searchGroupInPeriod(item SearchGroup, filter SessionFilter, mode SearchTimeMode) bool {
+	if mode == SearchTimeActive || filter.Since == "" && filter.Until == "" {
 		return true
 	}
 	if item.StartedAt == nil || item.LastAt == nil {
@@ -413,13 +438,11 @@ func searchGroupInPeriod(item SearchGroup, filter SessionFilter, mode string) bo
 	last, _ := time.Parse(time.RFC3339Nano, *item.LastAt)
 	lowerTime, upperTime := start, start
 	switch mode {
-	case "started":
-	case "last":
+	case SearchTimeStarted:
+	case SearchTimeLast:
 		lowerTime, upperTime = last, last
-	case "overlap":
+	case SearchTimeOverlap:
 		lowerTime, upperTime = last, start
-	default:
-		return false
 	}
 	if filter.Since != "" {
 		lower, _ := time.Parse(time.RFC3339Nano, filter.Since)
