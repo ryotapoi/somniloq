@@ -703,10 +703,7 @@ func TestClaudeAppendRetainsMissingFileMessages(t *testing.T) {
 	}
 	matcher, err := CompilePatterns([]string{"deleted log only"}, true)
 	must(t, err)
-	scope, err := db.ResolveSession(session.REF)
-	must(t, err)
-	hits, err := db.SearchOccurrences(scope, SessionFilter{}, matcher, false, SearchCandidates{})
-	must(t, err)
+	hits := readTestOccurrenceSearch(t, db, session.REF, SessionFilter{}).Match(matcher, false)
 	if len(hits) != 1 || hits[0].REF != session.REF || hits[0].MessageNumber != 2 || hits[0].MatchText != "deleted log only" {
 		t.Fatalf("search=%+v", hits)
 	}

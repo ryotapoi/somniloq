@@ -111,7 +111,7 @@
 
   出典: finding-triage（C4-FR-05。一部だけ成立）。
 
-- [ ] 詳細検索の照合中に、並行する import のコミットが SQLITE_BUSY で失敗しないようにする
+- [x] 詳細検索の照合中に、並行する import のコミットが SQLITE_BUSY で失敗しないようにする
 
   本番の DB 接続は既定の rollback journal で動く。詳細検索は `ReadSnapshot` の transaction 内で本文を読み終えた後も全一致の照合と結果の構築を続け、共有ロックを保持する。busy_timeout（約 5 秒）を超えると、並行する import のコミットが失敗し得る（既存の保存は保たれ、やり直せる）。`SearchOccurrences` を本文の読み取りと照合に分けて照合を transaction の外へ出す方法と、WAL に切り替える方法がある。後者は sidecar ファイルや既存 DB の扱いに及ぶ。本文の読み取り自体は同一 snapshot の要件（`docs/requirements.md:16`）のため短くできない。一覧検索（`SearchGroups`）も同じ構造だが未確認。
 

@@ -3,10 +3,60 @@ package core
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
+
+func readTestOccurrenceSearch(t *testing.T, db *DB, ref string, filter SessionFilter) OccurrenceSearch {
+	t.Helper()
+	var search OccurrenceSearch
+	must(t, db.ReadSnapshot(func(snapshot *DB) error {
+		scope := requireResolution(t, snapshot, ref)
+		var err error
+		search, err = snapshot.ReadOccurrenceSearch(scope, filter, SearchCandidates{})
+		return err
+	}))
+	return search
+}
+
+func TestOccurrenceSearchKeepsReadBodiesAndDescendantsAfterImport(t *testing.T) {
+	db, root := testDB(t), testTempDir(t)
+	for _, name := range []string{"root.jsonl", "child.jsonl"} {
+		copyCodexFixture(t, root, name)
+	}
+	runCodexImport(t, db, root, false)
+	parent := relationREF(root, SourceCodex, "root")
+	child := relationREF(root, SourceCodex, "child")
+	grandchild := relationREF(root, SourceCodex, "grandchild")
+	search := readTestOccurrenceSearch(t, db, parent, SessionFilter{})
+
+	path := filepath.Join(root, "root.jsonl")
+	saved, err := os.ReadFile(path)
+	must(t, err)
+	must(t, os.WriteFile(path, []byte(strings.Replace(string(saved), "Inherited answer", "Updated answer", 1)), 0600))
+	copyCodexFixture(t, root, "grandchild.jsonl")
+	runCodexImport(t, db, root, false)
+
+	matcher, err := CompilePatterns([]string{"answer"}, true)
+	must(t, err)
+	check := func(got []SearchOccurrence, want map[string]string) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("occurrences = %+v, want one per REF in %v", got, want)
+		}
+		for _, hit := range got {
+			if hit.LineText != want[hit.REF] {
+				t.Fatalf("occurrence = %+v, want line %q", hit, want[hit.REF])
+			}
+			delete(want, hit.REF)
+		}
+	}
+	check(search.Match(matcher, false), map[string]string{parent: "Inherited answer", child: "Child answer"})
+	fresh := readTestOccurrenceSearch(t, db, parent, SessionFilter{})
+	check(fresh.Match(matcher, false), map[string]string{parent: "Updated answer", child: "Child answer", grandchild: "Grandchild answer"})
+}
 
 func TestCompilePatternsEscapesInvalidPattern(t *testing.T) {
 	_, err := CompilePatterns([]string{"ok", "[a\n\x1b\u009b\u2028"}, false)

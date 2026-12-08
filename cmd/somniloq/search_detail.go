@@ -45,7 +45,7 @@ func searchDetailCmd(fs *flag.FlagSet, f searchFlags, openDB func() (*core.DB, e
 		return 1, err
 	}
 	defer db.Close()
-	var items []core.SearchOccurrence
+	var search core.OccurrenceSearch
 	code := 0
 	err = db.ReadSnapshot(func(snapshot *core.DB) error {
 		resolved, c, e := resolveSessionREF(snapshot, *f.session, errOut)
@@ -53,7 +53,7 @@ func searchDetailCmd(fs *flag.FlagSet, f searchFlags, openDB func() (*core.DB, e
 			code = c
 			return e
 		}
-		items, e = snapshot.SearchOccurrences(resolved, filter, matcher, *f.all, candidates)
+		search, e = snapshot.ReadOccurrenceSearch(resolved, filter, candidates)
 		return e
 	})
 	if code != 0 {
@@ -62,6 +62,7 @@ func searchDetailCmd(fs *flag.FlagSet, f searchFlags, openDB func() (*core.DB, e
 	if err != nil {
 		return 1, err
 	}
+	items := search.Match(matcher, *f.all)
 	var limit *int
 	if flagWasProvided(fs, "limit") {
 		limit = f.limit

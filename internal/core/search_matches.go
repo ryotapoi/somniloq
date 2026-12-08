@@ -2,7 +2,9 @@ package core
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -104,13 +106,18 @@ type SearchOccurrence struct {
 	LineText         string  `json:"lineText"`
 }
 
-// SearchOccurrences reads one selected conversation and confirmed descendants.
+// OccurrenceSearch contains the saved bodies selected for a detailed search.
+type OccurrenceSearch struct {
+	bodies []searchBody
+}
+
+// ReadOccurrenceSearch reads one selected conversation and confirmed descendants.
 // Resolve scope inside the same ReadSnapshot callback so relations, filters and
-// bodies use one saved database state. The scope must include descendants.
-func (d *DB) SearchOccurrences(scope *SessionResolution, filter SessionFilter, matcher *PatternMatcher, all bool, candidates SearchCandidates) ([]SearchOccurrence, error) {
+// bodies use one saved database state.
+func (d *DB) ReadOccurrenceSearch(scope *SessionResolution, filter SessionFilter, candidates SearchCandidates) (OccurrenceSearch, error) {
 	owners, err := d.searchOwners()
 	if err != nil {
-		return nil, err
+		return OccurrenceSearch{}, err
 	}
 	descendants := map[string]bool{}
 	for _, s := range scope.Descendants {
@@ -124,18 +131,21 @@ func (d *DB) SearchOccurrences(scope *SessionResolution, filter SessionFilter, m
 	}
 	bodies, err := d.candidateBodies(selected, filter)
 	if err != nil {
-		return nil, err
+		return OccurrenceSearch{}, err
 	}
+	return OccurrenceSearch{bodies: bodies}, nil
+}
+
+// Match uses the saved bodies after the read snapshot has ended.
+func (search OccurrenceSearch) Match(matcher *PatternMatcher, all bool) []SearchOccurrence {
 	byREF := map[string][]searchBody{}
-	for _, b := range bodies {
+	for _, b := range search.bodies {
 		byREF[b.ref] = append(byREF[b.ref], b)
 	}
-	members := append([]SessionRow(nil), scope.Descendants...)
-	sort.Slice(members, func(i, j int) bool { return members[i].REF < members[j].REF })
 	result := []SearchOccurrence{}
 	seen := make([]bool, len(matcher.patterns))
-	for _, s := range members {
-		for _, msg := range byREF[s.REF] {
+	for _, ref := range slices.Sorted(maps.Keys(byREF)) {
+		for _, msg := range byREF[ref] {
 			var timestamp *string
 			if msg.timestamp != "" {
 				v := msg.timestamp
@@ -145,16 +155,16 @@ func (d *DB) SearchOccurrences(scope *SessionResolution, filter SessionFilter, m
 				for _, index := range span.PatternIndexes {
 					seen[index-1] = true
 				}
-				result = append(result, SearchOccurrence{s.REF, msg.number, i + 1, msg.role, timestamp, span.StartByte, span.EndByte, span.PatternIndexes, span.MatchText, span.LineText})
+				result = append(result, SearchOccurrence{ref, msg.number, i + 1, msg.role, timestamp, span.StartByte, span.EndByte, span.PatternIndexes, span.MatchText, span.LineText})
 			}
 		}
 	}
 	if all {
 		for _, hit := range seen {
 			if !hit {
-				return []SearchOccurrence{}, nil
+				return []SearchOccurrence{}
 			}
 		}
 	}
-	return result, nil
+	return result
 }
