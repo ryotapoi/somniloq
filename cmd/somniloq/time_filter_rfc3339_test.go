@@ -182,6 +182,40 @@ func timeFilterHasResults(t *testing.T, command string, out *bytes.Buffer) bool 
 	return metadata.Total > 0
 }
 
+func TestSearchTimeFiltersAcrossUTCYearBoundary(t *testing.T) {
+	const timestamp = "9999-12-31T23:30:00-02:00"
+	const boundary = "9999-12-31T23:59:59Z"
+
+	for _, search := range []struct {
+		name string
+		args []string
+	}{
+		{name: "list without pattern"},
+		{name: "list with pattern", args: []string{"needle"}},
+		{name: "detail", args: []string{"--session", fixtureREF(core.SourceClaudeCode, "rfc3339-session"), "needle"}},
+	} {
+		for _, bound := range []struct {
+			flag       string
+			wantResult bool
+		}{
+			{flag: "--since", wantResult: true},
+			{flag: "--until", wantResult: false},
+		} {
+			t.Run(search.name+"/"+bound.flag, func(t *testing.T) {
+				var out, diag bytes.Buffer
+				args := append([]string{bound.flag, boundary}, search.args...)
+				code, err := searchCmd(args, staticDB(newRFC3339FilterDB(t, timestamp)), config{}, &out, &diag)
+				if code != 0 || err != nil || diag.Len() != 0 {
+					t.Fatalf("exit %d, err %v, stderr %q, want success", code, err, diag.String())
+				}
+				if got := timeFilterHasResults(t, "search", &out); got != bound.wantResult {
+					t.Fatalf("has result = %v, want %v: %s", got, bound.wantResult, out.String())
+				}
+			})
+		}
+	}
+}
+
 func TestTimeFilterUTCYearRange(t *testing.T) {
 	oldLocal := time.Local
 	t.Cleanup(func() { time.Local = oldLocal })

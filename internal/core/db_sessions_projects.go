@@ -138,11 +138,11 @@ func timeFilterConditions(filter SessionFilter, column timestampColumn) (conditi
 		conditions = append(conditions, string(column)+" <> ''")
 	}
 	if filter.Since != "" {
-		conditions = append(conditions, "rfc3339_utc_nanos("+string(column)+") >= rfc3339_utc_nanos(?)")
+		conditions = append(conditions, "rfc3339_instant_key("+string(column)+") >= rfc3339_instant_key(?)")
 		args = append(args, filter.Since)
 	}
 	if filter.Until != "" {
-		conditions = append(conditions, "rfc3339_utc_nanos("+string(column)+") < rfc3339_utc_nanos(?)")
+		conditions = append(conditions, "rfc3339_instant_key("+string(column)+") < rfc3339_instant_key(?)")
 		args = append(args, filter.Until)
 	}
 	return conditions, args

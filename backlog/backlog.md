@@ -39,7 +39,7 @@
 
   出典: finding-triage（CR-C4:7）。判断は「今の挙動はわざと」。
 
-- [ ] search の期間条件の発言日時比較を、show と同じ `rfc3339_instant_key` に揃える
+- [x] search の期間条件の発言日時比較を、show と同じ `rfc3339_instant_key` に揃える
 
   `timeFilterConditions` は発言日時を `rfc3339_utc_nanos` の文字列で辞書順に比べるため、UTC にすると年が 5 桁になる値（例 `9999-12-31T23:30:00-02:00`）で上限・下限の判定が逆になる。非 active の一覧は Go で時点比較するので同じ発言で結果が食い違う。show の `messageFilterSQL` が使う `rfc3339_instant_key` と `instantKey` に置き換え、比較規則を 1 通りにする。手で作らない限り現れない入力。
 
