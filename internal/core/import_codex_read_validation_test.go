@@ -3,6 +3,8 @@ package core
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -10,6 +12,37 @@ import (
 
 	"github.com/ryotapoi/somniloq/internal/ingest/codex"
 )
+
+func TestCodexFullReportsAllReadErrorsFromFirstFailedOwner(t *testing.T) {
+	db, root := testDB(t), testTempDir(t)
+	id, err := db.EnsureInput(Input{Source: SourceCodex, Root: root})
+	must(t, err)
+	paths := []string{filepath.Join(root, "a.jsonl"), filepath.Join(root, "b.jsonl"), filepath.Join(root, "c.jsonl")}
+	for i, owner := range []string{"first", "first", "later"} {
+		meta := fmt.Sprintf(`{"type":"session_meta","payload":{"id":%q}}`+"\n", owner)
+		must(t, os.WriteFile(paths[i], []byte(meta), 0600))
+	}
+	adapter := codex.NewAdapter(func(string) string { return "" })
+	index, errs := adapter.BuildImportIndex(paths)
+	if len(errs) != 0 {
+		t.Fatal(errs)
+	}
+	for _, path := range paths {
+		must(t, os.Remove(path))
+	}
+
+	result, err := replaceCodexInput(db, id, root, adapter, index, &ImportResult{FilesScanned: len(paths)}, "2099-01-01T00:00:00Z")
+	must(t, err)
+	if len(result.Errors) != 2 || result.FilesFailed != len(paths) || result.FilesImported != 0 {
+		t.Fatalf("result=%+v", result)
+	}
+	for i, cause := range result.Errors {
+		var pathErr *os.PathError
+		if !errors.Is(cause, os.ErrNotExist) || !errors.As(cause, &pathErr) || pathErr.Path != paths[i] {
+			t.Errorf("error[%d]=%v, want missing file %s", i, cause, paths[i])
+		}
+	}
+}
 
 func TestCodexFullPreservesInputWhenIndexedOwnerDisappears(t *testing.T) {
 	for _, multiple := range []bool{false, true} {

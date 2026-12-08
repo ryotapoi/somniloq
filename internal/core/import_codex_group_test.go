@@ -306,23 +306,36 @@ func TestCodexImportDiagnosticOrderAndLimit(t *testing.T) {
 			checkDiagnostics(t, r.UnparsedDiagnostics, nil)
 		})
 	}
-	t.Run("full write rollback", func(t *testing.T) {
-		db := testDB(t)
-		_, err := db.db.Exec(`CREATE TRIGGER fail_second BEFORE INSERT ON messages WHEN NEW.session_id='second' BEGIN SELECT RAISE(ABORT,'injected write failure'); END`)
-		must(t, err)
-		r, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Full: true})
-		must(t, err)
-		if r.FilesImported != 0 || r.FilesFailed != 3 || r.UnparsedLines != 7 || len(r.Errors) != 1 {
-			t.Fatalf("import result = %+v", r)
-		}
-		checkDiagnostics(t, r.UnparsedDiagnostics, []string{
-			fmt.Sprintf("%s:3: unexpected end of JSON input", first),
-			fmt.Sprintf("%s:10: unexpected end of JSON input", first),
-			fmt.Sprintf("%s:2: unexpected end of JSON input", second),
-			fmt.Sprintf("%s:4: unexpected end of JSON input", second),
-			fmt.Sprintf("%s:3: unexpected end of JSON input", third),
+	const laterMessage = `{"type":"response_item","payload":{"type":"message","id":"duplicate","role":"user","content":[{"type":"input_text","text":"%s"}]}}` + "\n"
+	later := filepath.Join(root, "d.jsonl")
+	must(t, os.WriteFile(later, []byte(`{"type":"session_meta","payload":{"id":"later"}}`+"\n"+
+		fmt.Sprintf(laterMessage, "first body")+fmt.Sprintf(laterMessage, "conflicting body")), 0600))
+	for _, write := range []struct {
+		table     string
+		predicate string
+	}{
+		{"messages", "NEW.session_id='second'"},
+		{"import_state", "NEW.jsonl_path LIKE '%b.jsonl'"},
+	} {
+		t.Run("full write rollback/"+write.table, func(t *testing.T) {
+			db := testDB(t)
+			_, err := db.db.Exec(fmt.Sprintf(`CREATE TRIGGER fail_second BEFORE INSERT ON %s WHEN %s BEGIN SELECT RAISE(ABORT,'injected write failure'); END`, write.table, write.predicate))
+			must(t, err)
+			r, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Full: true})
+			must(t, err)
+			if r.FilesImported != 0 || r.FilesFailed != 4 || r.UnparsedLines != 7 || len(r.Errors) != 1 ||
+				!strings.Contains(r.Errors[0].Error(), "injected write failure") {
+				t.Fatalf("import result = %+v", r)
+			}
+			checkDiagnostics(t, r.UnparsedDiagnostics, []string{
+				fmt.Sprintf("%s:3: unexpected end of JSON input", first),
+				fmt.Sprintf("%s:10: unexpected end of JSON input", first),
+				fmt.Sprintf("%s:2: unexpected end of JSON input", second),
+				fmt.Sprintf("%s:4: unexpected end of JSON input", second),
+				fmt.Sprintf("%s:3: unexpected end of JSON input", third),
+			})
 		})
-	})
+	}
 }
 
 func TestCodexCanonicalGroupRebuildAndConflictRollback(t *testing.T) {

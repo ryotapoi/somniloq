@@ -252,7 +252,7 @@ func replaceCodexInput(db *DB, inputID int64, root string, adapter codex.Adapter
 	}
 	t := importTx{tx: tx, inputID: inputID, allowCyclicParents: true}
 	var diagnostics codexImportDiagnostics
-	var writeErr error
+rebuild:
 	for _, index := range groups {
 		loaded, readErrs := adapter.BuildGroups(root, codexGroupPaths(index), importedAt, nil)
 		if len(readErrs) > 0 || !sameCodexImportIndex(index, loaded) {
@@ -260,43 +260,36 @@ func replaceCodexInput(db *DB, inputID int64, root string, adapter codex.Adapter
 			if len(readErrs) == 0 {
 				result.Errors = append(result.Errors, fmt.Errorf("%s: rollout ownership changed during import", index.Session.SessionID))
 			}
-			continue
+			break
 		}
 		for _, g := range loaded {
 			if g.Err != nil {
 				result.Errors = append(result.Errors, g.Err)
+				break rebuild
+			}
+			diagnostics.addParseFailures(g.Reports)
+			diagnostics.addUnresolved(g.Messages)
+			if len(g.States) == 0 {
 				continue
 			}
-			if writeErr == nil {
-				diagnostics.addParseFailures(g.Reports)
-				diagnostics.addUnresolved(g.Messages)
-			}
-			if len(g.States) == 0 || writeErr != nil || len(result.Errors) > 0 {
-				continue
-			}
-			if writeErr = persistCodexGroup(t, g, importedAt); writeErr != nil {
-				continue
+			if err = persistCodexGroup(t, g, importedAt); err != nil {
+				break rebuild
 			}
 			for _, s := range g.States {
-				if writeErr = t.UpsertImportState(s); writeErr != nil {
-					break
+				if err = t.UpsertImportState(s); err != nil {
+					break rebuild
 				}
 			}
 		}
 	}
-	if writeErr == nil && len(result.Errors) == 0 {
+	if err == nil && len(result.Errors) == 0 {
 		err = tx.Commit()
 	}
-	if writeErr != nil || err != nil || len(result.Errors) > 0 {
-		if len(result.Errors) == 0 {
-			diagnostics.publishParseFailures(result)
-		}
-		if writeErr != nil && len(result.Errors) == 0 {
-			result.Errors = append(result.Errors, writeErr)
-		}
-		if err != nil {
-			result.Errors = append(result.Errors, err)
-		}
+	if err != nil {
+		diagnostics.publishParseFailures(result)
+		result.Errors = append(result.Errors, err)
+	}
+	if len(result.Errors) > 0 {
 		result.FilesFailed = result.FilesScanned
 		return result, nil
 	}

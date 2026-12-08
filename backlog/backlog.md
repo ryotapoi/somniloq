@@ -147,11 +147,9 @@
 
   出典: finding-triage（NF-B6-sol-F9）。
 
-- [ ] full import で、失敗が決まった後に残りの rollout の解析を続けない
+- [x] full import で、失敗が決まった後に残りの rollout の解析を続けない
 
-  full import は payload ID の衝突などのエラーが 1 件でも出ると保存とコミットを止めるが、残りの owner に `BuildGroups` を呼び、全 rollout を読み、正規化と整列を続ける。その間、書き込み transaction と操作ロックを持ち続ける。`replaceCodexInput` の loop で `result.Errors` が出た時点で抜ける（数行）。ただし後続の会話のエラー行は出なくなる。一度に全部見たいなら、軽い検査だけ続ける方法を選ぶ。後続のエラーを一度に見たいかを決めた文書はない。
-
-  最初に確かめる: 早い会話で失敗する大きな入力で、full import が失敗を報告するまでの時間を、変更の前後で測る。改善がない、または読みにくくなるなら取りやめる。
+  Codex の全件取り込みは、再構築中に致命的な失敗が起きた時点でその入力の処理を打ち切り、保存済みの履歴を保つ。
 
   出典: finding-triage（C4-FR-15）。
 
