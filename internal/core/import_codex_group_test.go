@@ -223,21 +223,47 @@ func TestCodexMetadataFromBodylessRolloutWithUnfinishedTail(t *testing.T) {
 	}
 }
 
-func TestCodexRejectsCompletedMalformedRecordWithoutNewline(t *testing.T) {
+func TestCodexImportsAppendWithNewMalformedRollout(t *testing.T) {
 	const meta = `{"type":"session_meta","payload":{"id":"owner"}}` + "\n"
-	const valid = `{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Saved message"}]}}` + "\n"
-	const malformed = `{"type":"response_item","payload":{"type":"message","role":"user","content":{}}}`
-	db, root := testDB(t), testTempDir(t)
-	id, err := db.EnsureInput(Input{Source: SourceCodex, Root: root})
-	must(t, err)
-	must(t, os.WriteFile(filepath.Join(root, "valid.jsonl"), []byte(meta+valid), 0600))
-	must(t, os.WriteFile(filepath.Join(root, "malformed.jsonl"), []byte(meta+malformed), 0600))
-	result, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}})
-	must(t, err)
-	session, err := db.GetSession(id, SourceCodex, "owner")
-	must(t, err)
-	if result.FilesFailed != 2 || result.UnparsedLines != 1 || len(result.Errors) != 1 || session != nil {
-		t.Fatalf("completed malformed record result=%+v session=%+v", result, session)
+	line := func(body string) string {
+		return fmt.Sprintf(`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":%q}]}}`+"\n", body)
+	}
+	for _, tc := range []struct{ name, record string }{
+		{"terminated invalid JSON", "{\n"},
+		{"complete record without newline", `{"type":"response_item","payload":{"type":"message","role":"user","content":{}}}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, root := testDB(t), testTempDir(t)
+			id, err := db.EnsureInput(Input{Source: SourceCodex, Root: root})
+			must(t, err)
+			body, malformed := filepath.Join(root, "body.jsonl"), filepath.Join(root, "malformed.jsonl")
+			must(t, os.WriteFile(body, []byte(meta+line("Saved message")), 0600))
+			runCodexImport(t, db, root, false)
+			f, err := os.OpenFile(body, os.O_WRONLY|os.O_APPEND, 0600)
+			must(t, err)
+			_, err = f.WriteString(line("Appended message"))
+			must(t, err)
+			must(t, f.Close())
+			must(t, os.WriteFile(malformed, []byte(meta+tc.record), 0600))
+
+			for range 2 {
+				result := runCodexImport(t, db, root, false)
+				if result.FilesFailed != 0 || result.UnparsedLines != 1 || len(result.UnparsedDiagnostics) != 1 ||
+					!strings.HasPrefix(result.UnparsedDiagnostics[0].Error(), malformed+":2: ") {
+					t.Fatalf("malformed rollout result=%+v", result)
+				}
+				rows, err := db.GetMessages(id, SourceCodex, "owner")
+				must(t, err)
+				if len(rows) != 2 || rows[0].Content != "Saved message" || rows[1].Content != "Appended message" {
+					t.Fatalf("messages=%+v, want saved and appended messages once each", rows)
+				}
+				state, err := db.GetImportState(id, malformed)
+				must(t, err)
+				if state != nil {
+					t.Fatalf("malformed rollout cursor=%+v", state)
+				}
+			}
+		})
 	}
 }
 

@@ -95,7 +95,7 @@
 
   出典: finding-triage（C4-FR-11）。
 
-- [ ] Codex の新規 rollout の不正な行で、同じ会話の正常な追記を止めない
+- [x] Codex の新規 rollout の不正な行で、同じ会話の正常な追記を止めない
 
   本文も cursor もない新規 rollout が、有効な session_meta と改行済みの不正な行だけを持つと診断だけのグループになり、`codexReplacementParseFailure` が保存状態を見ずに同じ本人の置き換え全体を拒否する。import が終了コード 1 で止まり、既存 rollout の追記が反映されない。保存済みの cursor がない（守る旧本文がない）パスの失敗を拒否の理由から外す。
 

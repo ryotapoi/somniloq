@@ -89,7 +89,7 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 			result.FilesFailed += len(paths)
 			continue
 		}
-		if codexReplacementParseFailure(loaded) != nil {
+		if codexReplacementParseFailure(loaded, expected) != nil {
 			result.Errors = append(result.Errors, fmt.Errorf("%s: cannot replace owner with an unparsed rollout", index.Session.SessionID))
 			result.FilesFailed += len(paths)
 			for _, g := range loaded {
@@ -185,7 +185,7 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 	return result, nil
 }
 
-func codexReplacementParseFailure(groups []codex.Group) error {
+func codexReplacementParseFailure(groups []codex.Group, expected map[string]*ImportState) error {
 	var failure error
 	hasReplacement := false
 	for _, g := range groups {
@@ -197,7 +197,7 @@ func codexReplacementParseFailure(groups []codex.Group) error {
 			continue
 		}
 		for _, report := range g.Reports {
-			if failure == nil {
+			if failure == nil && expected[report.Path] != nil {
 				failure = report.Failures.First
 			}
 		}
