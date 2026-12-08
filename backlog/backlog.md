@@ -95,14 +95,6 @@
 
   出典: finding-triage（C4-FR-11）。
 
-- [ ] Codex の対象外 block の text が文字列でなくても、有効な本文を未解析にしない
-
-  `extractTextBlocks` は type で選ぶ前に content 配列全体を `Text string` の構造体へ decode するため、対象外の block の text が文字列でないだけで、有効な本文を含む行全体が未解析になり発言が消える。block を type で先に選び、本文対象の種類だけ text を文字列として decode する。
-
-  最初に確かめる: Codex が対象外の block に文字列でない text を書くか。書かないなら取りやめる。
-
-  出典: finding-triage（NF-C4-sol-F3）。
-
 - [ ] Codex の新規 rollout の不正な行で、同じ会話の正常な追記を止めない
 
   本文も cursor もない新規 rollout が、有効な session_meta と改行済みの不正な行だけを持つと診断だけのグループになり、`codexReplacementParseFailure` が保存状態を見ずに同じ本人の置き換え全体を拒否する。import が終了コード 1 で止まり、既存 rollout の追記が反映されない。保存済みの cursor がない（守る旧本文がない）パスの失敗を拒否の理由から外す。
