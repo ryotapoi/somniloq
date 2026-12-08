@@ -95,14 +95,6 @@
 
   出典: finding-triage（C4-FR-11）。
 
-- [ ] Codex の null の payload と type のない行を未解析行に数える
-
-  `response_item` の payload が null でも decode は成功してゼロ値になり、行全体が null や type のないオブジェクトも `ParseRecord` が成功して無視される。どれも未解析行の件数と診断に出ない。`ParseRecord` と `parseResponseItem` で、JSON object でない値と type のない record を未解析にする。`2518bd4` の調査では payload:null は利用者の入力に存在しなかった。
-
-  最初に確かめる: Codex がこれらの形を書くか。書かないなら取りやめる。
-
-  出典: finding-triage（CR-C4:8、NF-C4-sol-F2）。
-
 - [ ] Codex の対象外 block の text が文字列でなくても、有効な本文を未解析にしない
 
   `extractTextBlocks` は type で選ぶ前に content 配列全体を `Text string` の構造体へ decode するため、対象外の block の text が文字列でないだけで、有効な本文を含む行全体が未解析になり発言が消える。block を type で先に選び、本文対象の種類だけ text を文字列として decode する。
