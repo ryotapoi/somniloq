@@ -2,6 +2,13 @@
 
 English · [日本語](CHANGELOG.ja.md)
 
+## v0.15.1
+
+### Fixed
+
+- Older versions could save an incorrect direct parent when one Claude Code log contained an Agent/Task call and result with the same ID in different conversations. Incremental import keeps saved parents even after their logs are deleted, so correct the parent by rebuilding the affected input with `import --full` if all original logs are available (a full import drops history for missing logs).
+- Codex and Cursor Agent log scans now skip symlinks ([README](README.md#commands)).
+
 ## v0.15.0 — 2026-12-04
 
 ### Changed (breaking)
