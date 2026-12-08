@@ -119,6 +119,13 @@ func TestSearchDetailFixture(t *testing.T) {
 		if page.Total != 2 || page.Items == nil || len(page.Items) != c.count || page.Count != c.count || page.HasMore != c.more || !reflect.DeepEqual(page.NextOffset, c.next) {
 			t.Fatalf("%+v", page)
 		}
+		var want bytes.Buffer
+		if err := writeJSON(&want, page); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(out.Bytes(), want.Bytes()) {
+			t.Fatalf("search output = %q, want %q", out.Bytes(), want.Bytes())
+		}
 	}
 	// List and detail share candidate selection, before the AND check.
 	for _, c := range []struct {

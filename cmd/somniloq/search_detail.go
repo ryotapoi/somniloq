@@ -69,7 +69,7 @@ func searchDetailCmd(fs *flag.FlagSet, f searchFlags, openDB func() (*core.DB, e
 	items, total := search.Match(matcher, *f.all, limit, *f.offset)
 	page := searchDetailJSON{Items: items, pageMetadata: newPageMetadata(total, len(items), limit, *f.offset)}
 	if *f.format == "json" {
-		err = writeJSON(out, page)
+		err = writeSearchDetailJSON(out, page)
 	} else {
 		err = writeSearchDetailTSV(out, page)
 	}

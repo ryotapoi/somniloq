@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -88,8 +89,54 @@ func newShowMessageJSON(session core.SessionRow, message core.MessageRow) showMe
 // writeJSON encodes v as indented JSON. HTML escaping is disabled so message
 // content with <, >, & stays readable.
 func writeJSON(w io.Writer, v any) error {
+	return indentedJSONEncoder(w, "").Encode(v)
+}
+
+const jsonIndent = "  "
+
+func indentedJSONEncoder(w io.Writer, prefix string) *json.Encoder {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	return enc.Encode(v)
+	enc.SetIndent(prefix, jsonIndent)
+	return enc
+}
+
+func writeSearchDetailJSON(w io.Writer, page searchDetailJSON) error {
+	items := page.Items
+	if len(items) == 0 {
+		return writeJSON(w, page)
+	}
+
+	var envelope bytes.Buffer
+	page.Items = items[:0]
+	if err := writeJSON(&envelope, page); err != nil {
+		return err
+	}
+	// Replace the first field's empty array so the envelope's tags and order stay in page.
+	before, after, ok := strings.Cut(envelope.String(), "[]")
+	if !ok {
+		return fmt.Errorf("missing empty detail search items array")
+	}
+	if _, err := io.WriteString(w, before+"["); err != nil {
+		return err
+	}
+
+	const itemIndent = jsonIndent + jsonIndent
+	var item bytes.Buffer
+	enc := indentedJSONEncoder(&item, itemIndent)
+	for i, match := range items {
+		item.Reset()
+		if i > 0 {
+			item.WriteByte(',')
+		}
+		item.WriteString("\n" + itemIndent)
+		if err := enc.Encode(match); err != nil {
+			return err
+		}
+		if _, err := w.Write(bytes.TrimSuffix(item.Bytes(), []byte("\n"))); err != nil {
+			return err
+		}
+	}
+	_, err := io.WriteString(w, "\n"+jsonIndent+"]"+after)
+	return err
 }
