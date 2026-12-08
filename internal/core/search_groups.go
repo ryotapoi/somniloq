@@ -1,6 +1,7 @@
 package core
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
@@ -194,33 +195,31 @@ func (d *DB) readOwnerTimes(owners []*searchOwner) error {
 	return rows.Err()
 }
 
-type searchBody struct {
-	ref, role, content, timestamp string
-	number                        int
-}
-
 const searchCandidateOwnersCTE = `WITH candidates AS (
- SELECT i.id AS input_id,i.input_key,json_extract(candidate.value,'$.source') AS source,json_extract(candidate.value,'$.identity') AS identity
+ SELECT candidate.key AS owner_index,i.id AS input_id,i.input_key,json_extract(candidate.value,'$.source') AS source,json_extract(candidate.value,'$.identity') AS identity
  FROM json_each(?) candidate JOIN inputs i ON i.id=json_extract(candidate.value,'$.inputID')
 )`
 
 const searchCandidateMessageKey = `m.input_id=c.input_id AND m.source=c.source AND m.identity=c.identity`
 
-func encodeSearchCandidates(owners []searchOwner) ([]byte, error) {
-	type candidateKey struct {
-		InputID  int64  `json:"inputID"`
-		Source   Source `json:"source"`
-		Identity string `json:"identity"`
-	}
-	keys := make([]candidateKey, 0, len(owners))
-	for _, s := range owners {
-		keys = append(keys, candidateKey{s.InputID, s.Source, s.Identity})
-	}
-	return json.Marshal(keys)
+type searchCandidate struct {
+	InputID  int64  `json:"inputID"`
+	Source   Source `json:"source"`
+	Identity string `json:"identity"`
+	groupKey string
 }
 
-func (d *DB) activeCandidateRefs(owners []searchOwner, filter SessionFilter) (map[string]bool, error) {
-	encoded, err := encodeSearchCandidates(owners)
+func (s searchOwner) candidate(groupKey string) searchCandidate {
+	return searchCandidate{
+		InputID:  s.InputID,
+		Source:   s.Source,
+		Identity: s.Identity,
+		groupKey: groupKey,
+	}
+}
+
+func (d *DB) activeCandidateRefs(candidates []searchCandidate, filter SessionFilter) (map[string]bool, error) {
+	encoded, err := json.Marshal(candidates)
 	if err != nil {
 		return nil, err
 	}
@@ -246,13 +245,13 @@ func (d *DB) activeCandidateRefs(owners []searchOwner, filter SessionFilter) (ma
 	return active, rows.Err()
 }
 
-func (d *DB) candidateBodies(owners []searchOwner, filter SessionFilter) ([]searchBody, error) {
-	encoded, err := encodeSearchCandidates(owners)
+func (d *DB) queryCandidateBodies(candidates []searchCandidate, filter SessionFilter, columns, orderBy string) (*sql.Rows, error) {
+	encoded, err := json.Marshal(candidates)
 	if err != nil {
 		return nil, err
 	}
 	q := searchCandidateOwnersCTE + `
- SELECT c.input_key,m.source,m.identity,m.role,m.content,m.timestamp,m.number
+ SELECT ` + columns + `
  FROM candidates c JOIN messages m ON ` + searchCandidateMessageKey + `
  WHERE ` + ownerBodyCondition
 	conditions, args := timeFilterConditions(filter, messageTimestampColumn)
@@ -260,24 +259,14 @@ func (d *DB) candidateBodies(owners []searchOwner, filter SessionFilter) ([]sear
 		q += " AND " + strings.Join(conditions, " AND ")
 	}
 	args = append([]any{string(encoded)}, args...)
-	q += " ORDER BY c.input_key,m.source,m.identity,m.number"
+	if orderBy != "" {
+		q += " ORDER BY " + orderBy
+	}
 	rows, err := d.execer().Query(q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("candidate bodies: %w", err)
 	}
-	defer rows.Close()
-	bodies := []searchBody{}
-	for rows.Next() {
-		var b searchBody
-		var key, id string
-		var source Source
-		if err := rows.Scan(&key, &source, &id, &b.role, &b.content, &b.timestamp, &b.number); err != nil {
-			return nil, err
-		}
-		b.ref = IdentityREF(key, source, id)
-		bodies = append(bodies, b)
-	}
-	return bodies, rows.Err()
+	return rows, nil
 }
 
 // SearchGroups returns the complete filtered group set. The caller pages only
@@ -354,10 +343,10 @@ func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, mat
 		groups = append(groups, orderedGroup{item, g.GroupKey})
 	}
 	if len(groups) > 0 && (matcher != nil || mode == SearchTimeActive && (filter.Since != "" || filter.Until != "")) {
-		var selected []searchOwner
+		var selected []searchCandidate
 		for _, group := range groups {
 			for _, ref := range group.item.MatchedMembers {
-				selected = append(selected, *byREF[ref])
+				selected = append(selected, byREF[ref].candidate(group.key))
 			}
 		}
 		if matcher == nil {
@@ -373,16 +362,16 @@ func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, mat
 			if mode != SearchTimeActive {
 				bodyFilter = SessionFilter{}
 			}
-			bodies, err := d.candidateBodies(selected, bodyFilter)
+			matches, err := d.matchCandidateBodies(selected, bodyFilter, matcher)
 			if err != nil {
 				return nil, err
 			}
-			bodyGroups := map[string][]searchBody{}
-			for _, b := range bodies {
-				bodyGroups[b.ref] = append(bodyGroups[b.ref], b)
-			}
 			groups = slices.DeleteFunc(groups, func(group orderedGroup) bool {
-				return !searchGroupMatches(group.item.MatchedMembers, bodyGroups, matcher, all)
+				seen := matches[group.key]
+				if all {
+					return len(seen) != len(matcher.patterns) || slices.Contains(seen, false)
+				}
+				return !slices.Contains(seen, true)
 			})
 		}
 	}
@@ -410,21 +399,33 @@ func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, mat
 	return result, nil
 }
 
-func searchGroupMatches(refs []string, bodyGroups map[string][]searchBody, matcher *PatternMatcher, all bool) bool {
-	seen := make([]bool, len(matcher.patterns))
-	for _, ref := range refs {
-		for _, body := range bodyGroups[ref] {
-			for i, pattern := range matcher.patterns {
-				if !seen[i] && pattern.MatchString(body.content) {
-					seen[i] = true
-				}
+func (d *DB) matchCandidateBodies(candidates []searchCandidate, filter SessionFilter, matcher *PatternMatcher) (map[string][]bool, error) {
+	rows, err := d.queryCandidateBodies(candidates, filter, "c.owner_index,m.content", "")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	matches := make(map[string][]bool)
+	for rows.Next() {
+		var ownerIndex int
+		var content string
+		if err := rows.Scan(&ownerIndex, &content); err != nil {
+			return nil, err
+		}
+		groupKey := candidates[ownerIndex].groupKey
+		seen := matches[groupKey]
+		for i, pattern := range matcher.patterns {
+			if (seen != nil && seen[i]) || !pattern.MatchString(content) {
+				continue
 			}
+			if seen == nil {
+				seen = make([]bool, len(matcher.patterns))
+				matches[groupKey] = seen
+			}
+			seen[i] = true
 		}
 	}
-	if all {
-		return !slices.Contains(seen, false)
-	}
-	return slices.Contains(seen, true)
+	return matches, rows.Err()
 }
 
 func searchGroupInPeriod(item SearchGroup, filter SessionFilter, mode SearchTimeMode) bool {

@@ -106,6 +106,11 @@ type SearchOccurrence struct {
 	LineText         string  `json:"lineText"`
 }
 
+type searchBody struct {
+	ref, role, content, timestamp string
+	number                        int
+}
+
 // OccurrenceSearch contains the saved bodies selected for a detailed search.
 type OccurrenceSearch struct {
 	bodies []searchBody
@@ -123,14 +128,32 @@ func (d *DB) ReadOccurrenceSearch(scope *SessionResolution, filter SessionFilter
 	for _, s := range scope.Descendants {
 		descendants[s.REF] = true
 	}
-	selected := []searchOwner{}
+	selected := []searchCandidate{}
 	for _, s := range owners {
 		if descendants[s.REF] && candidates.accepts(s) {
-			selected = append(selected, s)
+			selected = append(selected, s.candidate(""))
 		}
 	}
-	bodies, err := d.candidateBodies(selected, filter)
+	rows, err := d.queryCandidateBodies(selected, filter,
+		"c.input_key,m.source,m.identity,m.role,m.content,m.timestamp,m.number",
+		"c.input_key,m.source,m.identity,m.number")
 	if err != nil {
+		return OccurrenceSearch{}, err
+	}
+	defer rows.Close()
+	// Keep the bodies so occurrence matching cannot hold the read snapshot open and block an import.
+	var bodies []searchBody
+	for rows.Next() {
+		var body searchBody
+		var key, id string
+		var source Source
+		if err := rows.Scan(&key, &source, &id, &body.role, &body.content, &body.timestamp, &body.number); err != nil {
+			return OccurrenceSearch{}, err
+		}
+		body.ref = IdentityREF(key, source, id)
+		bodies = append(bodies, body)
+	}
+	if err := rows.Err(); err != nil {
 		return OccurrenceSearch{}, err
 	}
 	return OccurrenceSearch{bodies: bodies}, nil

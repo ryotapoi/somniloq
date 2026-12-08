@@ -67,6 +67,10 @@ func TestSearchGroupsCandidatesAndMetadata(t *testing.T) {
 	if root.Project == nil || *root.Project != "/parent/App" || root.Title == nil || *root.Title != "root title" || root.StartedAt == nil || *root.StartedAt != "2026-10-01T10:00:00+09:00" || root.LastAt == nil || *root.LastAt != "2026-10-01T02:00:00Z" || root.ImportedAt == nil || *root.ImportedAt != "2026-10-04T17:00:00Z" || root.MemberCount != 2 {
 		t.Fatal(root)
 	}
+	items = query(SearchCandidates{Inputs: []string{"/input/a"}}, SessionFilter{}, []string{"^beta$"}, false)
+	if len(items) != 1 || !reflect.DeepEqual(items[0].MatchedMembers, root.Members) {
+		t.Fatalf("single member hit must keep both eligible members: %+v", items)
+	}
 	for _, c := range []struct {
 		candidate SearchCandidates
 		patterns  []string
