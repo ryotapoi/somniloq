@@ -21,8 +21,8 @@ type ImportResult struct {
 	// were dropped (broken JSON, malformed payloads). Record types a source
 	// deliberately ignores are not counted.
 	UnparsedLines int
-	// UnparsedDiagnostics holds the first five parse or normalization errors
-	// encountered by this import run, in source/file/line encounter order.
+	// UnparsedDiagnostics holds up to five diagnostics across the import run.
+	// Each Codex input selects its first diagnostics by ascending path, then line number.
 	UnparsedDiagnostics []error
 	Errors              []error
 }

@@ -75,7 +75,7 @@
 
   出典: finding-triage（NF-C4-sol-F16）。
 
-- [ ] `ImportResult.UnparsedDiagnostics` の doc コメントを Codex の診断の選び方に合わせる
+- [x] `ImportResult.UnparsedDiagnostics` の doc コメントを Codex の診断の選び方に合わせる
 
   `internal/core/import.go:24-25` は全 source で「source/file/line encounter order」の最初の 5 件と書くが、Codex は `import_codex.go:362-424` の `compareCodexDiagnostics` で path・line 順の小さい 5 件を選ぶ。共通のコメントを書き換えるか source ごとの規則を書く。doc コメント 2 行。
 
