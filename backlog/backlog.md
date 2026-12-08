@@ -95,14 +95,6 @@
 
   出典: finding-triage（C4-FR-11）。
 
-- [ ] Codex の相対パスの cwd で、import 実行場所の repository に帰属させない
-
-  `applySessionMeta` はログの cwd をそのまま `ResolveRepoPath` に渡し、相対パスでも `git -C` を実行する。import を実行した作業ディレクトリを基準に repository が決まり、無関係な repository に属して警告も出ない。`ResolveRepoPath` の入口で、空文字と同じく絶対パスでない cwd を Git に渡さない。Claude Code の取り込みも `ResolveRepoPath` を共有するが、その経路は未確認。
-
-  最初に確かめる: Codex と Claude Code が cwd に相対パスを書くか。書かないなら取りやめる。
-
-  出典: finding-triage（CR-C4:6）。
-
 - [ ] Codex の null の payload と type のない行を未解析行に数える
 
   `response_item` の payload が null でも decode は成功してゼロ値になり、行全体が null や type のないオブジェクトも `ParseRecord` が成功して無視される。どれも未解析行の件数と診断に出ない。`ParseRecord` と `parseResponseItem` で、JSON object でない値と type のない record を未解析にする。`2518bd4` の調査では payload:null は利用者の入力に存在しなかった。
