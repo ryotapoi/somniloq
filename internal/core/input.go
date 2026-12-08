@@ -29,52 +29,85 @@ func InputKey(source Source, root string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// CanonicalPath resolves an existing path or its longest existing parent.
-func CanonicalPath(path, base string) (string, error) {
+// AbsolutePath expands home and anchors the path without collapsing components.
+func AbsolutePath(path, base string) (string, error) {
 	if path == "~" || strings.HasPrefix(path, "~/") {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", err
 		}
-		if path == "~" {
-			path = home
-		} else {
-			path = filepath.Join(home, path[2:])
-		}
+		path = home + path[1:]
 	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(base, path)
+	if filepath.IsAbs(path) {
+		return path, nil
 	}
-	path, err := filepath.Abs(path)
+	separator := string(filepath.Separator)
+	if base != "" {
+		path = strings.TrimRight(base, separator) + separator + path
+	}
+	if filepath.IsAbs(path) {
+		return path, nil
+	}
+	cwd, err := os.Getwd()
 	if err != nil {
 		return "", err
 	}
-	path = filepath.Clean(path)
-	var tail []string
-	parent := path
-	for {
-		_, err := os.Lstat(parent)
-		if err == nil {
-			break
-		}
-		if !os.IsNotExist(err) {
-			return "", err
-		}
-		next := filepath.Dir(parent)
-		if next == parent {
-			return "", err
-		}
-		tail = append(tail, filepath.Base(parent))
-		parent = next
-	}
-	parent, err = filepath.EvalSymlinks(parent)
+	return strings.TrimRight(cwd, separator) + separator + path, nil
+}
+
+// CanonicalPath resolves symlinks and parent references in path order.
+// Parent references can cancel components that have not been created.
+func CanonicalPath(path, base string) (string, error) {
+	path, err := AbsolutePath(path, base)
 	if err != nil {
 		return "", err
 	}
-	for i := len(tail) - 1; i >= 0; i-- {
-		parent = filepath.Join(parent, tail[i])
+	path = filepath.FromSlash(path)
+	separator := string(filepath.Separator)
+	volume := filepath.VolumeName(path)
+	real := volume + separator
+	var missing []string
+	for component := range strings.SplitSeq(path[len(volume):], separator) {
+		switch component {
+		case "", ".":
+			continue
+		case "..":
+			if len(missing) > 0 {
+				missing = missing[:len(missing)-1]
+				continue
+			}
+			if _, err := os.Stat(strings.TrimRight(real, separator) + separator + ".."); err != nil {
+				return "", err
+			}
+			real = filepath.Dir(real)
+			continue
+		}
+		if len(missing) > 0 {
+			missing = append(missing, component)
+			continue
+		}
+		next := filepath.Join(real, component)
+		info, err := os.Lstat(next)
+		if os.IsNotExist(err) {
+			missing = append(missing, component)
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			// EvalSymlinks can skip search checks on parent references in the target.
+			if _, err := os.Stat(next); err != nil {
+				return "", err
+			}
+			next, err = filepath.EvalSymlinks(next)
+			if err != nil {
+				return "", err
+			}
+		}
+		real = next
 	}
-	return filepath.Clean(parent), nil
+	return filepath.Join(real, strings.Join(missing, separator)), nil
 }
 
 func rootIdentity(sessionID string) string { return ingest.Identity(sessionID) }

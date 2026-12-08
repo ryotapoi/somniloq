@@ -54,25 +54,7 @@ func configLocation(nameOrPath string) (string, error) {
 	if configNamePattern.MatchString(nameOrPath) {
 		nameOrPath = "~/.somniloq/config/" + nameOrPath + ".toml"
 	}
-	return absoluteConfigPath(nameOrPath)
-}
-
-func absoluteConfigPath(path string) (string, error) {
-	if path == "~" || strings.HasPrefix(path, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		path = home + path[1:]
-	}
-	if filepath.IsAbs(path) {
-		return path, nil
-	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimRight(cwd, "/") + "/" + path, nil
+	return core.AbsolutePath(nameOrPath, "")
 }
 
 func loadConfig(nameOrPath string) (config, error) {

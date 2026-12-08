@@ -81,7 +81,7 @@ Flags:`)
 			return 1, err
 		}
 	}
-	destination, err := absoluteConfigPath(destination)
+	destination, err := core.AbsolutePath(destination, "")
 	if err != nil {
 		return 1, err
 	}
@@ -92,18 +92,6 @@ Flags:`)
 		fmt.Fprintf(errOut, "config destination must end with a filename: %s\n", destination)
 		return 2, nil
 	}
-	// EvalSymlinks can walk past a parent reference that the OS refuses to traverse.
-	if _, err := os.Stat(directory); err != nil && !os.IsNotExist(err) {
-		return 1, err
-	}
-	// CanonicalPath allows missing directories but cleans away parent references.
-	if i := strings.LastIndex(directory, "/../"); i >= 0 {
-		resolved, err := filepath.EvalSymlinks(directory[:i+len("/..")])
-		if err != nil {
-			return 1, err
-		}
-		directory = filepath.Join(resolved, directory[i+len("/../"):])
-	}
 	parent, err := core.CanonicalPath(directory, "")
 	if err != nil {
 		return 1, err
@@ -113,21 +101,14 @@ Flags:`)
 	if dbPath == "" {
 		dbPath = "~/.somniloq/" + name + ".db"
 	}
-	// Keep the final DB component intact so dangling symlinks are also refused.
-	resolvedDB := dbPath
-	if !filepath.IsAbs(resolvedDB) && resolvedDB != "~" && !strings.HasPrefix(resolvedDB, "~/") {
-		resolvedDB = filepath.Join(parent, resolvedDB)
-	}
-	resolvedDB, err = absoluteConfigPath(resolvedDB)
+	absoluteDB, err := core.AbsolutePath(dbPath, parent)
 	if err != nil {
 		return 1, err
 	}
-	resolvedDB = filepath.Clean(resolvedDB)
-	dbParent, err := core.CanonicalPath(filepath.Dir(resolvedDB), "")
+	resolvedDB, err := configDatabaseDestination(absoluteDB)
 	if err != nil {
-		return 1, fmt.Errorf("resolve database directory: %w", err)
+		return 1, fmt.Errorf("resolve database destination: %w", err)
 	}
-	resolvedDB = filepath.Join(dbParent, filepath.Base(resolvedDB))
 	if strings.HasPrefix(resolvedDB, destination+string(filepath.Separator)) {
 		fmt.Fprintf(errOut, "database destination overlaps config path: %s\n", resolvedDB)
 		return 2, nil
@@ -153,9 +134,16 @@ Flags:`)
 	if code, err := checkDatabaseDestination(); code != 0 {
 		return code, err
 	}
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return 1, fmt.Errorf("create config directory: %w", err)
+	}
+	dbSetting, err := configDatabaseSetting(dbPath, absoluteDB, parent, resolvedDB)
+	if err != nil {
+		return 1, fmt.Errorf("prepare database setting: %w", err)
+	}
 	boundary := "00:00"
 	data, err := toml.Marshal(tomlConfig{
-		DB: dbPath, DayBoundary: &boundary, ProjectAliases: map[string][]string{},
+		DB: dbSetting, DayBoundary: &boundary, ProjectAliases: map[string][]string{},
 		Inputs: []tomlInput{
 			{Name: "Claude", Source: "claude-code", Root: "~/.claude/projects"},
 			{Name: "Codex", Source: "codex", Root: "~/.codex/sessions"},
@@ -164,9 +152,6 @@ Flags:`)
 	})
 	if err != nil {
 		return 1, err
-	}
-	if err := os.MkdirAll(parent, 0o700); err != nil {
-		return 1, fmt.Errorf("create config directory: %w", err)
 	}
 	if code, err := checkDatabaseDestination(); code != 0 {
 		return code, err
@@ -195,6 +180,60 @@ Flags:`)
 		return 1, err
 	}
 	return 0, nil
+}
+
+func configDatabaseDestination(absolute string) (string, error) {
+	separator := string(filepath.Separator)
+	// Leave ordinary final components for Lstat, including dangling symlinks.
+	directory, filename := filepath.Split(strings.TrimRight(filepath.FromSlash(absolute), separator))
+	for filename == "." {
+		directory, filename = filepath.Split(strings.TrimRight(directory, separator))
+	}
+	if filename == "" || filename == ".." {
+		return core.CanonicalPath(absolute, "")
+	}
+	resolved, err := core.CanonicalPath(directory, "")
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(resolved, filename), nil
+}
+
+func configDatabaseSetting(path, absolute, parent, resolved string) (string, error) {
+	separator := string(filepath.Separator)
+	absolute = filepath.FromSlash(absolute) + separator
+	parentReference := separator + ".."
+	i := strings.LastIndex(absolute, parentReference+separator)
+	if i < 0 {
+		return path, nil
+	}
+	// A missing canceled component could become a file when config or DB is created.
+	if _, err := os.Stat(absolute[:i+len(parentReference)]); err == nil {
+		return path, nil
+	} else if !os.IsNotExist(err) {
+		return "", err
+	}
+	if filepath.IsAbs(path) {
+		return resolved, nil
+	}
+	prefix := ""
+	if path == "~" || strings.HasPrefix(path, "~/") {
+		var err error
+		parent, err = core.CanonicalPath("~", "")
+		if err != nil {
+			return "", err
+		}
+		prefix = "~/"
+	}
+	relative, err := filepath.Rel(parent, resolved)
+	if err != nil {
+		return resolved, nil
+	}
+	relative = filepath.ToSlash(relative)
+	if prefix == "" && (relative == "~" || strings.HasPrefix(relative, "~/")) {
+		prefix = "./"
+	}
+	return prefix + relative, nil
 }
 
 func publishNewConfig(destination, database string, data []byte) (os.FileInfo, error) {

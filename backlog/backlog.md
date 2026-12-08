@@ -15,7 +15,7 @@
 
 ### v0.16.0 workflow 残件の整理
 
-- [ ] 設定の root・DB パスの `..` を、symlink を解決した後に当てる
+- [x] 設定の root・DB パスの `..` を、symlink を解決した後に当てる
 
   `CanonicalPath`（`internal/core/input.go:33-78`）は `..` を字句で畳んでから symlink を解決するため、symlink のディレクトリ直後に `..` があると、指定と異なる実体を選ぶ。`d/link -> d/real/a/inner` のとき、`d/link/../inputs` は `d/inputs` に解決され、OS が開く `d/real/a/inputs` と別になる。エラーなしで別の root を走査するか別の DB に書き、実体の root を直接書いた入力とは identity が別になる。呼び出し元は `config.go:138`・`:165`、`import.go:104`、`search.go:99`、`internal/core/import.go:86,96`。
 
