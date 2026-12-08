@@ -45,7 +45,7 @@
 
   出典: finding-triage（CR-B6:5、NF-B6-sol-F4）。
 
-- [ ] search の候補で REF を再解析せず、`InputID` を直接使う
+- [x] search の候補で REF を再解析せず、`InputID` を直接使う
 
   `encodeSearchCandidates` は REF を `parseREF` で再解析して `input_key` を取り出し、エラーを捨てる。identity が正規形でないと key が空になり、`inputs` との結合で候補が黙って消える。候補の JSON に `searchOwner` が持つ `InputID` を入れ、`searchCandidateOwnersCTE` を `input_id` で結合する。今の取り込み経路から非正規形は届かない。
 

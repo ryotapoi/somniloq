@@ -178,19 +178,23 @@ type searchBody struct {
 }
 
 const searchCandidateOwnersCTE = `WITH candidates AS (
- SELECT i.id AS input_id,i.input_key,json_extract(candidate.value,'$[1]') AS source,json_extract(candidate.value,'$[2]') AS identity
- FROM json_each(?) candidate JOIN inputs i ON i.input_key=json_extract(candidate.value,'$[0]')
+ SELECT i.id AS input_id,i.input_key,json_extract(candidate.value,'$.source') AS source,json_extract(candidate.value,'$.identity') AS identity
+ FROM json_each(?) candidate JOIN inputs i ON i.id=json_extract(candidate.value,'$.inputID')
 )`
 
 const searchCandidateMessageKey = `m.input_id=c.input_id AND m.source=c.source AND m.identity=c.identity`
 
 func encodeSearchCandidates(owners []searchOwner) ([]byte, error) {
-	identities := [][3]string{}
-	for _, s := range owners {
-		key, _, _, _ := parseREF(s.REF)
-		identities = append(identities, [3]string{key, string(s.Source), s.Identity})
+	type candidateKey struct {
+		InputID  int64  `json:"inputID"`
+		Source   Source `json:"source"`
+		Identity string `json:"identity"`
 	}
-	return json.Marshal(identities)
+	keys := make([]candidateKey, 0, len(owners))
+	for _, s := range owners {
+		keys = append(keys, candidateKey{s.InputID, s.Source, s.Identity})
+	}
+	return json.Marshal(keys)
 }
 
 func (d *DB) activeCandidateRefs(owners []searchOwner, filter SessionFilter) (map[string]bool, error) {
