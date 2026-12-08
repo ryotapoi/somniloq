@@ -43,7 +43,7 @@ Claude Code, Codex, and Cursor Agent scan only regular log files and skip symlin
 
 Imports take a nonblocking lock based on the resolved database path, regardless of source or `--full`. A concurrent import that uses the same lock exits 1 with “another import is running for this database” before opening the DB or reading logs. Other databases remain independent. The `<db>.lock` sidecar remains in place and must be kept. The lock is released when the operation finishes or its process exits. If one operation uses a version from before the lock was introduced, or if different paths to the same database use separate lock files, as with hard links, the operations run without mutual exclusion and fall outside the concurrency guarantee.
 
-The import summary counts each successfully processed file as imported, including files that required no database writes. If import fails after scanning starts, stdout still shows the partial summary. Failure reasons go to stderr and the command exits 1.
+The import summary counts each successfully processed file as imported, including files that required no database writes. If import fails after scanning starts, stdout still shows the partial summary. Failure reasons go to stderr and the command exits 1. File and parse diagnostics containing control characters or Unicode line or paragraph separators are quoted with escapes so each fits on one line.
 
 If an older version skipped root logs in a Claude Code project directory named `subagents`, run a regular import to recover the missing messages. If it saved root messages under the wrong child conversation, check that the original logs are available and rebuild the affected input with `import --source claude-code --input PATH --full` to remove the old copies.
 

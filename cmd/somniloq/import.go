@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/ryotapoi/somniloq/internal/core"
 )
@@ -23,6 +25,8 @@ const importHelpDetails = `Output:
   Import failure reasons are printed to stderr and the exit code is 1.
   Another import on the same DB is rejected immediately, before DB open or input reads.
   Parse/normalization diagnostics: up to five file:line: error entries are printed to stderr.
+  File and parse diagnostics containing control characters or Unicode line or paragraph
+  separators are quoted with escapes so each fits on one line.
   Codex records with a boundary but no ordinal are retained as unresolved, without a body number.
 
 Notes:
@@ -148,12 +152,12 @@ func importConfiguredCmd(args []string, openDB func(full bool) (*core.DB, error)
 		result.FilesImported, result.FilesScanned, result.FilesSkipped, result.FilesFailed, result.UnparsedLines)
 
 	for _, e := range result.Errors {
-		if _, err := fmt.Fprintf(errOut, "  error: %v\n", e); err != nil {
+		if err := writeImportDiagnostic(errOut, e); err != nil {
 			return 1, err
 		}
 	}
 	for _, diagnostic := range result.UnparsedDiagnostics {
-		if _, err := fmt.Fprintf(errOut, "  error: %v\n", diagnostic); err != nil {
+		if err := writeImportDiagnostic(errOut, diagnostic); err != nil {
 			return 1, err
 		}
 	}
@@ -170,6 +174,17 @@ func importConfiguredCmd(args []string, openDB func(full bool) (*core.DB, error)
 		return 1, nil
 	}
 	return 0, nil
+}
+
+func writeImportDiagnostic(out io.Writer, diagnostic error) error {
+	message := fmt.Sprint(diagnostic)
+	if strings.ContainsFunc(message, func(r rune) bool {
+		return unicode.In(r, unicode.Cc, unicode.Zl, unicode.Zp)
+	}) {
+		message = strconv.Quote(message)
+	}
+	_, err := fmt.Fprintf(out, "  error: %s\n", message)
+	return err
 }
 
 func parseImportSource(value string) (core.ImportSource, error) {

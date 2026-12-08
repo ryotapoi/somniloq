@@ -18,6 +18,50 @@ import (
 	"modernc.org/sqlite"
 )
 
+func TestImportConfiguredCmdEscapesControlCharactersInDiagnostics(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const conflictMetadata = `{"type":"session_meta","payload":{"id":"owner\n\u001b","source":{"subagent":{"thread_spawn":{"parent_thread_id":%q}}}}}` + "\n"
+	const regularMetadata = `{"type":"session_meta","payload":{"id":"%s"}}` + "\n"
+	pathWithSeparators := filepath.Join("nested\u2028\u2029", "d.jsonl")
+	for path, data := range map[string]string{
+		"a.jsonl":          fmt.Sprintf(conflictMetadata, "parent-a") + codexRecoveryBodyLine("A"),
+		"b.jsonl":          fmt.Sprintf(conflictMetadata, "parent-b") + codexRecoveryBodyLine("B"),
+		"c.jsonl":          fmt.Sprintf(regularMetadata, "ordinary") + "{\n" + codexRecoveryBodyLine("C"),
+		pathWithSeparators: fmt.Sprintf(regularMetadata, "nested") + "{\n" + codexRecoveryBodyLine("D"),
+	} {
+		path = filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := config{
+		DB:     filepath.Join(t.TempDir(), "history.db"),
+		Inputs: []core.Input{{Source: core.SourceCodex, Root: root}},
+	}
+	var stdout, stderr bytes.Buffer
+	code, err := importConfiguredCmd([]string{"--source", "codex"}, func(full bool) (*core.DB, error) {
+		return openDB(cfg.DB, full)
+	}, cfg, strings.NewReader(""), &stdout, &stderr, false)
+	if code != 1 || err != nil {
+		t.Fatalf("exit = %d, err = %v, want exit 1 and no error", code, err)
+	}
+	if want := "Imported 2 files (4 scanned, 0 skipped, 2 failed, 2 unparsed lines)\n"; stdout.String() != want {
+		t.Errorf("stdout = %q, want %q", stdout.String(), want)
+	}
+	wantStderr := `  error: "owner\n\x1b: conflicting explicit parent references"` + "\n" +
+		fmt.Sprintf("  error: %s:2: unexpected end of JSON input\n", filepath.Join(root, "c.jsonl")) +
+		fmt.Sprintf("  error: %q\n", filepath.Join(root, pathWithSeparators)+":2: unexpected end of JSON input")
+	if stderr.String() != wantStderr {
+		t.Errorf("stderr = %q, want %q", stderr.String(), wantStderr)
+	}
+}
+
 func TestImportConfiguredCmdPreservesOwnerUntilRolloutRecovers(t *testing.T) {
 	metadata := `{"type":"session_meta","payload":{"id":"owner","cwd":""}}` + "\n"
 	a := metadata + codexRecoveryBodyLine("A")
