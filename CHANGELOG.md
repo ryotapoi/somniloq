@@ -8,6 +8,31 @@ English · [日本語](CHANGELOG.ja.md)
 
 - Older versions could save an incorrect direct parent when one Claude Code log contained an Agent/Task call and result with the same ID in different conversations. Incremental import keeps saved parents even after their logs are deleted, so correct the parent by rebuilding the affected input with `import --full` if all original logs are available (a full import drops history for missing logs).
 - Codex and Cursor Agent log scans now skip symlinks ([README](README.md#commands)).
+- If another log in a Claude Code conversation changes while one is missing, restoring the missing log and running incremental import repairs saved message numbers to match a fresh import once all logs are back. Messages from logs that are still missing keep their saved numbers.
+- Blank appends to Claude Code logs leave the conversation's import time unchanged when the saved text and metadata are unchanged.
+- Claude Code imports now recognize root logs in projects named `subagents`. A regular import recovers skipped messages and retains any copies an older version saved under the wrong child conversation. To remove those copies, check that all original logs are available and rebuild the affected input with `import --full`.
+- Cursor Agent reports conflicting transcript paths for the same session ID within one input, including conflicts with saved paths. Incremental import preserves the conflicting session and continues with others. A conflict during `--full` leaves the entire input unchanged. To repair history mixed by an older import, back up the logs, keep exactly one previously imported transcript for that session in the input, and rebuild the input with `import --full`.
+- Cursor Agent rejects transcript session IDs with invalid UTF-8 and skips unrelated directories during discovery.
+- Cursor Agent records the transcript size it actually reads. The next import skips an unchanged transcript even if the previous run read lines appended during that run.
+- Cursor Agent skips `turn_ended` events. Events saved by older versions remain during incremental import, and new messages are numbered after the last saved message. With all original logs available, rebuild the affected input with `import --full` to remove the old events and renumber messages.
+- Codex rollouts without messages to save no longer create empty conversations or import cursors. Older cursors can remain until the rollout is reread. A successful `import --full` rebuilds the input's cursors from current logs. Incremental import reports an unfinished final line and preserves that rollout's saved messages and cursor.
+- Codex import shows the earliest line diagnostics by relative rollout path and line number, in both incremental and full imports.
+- Message writes rejected by database constraints now report an import error and preserve the affected cursor.
+- When the import lock file cannot be opened, `import` exits with code 1.
+- `--config` and `config init --output` resolve `..` after symlinks as the filesystem does. `config init` rejects destinations ending in `/`, `.`, or `..` before creating directories, catches database paths that would become the config directory, and publishes only complete config files without overwriting an existing one.
+- Read commands use a consistent schema snapshot when opening the database, so a concurrent schema upgrade no longer makes a valid database appear invalid.
+- `search`, `show`, and `projects` reject RFC3339 filter arguments with single-digit hours or a comma before fractional seconds. `search` and `projects` reject bounds that resolve outside UTC years 0000–9999, including the next-day boundary of a date-only `--until`. `projects` also rejects explicit empty `--since` and `--until` values.
+
+### Changed
+
+- The import help and [output contract](docs/cli-contract.md#出力) clarify that `imported` counts successfully processed files, including files that required no database writes.
+- The [output contract](docs/cli-contract.md#出力) clarifies that group dates use parseable timestamps and are null when none are parseable. Detailed `search` and `show` retain the original message timestamp strings, including invalid ones.
+- The [import requirements](docs/requirements.md) clarify that `import --full` can rebuild a Codex conversation from other rollouts even if every message line in one rollout fails to parse. A successful rebuild removes the messages previously saved from the corrupt rollout. Keep a copy of the intact logs if that history is needed.
+- The daily-message examples in `search --help` and `show --help` now stop with the search exit status when search fails.
+- Removed Windows libc file-permission comments that were mistakenly included in the bundled third-party notices.
+- Detailed search resolves conversation relationships from metadata. Long parent chains take less work to resolve, and `show --descendants` skips branches already covered by an earlier REF.
+- Time-filtered `show` decodes only the message bodies selected for output. Filtered `search` listings read dates only for groups containing candidates, skip bodies in groups outside the requested period for `started`, `last`, and `overlap` pattern searches, and check for activity without loading bodies for `active` period searches with no pattern.
+- Claude Code import reuses decoded content for parent matching. Codex streams large rollouts to reduce peak memory, and Cursor Agent updates the conversation once per transcript and skips reparsing processed lines on incremental import.
 
 ## v0.15.0 — 2026-12-04
 
