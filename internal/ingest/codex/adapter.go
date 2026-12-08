@@ -2,7 +2,6 @@ package codex
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -111,19 +110,15 @@ func (f *ParseFailure) Error() string {
 func (f *ParseFailure) Unwrap() error { return f.cause }
 
 func (h *fileHandler) applySessionMeta(rec *RawRecord) error {
-	meta, err := parseSessionMeta(rec)
+	meta, historyStart, err := parseSessionMeta(rec)
 	if err != nil {
 		return err
 	}
 	if h.meta != nil {
 		return nil
 	}
-	var payload SessionMetaPayload
-	if err := json.Unmarshal(rec.Payload, &payload); err != nil {
-		return err
-	}
 	meta.RepoPath = h.resolveRepoPath(meta.CWD)
-	h.historyStart = payload.HistoryStart
+	h.historyStart = historyStart
 	h.meta = meta
 	return nil
 }

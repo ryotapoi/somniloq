@@ -53,17 +53,17 @@ func ParseRecord(line []byte) (*RawRecord, error) {
 	return &rec, nil
 }
 
-func parseSessionMeta(rec *RawRecord) (*ingest.SessionMeta, error) {
+func parseSessionMeta(rec *RawRecord) (*ingest.SessionMeta, *int, error) {
 	var payload SessionMetaPayload
 	if err := json.Unmarshal(rec.Payload, &payload); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if payload.ID == "" {
-		return nil, errors.New("session_meta payload.id is missing or empty")
+		return nil, nil, errors.New("session_meta payload.id is missing or empty")
 	}
 	parent, err := explicitParentThreadID(payload.Source)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	return &ingest.SessionMeta{
 		Source:          ingest.SourceCodex,
@@ -72,7 +72,7 @@ func parseSessionMeta(rec *RawRecord) (*ingest.SessionMeta, error) {
 		GitBranch:       payload.Git.Branch,
 		Version:         payload.CLIVersion,
 		ParentSessionID: parent,
-	}, nil
+	}, payload.HistoryStart, nil
 }
 
 func normalizeMessage(rec *RawRecord, payload *ResponseItemPayload, sessionID, rolloutPath string, lineNumber int) (*ingest.NormalizedMessage, error) {

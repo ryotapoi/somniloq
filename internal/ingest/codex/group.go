@@ -93,7 +93,7 @@ func readImportOwner(path string) (string, error) {
 		}
 		if id == "" && len(bytes.TrimSpace(line)) > 0 {
 			if rec, err := ParseRecord(line); err == nil && rec.Type == "session_meta" {
-				if meta, err := parseSessionMeta(rec); err == nil {
+				if meta, _, err := parseSessionMeta(rec); err == nil {
 					id = meta.SessionID
 				}
 			}

@@ -63,7 +63,7 @@
 
   出典: finding-triage（C4-FR-07、NF-C4-sol-F14）。
 
-- [ ] Codex の session_meta を 2 度 decode しない
+- [x] Codex の session_meta を 2 度 decode しない
 
   `applySessionMeta` は `parseSessionMeta` で decode した後、採用する最初の session_meta で同じ payload をもう一度 `json.Unmarshal` して `HistoryStart` を取る。`parseSessionMeta` が正規化した meta と `HistoryStart` を一緒に返す。`jsonl.go` と `adapter.go` の数行。
 
