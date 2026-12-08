@@ -31,16 +31,6 @@
 
   出典: finding-triage の verify（現 HEAD 4a55653 で成立を確認）。
 
-- [ ] Codex の最初の `session_meta` の付随値が不正でも、本人 ID を保つ
-
-  rollout の最初の `session_meta` の ID が正しくても、付随値（cwd、git、親 ID など）の型が違うと `parseSessionMeta` が ID ごとその行を捨てる。すると後続の埋め込み metadata の別 ID が本人 ID に採られ、それより前の発言は保存されず、後の発言は別の会話に入る。表示は最初の行の未解析診断 1 件だけ。`docs/jsonl-format.md` は ID 単体が有効なら本人と読め、ADR 0029 は metadata 全体が有効なものとも読める。
-
-  進め方: 本人 ID の確定と付随値の検証を分ける（`readImportOwner` と本文の読み込みの両方）。付随値が不正なときは未解析として診断し、その値は捨てるか決める。ADR 0029 の書き方を `docs/jsonl-format.md` に合わせる。
-
-  最初に確かめる: Codex が付随値の型違いの最初の metadata と、別 ID の埋め込み metadata を実際に書くか。書かないなら取りやめる。
-
-  出典: finding-triage（CR-C4:3、NF-C4-sol-F7）。判断は「今の挙動は誤り」。
-
 - [ ] Codex の帰属不明の診断が、会話全体の状態から先頭 5 件を出すことを書く
 
   継承境界を持つ子 rollout に帰属不明（ordinal のない）の発言が 5 件以上あると、通常 import の診断 5 件の枠が報告済みの旧行で埋まり、新しい行は出ない。保存内容は正しく、`import --full` とも出力が揃うため、挙動は変えずに、帰属不明の診断は保存された状態の先頭 5 件を毎回出すと書く。
