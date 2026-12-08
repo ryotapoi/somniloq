@@ -125,7 +125,7 @@
 
   出典: finding-triage（CR-B6:1、NF-B6-sol-F8）。
 
-- [ ] 詳細検索で、ページ内の一致だけ出力データを作る
+- [x] 詳細検索で、ページ内の一致だけ出力データを作る
 
   `SearchOccurrences` は全一致について `FindAll` と `SearchOccurrence` を作って保持し、CLI が後で `paginate` で切る。`--limit 1` でも全一致分を確保するため、ピークメモリと処理量が会話内の全一致数に比例する。`SearchOccurrences` にページ範囲を渡し、total と `--all` の判定は数えながら、ページ内の行だけを作る（core と CLI の 2 か所、公開形式は変えない）。既存の計測（`cache/2026-10-12-search-line-scan.md`）では 1,000 一致で差は見えていない。
 

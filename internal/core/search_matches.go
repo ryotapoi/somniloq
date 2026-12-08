@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"regexp"
@@ -33,46 +34,34 @@ func CompilePatterns(patterns []string, fixed bool) (*PatternMatcher, error) {
 	return m, nil
 }
 
-type MatchSpan struct {
-	StartByte, EndByte  int
-	PatternIndexes      []int
-	MatchText, LineText string
+type byteSpan struct{ start, end int }
+
+func (m *PatternMatcher) matchSpans(text string, seen []bool) map[byteSpan][]int {
+	bySpan := map[byteSpan][]int{}
+	for i, p := range m.patterns {
+		matches := p.FindAllStringIndex(text, -1)
+		if len(matches) > 0 {
+			seen[i] = true
+		}
+		for _, match := range matches {
+			span := byteSpan{match[0], match[1]}
+			bySpan[span] = append(bySpan[span], i+1)
+		}
+	}
+	return bySpan
 }
 
-func (m *PatternMatcher) FindAll(text string) []MatchSpan {
-	bySpan := map[[2]int][]int{}
-	for i, p := range m.patterns {
-		for _, s := range p.FindAllStringIndex(text, -1) {
-			k := [2]int{s[0], s[1]}
-			bySpan[k] = append(bySpan[k], i+1)
-		}
-	}
-	spans := make([]MatchSpan, 0, len(bySpan))
-	for k, indexes := range bySpan {
-		spans = append(spans, MatchSpan{k[0], k[1], indexes, text[k[0]:k[1]], ""})
-	}
-	sort.Slice(spans, func(i, j int) bool {
-		if spans[i].StartByte != spans[j].StartByte {
-			return spans[i].StartByte < spans[j].StartByte
-		}
-		return spans[i].EndByte < spans[j].EndByte
-	})
-	if len(spans) == 0 {
-		return spans
-	}
-	var newlines []int
+func newlineOffsets(text string) []int {
+	var offsets []int
 	for start := 0; start < len(text); {
 		next := strings.IndexByte(text[start:], '\n')
 		if next < 0 {
 			break
 		}
 		start += next + 1
-		newlines = append(newlines, start-1)
+		offsets = append(offsets, start-1)
 	}
-	for i := range spans {
-		spans[i].LineText = matchLines(text, newlines, spans[i].StartByte, spans[i].EndByte)
-	}
-	return spans
+	return offsets
 }
 
 // LF belongs to the preceding line; an exclusive end after LF does not include
@@ -159,35 +148,57 @@ func (d *DB) ReadOccurrenceSearch(scope *SessionResolution, filter SessionFilter
 	return OccurrenceSearch{bodies: bodies}, nil
 }
 
-// Match uses the saved bodies after the read snapshot has ended.
-func (search OccurrenceSearch) Match(matcher *PatternMatcher, all bool) []SearchOccurrence {
+// Match counts all occurrences and returns the selected page after the read
+// snapshot has ended. A nil limit selects all occurrences from offset onward.
+func (search OccurrenceSearch) Match(matcher *PatternMatcher, all bool, limit *int, offset int) (items []SearchOccurrence, total int) {
 	byREF := map[string][]searchBody{}
 	for _, b := range search.bodies {
 		byREF[b.ref] = append(byREF[b.ref], b)
 	}
-	result := []SearchOccurrence{}
+	items = []SearchOccurrence{}
 	seen := make([]bool, len(matcher.patterns))
 	for _, ref := range slices.Sorted(maps.Keys(byREF)) {
 		for _, msg := range byREF[ref] {
+			matches := matcher.matchSpans(msg.content, seen)
+			start := max(0, offset-total)
+			total += len(matches)
+			count := len(matches) - start
+			if limit != nil {
+				count = min(count, *limit-len(items))
+			}
+			if count <= 0 {
+				continue
+			}
+			spans := slices.SortedFunc(maps.Keys(matches), func(a, b byteSpan) int {
+				if a.start != b.start {
+					return cmp.Compare(a.start, b.start)
+				}
+				return cmp.Compare(a.end, b.end)
+			})
+			newlines := newlineOffsets(msg.content)
 			var timestamp *string
 			if msg.timestamp != "" {
 				v := msg.timestamp
 				timestamp = &v
 			}
-			for i, span := range matcher.FindAll(msg.content) {
-				for _, index := range span.PatternIndexes {
-					seen[index-1] = true
-				}
-				result = append(result, SearchOccurrence{ref, msg.number, i + 1, msg.role, timestamp, span.StartByte, span.EndByte, span.PatternIndexes, span.MatchText, span.LineText})
+			for i, span := range spans[start : start+count] {
+				items = append(items, SearchOccurrence{
+					REF:              ref,
+					MessageNumber:    msg.number,
+					OccurrenceNumber: start + i + 1,
+					Role:             msg.role,
+					Timestamp:        timestamp,
+					StartByte:        span.start,
+					EndByte:          span.end,
+					PatternIndexes:   matches[span],
+					MatchText:        msg.content[span.start:span.end],
+					LineText:         matchLines(msg.content, newlines, span.start, span.end),
+				})
 			}
 		}
 	}
-	if all {
-		for _, hit := range seen {
-			if !hit {
-				return []SearchOccurrence{}
-			}
-		}
+	if all && slices.Contains(seen, false) {
+		return []SearchOccurrence{}, 0
 	}
-	return result
+	return items, total
 }

@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -88,12 +90,21 @@ func TestSearchDetailFixture(t *testing.T) {
 		}
 	}
 	ref := core.IdentityREF(core.InputKey(core.SourceCodex, root), core.SourceCodex, `["root"]`)
+	maxInt := strconv.Itoa(math.MaxInt)
 	for _, c := range []struct {
 		flags []string
 		count int
 		more  bool
 		next  *int
-	}{{nil, 2, false, nil}, {[]string{"--limit", "0"}, 0, true, nil}, {[]string{"--offset", "1"}, 1, false, nil}, {[]string{"--limit", "1"}, 1, true, newInt(1)}, {[]string{"--offset", "10"}, 0, false, nil}} {
+	}{
+		{nil, 2, false, nil},
+		{[]string{"--limit", "0"}, 0, true, nil},
+		{[]string{"--offset", "1"}, 1, false, nil},
+		{[]string{"--limit", "1"}, 1, true, newInt(1)},
+		{[]string{"--offset", "10"}, 0, false, nil},
+		{[]string{"--offset", "1", "--limit", maxInt}, 1, false, nil},
+		{[]string{"--offset", maxInt, "--limit", maxInt}, 0, false, nil},
+	} {
 		args := append([]string{"--session", ref, "--format", "json"}, c.flags...)
 		args = append(args, "-e", "Inherited question", "-e", "Child answer")
 		var out, diag bytes.Buffer
@@ -102,8 +113,10 @@ func TestSearchDetailFixture(t *testing.T) {
 			t.Fatal(code, e)
 		}
 		var page searchDetailJSON
-		json.Unmarshal(out.Bytes(), &page)
-		if page.Total != 2 || page.Count != c.count || page.HasMore != c.more || !reflect.DeepEqual(page.NextOffset, c.next) {
+		if e = json.Unmarshal(out.Bytes(), &page); e != nil {
+			t.Fatal(e)
+		}
+		if page.Total != 2 || page.Items == nil || len(page.Items) != c.count || page.Count != c.count || page.HasMore != c.more || !reflect.DeepEqual(page.NextOffset, c.next) {
 			t.Fatalf("%+v", page)
 		}
 	}
@@ -140,6 +153,7 @@ func TestSearchDetailFixture(t *testing.T) {
 	}{
 		{[]string{"--session", ref, "--since", "2026-10-02T00:00:00Z", "--all", "-e", "Inherited question", "-e", "Child answer"}, 0},
 		{[]string{"--session", child, "-F", "-e", "answer", "--all", "--limit", "1", "--offset", "1", "Child"}, 5},
+		{[]string{"--session", child, "--all", "--limit", "1", "-e", "Child", "-e", "absent"}, 0},
 	} {
 		args := append([]string{"--format", "json"}, c.args...)
 		var out, diag bytes.Buffer
@@ -151,7 +165,7 @@ func TestSearchDetailFixture(t *testing.T) {
 		if e = json.Unmarshal(out.Bytes(), &page); e != nil {
 			t.Fatal(e)
 		}
-		if page.Total != c.total {
+		if page.Total != c.total || page.Items == nil || c.total == 0 && len(page.Items) != 0 {
 			t.Fatalf("%v: %+v", c.args, page)
 		}
 		if c.total > 0 {

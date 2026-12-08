@@ -67,13 +67,13 @@ func TestResolutionCodexParentArrivalAndScope(t *testing.T) {
 	}
 	matcher, err := CompilePatterns([]string{"Inherited question"}, false)
 	must(t, err)
-	hits := readTestOccurrenceSearch(t, db, child, SessionFilter{}).Match(matcher, false)
+	hits, _ := readTestOccurrenceSearch(t, db, child, SessionFilter{}).Match(matcher, false, nil, 0)
 	if len(hits) != 0 {
 		t.Fatalf("ancestor/context hit: %+v", hits)
 	}
 	matcher, err = CompilePatterns([]string{"answer"}, false)
 	must(t, err)
-	hits = readTestOccurrenceSearch(t, db, child, SessionFilter{}).Match(matcher, false)
+	hits, _ = readTestOccurrenceSearch(t, db, child, SessionFilter{}).Match(matcher, false, nil, 0)
 	if len(hits) < 2 || hits[0].REF != child || hits[1].REF != grand {
 		t.Fatalf("scope order: %+v", hits)
 	}

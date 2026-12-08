@@ -53,7 +53,7 @@ func TestCanonicalStorageParentAndBodyBoundary(t *testing.T) {
 	}
 	matcher, err := CompilePatterns([]string{"inherited"}, false)
 	must(t, err)
-	search := readTestOccurrenceSearch(t, db, readChild().REF, SessionFilter{}).Match(matcher, false)
+	search, _ := readTestOccurrenceSearch(t, db, readChild().REF, SessionFilter{}).Match(matcher, false, nil, 0)
 	if len(search) != 0 {
 		t.Fatalf("context matched search: %+v", search)
 	}

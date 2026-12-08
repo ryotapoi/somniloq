@@ -62,12 +62,12 @@ func searchDetailCmd(fs *flag.FlagSet, f searchFlags, openDB func() (*core.DB, e
 	if err != nil {
 		return 1, err
 	}
-	items := search.Match(matcher, *f.all)
 	var limit *int
 	if flagWasProvided(fs, "limit") {
 		limit = f.limit
 	}
-	page := paginate(items, limit, *f.offset)
+	items, total := search.Match(matcher, *f.all, limit, *f.offset)
+	page := searchDetailJSON{Items: items, pageMetadata: newPageMetadata(total, len(items), limit, *f.offset)}
 	if *f.format == "json" {
 		err = writeJSON(out, page)
 	} else {

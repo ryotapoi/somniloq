@@ -53,9 +53,11 @@ func TestOccurrenceSearchKeepsReadBodiesAndDescendantsAfterImport(t *testing.T) 
 			delete(want, hit.REF)
 		}
 	}
-	check(search.Match(matcher, false), map[string]string{parent: "Inherited answer", child: "Child answer"})
+	hits, _ := search.Match(matcher, false, nil, 0)
+	check(hits, map[string]string{parent: "Inherited answer", child: "Child answer"})
 	fresh := readTestOccurrenceSearch(t, db, parent, SessionFilter{})
-	check(fresh.Match(matcher, false), map[string]string{parent: "Updated answer", child: "Child answer", grandchild: "Grandchild answer"})
+	hits, _ = fresh.Match(matcher, false, nil, 0)
+	check(hits, map[string]string{parent: "Updated answer", child: "Child answer", grandchild: "Grandchild answer"})
 }
 
 func TestCompilePatternsEscapesInvalidPattern(t *testing.T) {
@@ -106,10 +108,11 @@ func TestPatternFixture(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			spans := m.FindAll(c.Text)
+			search := OccurrenceSearch{bodies: []searchBody{{content: c.Text}}}
+			items, _ := search.Match(m, false, nil, 0)
 			got := [][2]int{}
 			indexes := [][]int{}
-			for _, s := range spans {
+			for _, s := range items {
 				got = append(got, [2]int{s.StartByte, s.EndByte})
 				indexes = append(indexes, s.PatternIndexes)
 				if s.MatchText != c.Text[s.StartByte:s.EndByte] {
@@ -125,28 +128,39 @@ func TestPatternFixture(t *testing.T) {
 		})
 	}
 }
-func TestFindAllLineText(t *testing.T) {
+func TestOccurrenceSearchLineText(t *testing.T) {
+	type match struct {
+		start, end int
+		indexes    []int
+		text, line string
+	}
 	for _, c := range []struct {
 		name, text string
 		patterns   []string
-		want       []MatchSpan
+		want       []match
 	}{
-		{"multiline", "one\ntwo\nthree", []string{"ne\\ntw"}, []MatchSpan{{1, 6, []int{1}, "ne\ntw", "one\ntwo"}}},
-		{"multiline ending at newline", "one\ntwo", []string{"ne\\n"}, []MatchSpan{{1, 4, []int{1}, "ne\n", "one"}}},
-		{"newline", "one\ntwo", []string{"\\n"}, []MatchSpan{{3, 4, []int{1}, "\n", "one"}}},
-		{"zero width at newline", "one\ntwo", []string{"(?m)$"}, []MatchSpan{{3, 3, []int{1}, "", "one"}, {7, 7, []int{1}, "", "two"}}},
-		{"zero width after newline", "one\ntwo", []string{"(?m)^"}, []MatchSpan{{0, 0, []int{1}, "", "one"}, {4, 4, []int{1}, "", "two"}}},
-		{"zero width at text end", "one\ntwo", []string{"$"}, []MatchSpan{{7, 7, []int{1}, "", "two"}}},
-		{"empty final line", "one\n", []string{"$"}, []MatchSpan{{4, 4, []int{1}, "", ""}}},
-		{"overlapping spans", "one\ntwo", []string{"one\\ntwo", "two"}, []MatchSpan{{0, 7, []int{1}, "one\ntwo", "one\ntwo"}, {4, 7, []int{2}, "two", "two"}}},
-		{"utf8 byte offsets", "猫a\n犬b", []string{"a", "犬"}, []MatchSpan{{3, 4, []int{1}, "a", "猫a"}, {5, 8, []int{2}, "犬", "犬b"}}},
+		{"multiline", "one\ntwo\nthree", []string{"ne\\ntw"}, []match{{1, 6, []int{1}, "ne\ntw", "one\ntwo"}}},
+		{"multiline ending at newline", "one\ntwo", []string{"ne\\n"}, []match{{1, 4, []int{1}, "ne\n", "one"}}},
+		{"newline", "one\ntwo", []string{"\\n"}, []match{{3, 4, []int{1}, "\n", "one"}}},
+		{"zero width at newline", "one\ntwo", []string{"(?m)$"}, []match{{3, 3, []int{1}, "", "one"}, {7, 7, []int{1}, "", "two"}}},
+		{"zero width after newline", "one\ntwo", []string{"(?m)^"}, []match{{0, 0, []int{1}, "", "one"}, {4, 4, []int{1}, "", "two"}}},
+		{"zero width at text end", "one\ntwo", []string{"$"}, []match{{7, 7, []int{1}, "", "two"}}},
+		{"empty final line", "one\n", []string{"$"}, []match{{4, 4, []int{1}, "", ""}}},
+		{"overlapping spans", "one\ntwo", []string{"one\\ntwo", "two"}, []match{{0, 7, []int{1}, "one\ntwo", "one\ntwo"}, {4, 7, []int{2}, "two", "two"}}},
+		{"utf8 byte offsets", "猫a\n犬b", []string{"a", "犬"}, []match{{3, 4, []int{1}, "a", "猫a"}, {5, 8, []int{2}, "犬", "犬b"}}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			matcher, err := CompilePatterns(c.patterns, false)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := matcher.FindAll(c.text); !reflect.DeepEqual(got, c.want) {
+			search := OccurrenceSearch{bodies: []searchBody{{content: c.text}}}
+			items, _ := search.Match(matcher, false, nil, 0)
+			var got []match
+			for _, item := range items {
+				got = append(got, match{item.StartByte, item.EndByte, item.PatternIndexes, item.MatchText, item.LineText})
+			}
+			if !reflect.DeepEqual(got, c.want) {
 				t.Errorf("%+v want %+v", got, c.want)
 			}
 		})
@@ -162,7 +176,8 @@ func TestPatternModes(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		if n := len(m.FindAll(c.text)); n != c.count {
+		search := OccurrenceSearch{bodies: []searchBody{{content: c.text}}}
+		if _, n := search.Match(m, false, nil, 0); n != c.count {
 			t.Errorf("%+v got %d", c, n)
 		}
 	}
