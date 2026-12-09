@@ -9,6 +9,7 @@ import (
 
 type SessionRow struct {
 	InputID         int64
+	InputKey        string
 	REF             string
 	Source          Source
 	Identity        string
@@ -67,11 +68,10 @@ type rowScanner interface {
 
 func scanSessionRow(row rowScanner) (SessionRow, error) {
 	var r SessionRow
-	var inputKey string
 	var parentSource, parentIdentity, rootSource, rootID string
 	if err := row.Scan(
 		&r.InputID,
-		&inputKey,
+		&r.InputKey,
 		&r.Source,
 		&r.SessionID,
 		&r.Identity,
@@ -92,12 +92,12 @@ func scanSessionRow(row rowScanner) (SessionRow, error) {
 	); err != nil {
 		return SessionRow{}, err
 	}
-	r.REF = IdentityREF(inputKey, r.Source, r.Identity)
+	r.REF = IdentityREF(r.InputKey, r.Source, r.Identity)
 	if parentIdentity != "" {
-		r.ParentREF = IdentityREF(inputKey, Source(parentSource), parentIdentity)
+		r.ParentREF = IdentityREF(r.InputKey, Source(parentSource), parentIdentity)
 	}
 	if rootID != "" {
-		r.RootREF = IdentityREF(inputKey, Source(rootSource), rootID)
+		r.RootREF = IdentityREF(r.InputKey, Source(rootSource), rootID)
 	}
 	return r, nil
 }

@@ -126,6 +126,49 @@ func TestSearchGroupsCandidatesAndMetadata(t *testing.T) {
 	}
 }
 
+func TestSearchGroupsKeepsNoncanonicalIdentitySeparateByInput(t *testing.T) {
+	db := testDB(t)
+	const identity = `["shared" ]`
+	const missingParent = `["missing"]`
+	for _, input := range []struct{ root, body string }{
+		{"/input/a", "alpha"},
+		{"/input/b", "beta"},
+	} {
+		inputID, err := db.EnsureInput(Input{Source: SourceCodex, Root: input.root})
+		must(t, err)
+		_, err = db.db.Exec(`INSERT INTO sessions(input_id,source,identity,session_id,parent_identity,imported_at) VALUES(?,'codex',?,'shared',?,'2026-10-01T00:00:00Z')`, inputID, identity, missingParent)
+		must(t, err)
+		_, err = db.db.Exec(`INSERT INTO messages(input_id,source,identity,session_id,uuid,role,content,timestamp,number) VALUES(?,'codex',?,'shared','one','user',?,'2026-10-01T00:00:00Z',1)`, inputID, identity, input.body)
+		must(t, err)
+	}
+
+	alpha, err := CompilePatterns([]string{"^alpha$"}, false)
+	must(t, err)
+	for _, tc := range []struct {
+		name    string
+		inputs  []string
+		matcher *PatternMatcher
+		want    string
+	}{
+		{name: "first input", inputs: []string{"/input/a"}, want: "/input/a"},
+		{name: "second input", inputs: []string{"/input/b"}, want: "/input/b"},
+		{name: "match across both inputs", inputs: []string{"/input/a", "/input/b"}, matcher: alpha, want: "/input/a"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			groups, err := db.SearchGroups(SearchCandidates{Inputs: tc.inputs}, SessionFilter{}, tc.matcher, false, SearchTimeActive)
+			must(t, err)
+			ref := IdentityREF(InputKey(SourceCodex, tc.want), SourceCodex, identity)
+			if len(groups) != 1 || groups[0].REF != ref {
+				t.Fatalf("groups = %+v, want one group with REF %q", groups, ref)
+			}
+			group := groups[0]
+			if group.Input == nil || *group.Input != tc.want || !reflect.DeepEqual(group.Members, []string{ref}) || !reflect.DeepEqual(group.MatchedMembers, []string{ref}) {
+				t.Fatalf("group = %+v, want input %q with sole member and match %q", group, tc.want, ref)
+			}
+		})
+	}
+}
+
 func TestSearchGroupsSnapshotConsistentWithWriter(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "saved.db")
 	db, err := OpenDB(path)

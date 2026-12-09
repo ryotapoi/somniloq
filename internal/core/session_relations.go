@@ -70,8 +70,7 @@ func (r *SessionResolver) Resolve(ref string, descendants bool) (*SessionResolut
 		g = buildSessionRelations(sessions)
 		r.namespaces[namespace] = g
 	}
-	key, _, _, _ := parseREF(ref)
-	return g.resolve(*self, key, descendants), nil
+	return g.resolve(*self, descendants), nil
 }
 
 type sessionRelations struct {
@@ -171,9 +170,9 @@ func (g *sessionRelations) cacheParentGroups() {
 	}
 }
 
-func (g *sessionRelations) resolve(self SessionRow, inputKey string, descendants bool) *SessionResolution {
+func (g *sessionRelations) resolve(self SessionRow, descendants bool) *SessionResolution {
 	group := g.groupKeys[self.Identity]
-	result := &SessionResolution{Self: g.byID[self.Identity], GroupKey: IdentityREF(inputKey, self.Source, group), Members: g.groups[group], Diagnostics: g.diagnostics}
+	result := &SessionResolution{Self: g.byID[self.Identity], GroupKey: IdentityREF(self.InputKey, self.Source, group), Members: g.groups[group], Diagnostics: g.diagnostics}
 	if p, ok := g.byID[g.parents[self.Identity]]; ok {
 		result.Parent = &p
 	}
@@ -216,7 +215,7 @@ func (g *sessionRelations) resolve(self SessionRow, inputKey string, descendants
 // resolveSessionGroups builds each namespace graph once, keeping saved members
 // separate from missing parent keys and preserving the single-REF resolver rules.
 func resolveSessionGroups(sessions []SessionRow) []*SessionResolution {
-	namespaces := map[string][]SessionRow{}
+	namespaces := map[sessionNamespace][]SessionRow{}
 	results := []*SessionResolution{}
 	for _, s := range sessions {
 		if s.Source == SourceCursorAgent {
@@ -224,15 +223,13 @@ func resolveSessionGroups(sessions []SessionRow) []*SessionResolution {
 			results = append(results, &SessionResolution{Self: s, Root: &root, GroupKey: s.REF, RepresentativeREF: s.REF, Members: []SessionRow{s}})
 			continue
 		}
-		key, _, _, _ := parseREF(s.REF)
-		namespace := key + ":" + string(s.Source)
+		namespace := sessionNamespace{inputID: s.InputID, source: s.Source}
 		namespaces[namespace] = append(namespaces[namespace], s)
 	}
 	for _, rows := range namespaces {
-		key, _, _, _ := parseREF(rows[0].REF)
 		g := buildSessionRelations(rows)
 		for _, members := range g.groups {
-			results = append(results, g.resolve(members[0], key, false))
+			results = append(results, g.resolve(members[0], false))
 		}
 	}
 	return results

@@ -89,7 +89,7 @@ func TestResolutionCodexChildrenOfCyclicParents(t *testing.T) {
 	key := InputKey(SourceCodex, "/designed")
 	row := func(id, parent string) SessionRow {
 		identity := ingest.Identity(id)
-		return SessionRow{Source: SourceCodex, Identity: identity, ParentIdentity: ingest.Identity(parent), REF: IdentityREF(key, SourceCodex, identity)}
+		return SessionRow{InputKey: key, Source: SourceCodex, Identity: identity, ParentIdentity: ingest.Identity(parent), REF: IdentityREF(key, SourceCodex, identity)}
 	}
 	a, b, child := row("a", "b"), row("b", "a"), row("child", "b")
 	self, selfChild := row("self", "self"), row("self-child", "self")
@@ -105,7 +105,7 @@ func TestResolutionCodexChildrenOfCyclicParents(t *testing.T) {
 		child  SessionRow
 		parent SessionRow
 	}{{child, b}, {selfChild, self}} {
-		r := g.resolve(tc.child, key, true)
+		r := g.resolve(tc.child, true)
 		wantMembers := []string{tc.child.REF, tc.parent.REF}
 		sort.Strings(wantMembers)
 		if r.Parent == nil || r.Parent.REF != tc.parent.REF || r.Root == nil || r.Root.REF != tc.parent.REF ||
@@ -113,7 +113,7 @@ func TestResolutionCodexChildrenOfCyclicParents(t *testing.T) {
 			!reflect.DeepEqual(refs(r.Members), wantMembers) || !reflect.DeepEqual(r.Diagnostics, wantDiagnostics) {
 			t.Fatalf("child of cyclic parent: %+v", r)
 		}
-		r = g.resolve(tc.parent, key, true)
+		r = g.resolve(tc.parent, true)
 		if r.Parent != nil || !reflect.DeepEqual(refs(r.Descendants), []string{tc.parent.REF, tc.child.REF}) {
 			t.Fatalf("cyclic parent: %+v", r)
 		}
@@ -195,13 +195,13 @@ func TestResolutionResumeOriginalNumbers(t *testing.T) {
 func TestResolutionSiblingDFSOrder(t *testing.T) {
 	key := InputKey(SourceClaudeCode, "/designed")
 	row := func(id, parent string) SessionRow {
-		return SessionRow{Source: SourceClaudeCode, Identity: id, RootIdentity: "root", ParentIdentity: parent, REF: IdentityREF(key, SourceClaudeCode, id)}
+		return SessionRow{InputKey: key, Source: SourceClaudeCode, Identity: id, RootIdentity: "root", ParentIdentity: parent, REF: IdentityREF(key, SourceClaudeCode, id)}
 	}
 	root := row("root", "")
 	a := row("a", "root")
 	b := row("b", "root")
 	grand := row("grand", "a")
-	r := buildSessionRelations([]SessionRow{b, grand, root, a}).resolve(root, key, true)
+	r := buildSessionRelations([]SessionRow{b, grand, root, a}).resolve(root, true)
 	want := []string{root.REF, a.REF, grand.REF, b.REF}
 	if !reflect.DeepEqual(refs(r.Descendants), want) {
 		t.Fatalf("DFS %+v want %v", r.Descendants, want)

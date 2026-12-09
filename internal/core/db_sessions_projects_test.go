@@ -329,7 +329,8 @@ func TestSessionRowQueryPaths_ReturnAllFields(t *testing.T) {
 	}))
 
 	want.InputID = testInput(t, db, want.Source)
-	want.REF = RootREF(InputKey(want.Source, "/test-input/"+string(want.Source)), want.Source, want.SessionID)
+	want.InputKey = InputKey(want.Source, "/test-input/"+string(want.Source))
+	want.REF = RootREF(want.InputKey, want.Source, want.SessionID)
 	rows, err := db.ListSessions(SessionFilter{})
 	if err != nil {
 		t.Fatalf("ListSessions failed: %v", err)
@@ -352,7 +353,7 @@ func TestSessionRowQueryPaths_ReturnAllFields(t *testing.T) {
 			testInput(t, db, SourceClaudeCode), rootIdentity(sessionID), string(SourceClaudeCode), sessionID, "2026-03-28T15:00:00Z"); err != nil {
 			t.Fatalf("insert null-field session: %v", err)
 		}
-		wantNull := SessionRow{Identity: rootIdentity("null-fields"), InputID: want.InputID, REF: RootREF(InputKey(SourceClaudeCode, "/test-input/claude_code"), SourceClaudeCode, sessionID), Source: SourceClaudeCode, SessionID: sessionID}
+		wantNull := SessionRow{Identity: rootIdentity("null-fields"), InputID: want.InputID, InputKey: want.InputKey, REF: RootREF(want.InputKey, SourceClaudeCode, sessionID), Source: SourceClaudeCode, SessionID: sessionID}
 
 		listed, err := db.ListSessions(SessionFilter{})
 		if err != nil {

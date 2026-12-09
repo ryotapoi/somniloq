@@ -128,11 +128,10 @@ func (d *DB) searchOwners() ([]searchOwner, error) {
 	owners := []searchOwner{}
 	for rows.Next() {
 		var s searchOwner
-		var key string
-		if err := rows.Scan(&s.InputID, &key, &s.Source, &s.Identity, &s.SessionID, &s.ParentIdentity, &s.RootIdentity, &s.input, &s.project, &s.title, &s.imported); err != nil {
+		if err := rows.Scan(&s.InputID, &s.InputKey, &s.Source, &s.Identity, &s.SessionID, &s.ParentIdentity, &s.RootIdentity, &s.input, &s.project, &s.title, &s.imported); err != nil {
 			return nil, err
 		}
-		s.REF = IdentityREF(key, s.Source, s.Identity)
+		s.REF = IdentityREF(s.InputKey, s.Source, s.Identity)
 		if s.input != nil && *s.input == savedHistoryRoot {
 			s.input = nil
 		}

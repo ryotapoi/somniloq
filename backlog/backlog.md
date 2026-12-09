@@ -157,4 +157,14 @@
 
   Codex が正規化した発言を直接返すようになり、`internal/ingest/snapshot_diagnostics.go` の `Add` の戻り値を使う呼び出し元がなくなった。戻り値がなくなり、Codex と Claude Code の診断件数、最初の失敗、報告する診断の上限が既存テストで保たれれば完了。
 
+- [x] 一覧の関係解決で、非正規形 REF の行を入力ごとに区別する
+
+  `internal/core/session_relations.go:227-232` の `resolveSessionGroups` は REF を `parseREF` で解析し直してエラーを捨てる。identity が正規形でないと入力キーが空になり、名前空間が `":codex"` に潰れ、別の入力にある同じ identity の行が `:89` の `byID` で後から入った行に上書きされる。上書きされた入力のセッションは一覧検索の結果からエラーなしで消える。DB を直接編集して 2 つの入力に同じ非正規形 identity の Codex セッションを置き、一方に絞って一覧検索したときだけ起きる。通常の取り込みは正規形を保存する。
+
+  進め方: `SessionRow` に input key（または `InputID`）を持たせ、REF を再解析せずに名前空間と GroupKey を作る。非正規形の行も入力ごとに別のセッションとして出す。`b785f59`（search の候補を `InputID` で結合）と同じ向き。名前空間だけを `sessionNamespace{InputID, Source}` に替えても、GroupKey が入力間で同じ値になり一致の map で衝突する点に注意する。
+
+  完了条件: 同じ非正規形 identity を別入力に置いた DB で、どちらの入力に絞っても該当セッションが一覧に出る。REF の再解析と文字列の名前空間キーが消える。
+
+  出典: finding-triage（v0.16.0-06 の report_only）。
+
 ### 版未定
