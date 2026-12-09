@@ -32,7 +32,7 @@ func NewSnapshotFailures(data []byte, old *ImportState) SnapshotFailures {
 }
 
 // Add constructs a physical-line diagnostic only when it will be retained.
-func (f *SnapshotFailures) Add(offset int64, diagnostic func() error) error {
+func (f *SnapshotFailures) Add(offset int64, diagnostic func() error) {
 	f.Count++
 	report := offset >= f.start
 	if report {
@@ -48,5 +48,4 @@ func (f *SnapshotFailures) Add(offset int64, diagnostic func() error) error {
 	if report && len(f.Diagnostics.UnparsedDiagnostics) < MaxUnparsedDiagnostics {
 		f.Diagnostics.UnparsedDiagnostics = append(f.Diagnostics.UnparsedDiagnostics, err)
 	}
-	return err
 }

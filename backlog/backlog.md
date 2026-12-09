@@ -153,8 +153,8 @@
 
   出典: finding-triage（C4-FR-15）。
 
-### 版未定
-
-- [ ] （承認待ち）取り込み診断の `SnapshotFailures.Add` から未使用の戻り値をなくす
+- [x] 取り込み診断の `SnapshotFailures.Add` から未使用の戻り値をなくす
 
   Codex が正規化した発言を直接返すようになり、`internal/ingest/snapshot_diagnostics.go` の `Add` の戻り値を使う呼び出し元がなくなった。戻り値がなくなり、Codex と Claude Code の診断件数、最初の失敗、報告する診断の上限が既存テストで保たれれば完了。
+
+### 版未定
