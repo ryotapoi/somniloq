@@ -2,6 +2,27 @@
 
 English · [日本語](CHANGELOG.ja.md)
 
+## v0.16.0 — 2026-12-09
+
+### Fixed
+
+- `--config` and `config init --output` resolve `..` after symlinks as the filesystem does, and the same applies to input roots and database paths in config files. A path such as `link/../inputs` now refers to the directory the OS opens, so an input keeps the same identity whether its root is written directly or through a symlink.
+- Claude Code scans only regular log files and skips symlinks and named pipes within each input root ([README](README.md#commands)). History previously imported only through symlinks survives incremental import and is removed by `import --full`. An `import` no longer hangs on a named pipe named `*.jsonl`.
+- `search` compares message timestamps as instants, as `show` does, so time filters no longer misjudge values whose UTC year has five digits, such as `9999-12-31T23:30:00-02:00`. An unknown `--time-mode` is rejected in the core as well as in the CLI.
+- `search` looks up candidates by saved input ID instead of reparsing the REF, and conversation relations are resolved per input. Sessions with a noncanonical identity are no longer dropped or merged across inputs when the same identity appears in several inputs.
+- A new Codex rollout that contains only malformed lines no longer makes `import` exit 1 and block appends to other rollouts of the same conversation.
+- When a Codex rollout that held only metadata disappears, appending to another rollout of the conversation keeps the saved working directory, branch, version, and repository.
+- Invalid-pattern errors from `search` and file and parse diagnostics from `import` escape control characters and Unicode line separators, so each diagnostic stays on one line.
+- Detailed `search` releases its database snapshot before matching, so a concurrent `import` is less likely to fail with `SQLITE_BUSY` while matches are computed. Detailed search keeps the selected message bodies in memory until matching ends, and list search holds the read lock until matching ends. See the [requirements](docs/requirements.md).
+
+### Changed
+
+- Detailed `search` builds output only for the requested page and writes `--format json` incrementally. The output bytes are unchanged.
+- Pattern list `search` matches candidate bodies one row at a time without retaining them, and stops evaluating patterns for a conversation once it qualifies.
+- Codex full import stops after the first failed rollout owner and keeps the saved history.
+- The [output contract](docs/cli-contract.md#出力) documents that Codex diagnostics for messages without an ordinal are selected from the saved conversation state, so reported lines can repeat across incremental imports.
+- Internal cleanup of the Codex import path: normalized messages are returned directly, `session_meta` is decoded once per parse, and unused helpers were removed.
+
 ## v0.15.1 — 2026-12-08
 
 ### Fixed
