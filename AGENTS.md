@@ -12,6 +12,7 @@ somniloq は複数の coding agent のセッションログ（JSONL）を SQLite
 - JSONL 入力形状: `docs/jsonl-format.md`。版別の観測は `cache/` として時点を確認する
 - 開発時の言語・操作: `docs/development.md`
 - 検証方法と必須 gate: `docs/verification.md`
+- 規則と、それを強制している検査の対応: `docs/enforced-rules.md`
 - 版を切る作業: `docs/release.md`
 - `docs/`、`backlog/`、`decisions/`、`cache/` の変更: `docs/information-management.md`
 - 過去の判断の理由: `decisions/` の `status: superseded` の ADR

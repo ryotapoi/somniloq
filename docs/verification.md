@@ -7,14 +7,7 @@
 CI は `go.mod` が指定する Go version を使い、変更種別にかかわらず次を実行する。ローカルでも同じコマンドで成功を確認する。
 
 ```bash
-bash scripts/check-format.sh
-
-go test -count=1 ./...
-go vet ./...
-go build -o bin/somniloq ./cmd/somniloq
-
-python3 scripts/update-third-party-notices.py --check
-
+bash scripts/verify.sh
 ```
 
 限定した package のテストは実装中の確認には使えるが、全体テストの代わりにはしない。

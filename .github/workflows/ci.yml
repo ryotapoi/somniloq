@@ -24,17 +24,5 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Check formatting
-        run: bash scripts/check-format.sh
-
-      - name: Run tests
-        run: go test -count=1 ./...
-
-      - name: Run vet
-        run: go vet ./...
-
-      - name: Build CLI
-        run: go build -o bin/somniloq ./cmd/somniloq
-
-      - name: Check third-party notices
-        run: python3 scripts/update-third-party-notices.py --check
+      - name: Verify
+        run: bash scripts/verify.sh
