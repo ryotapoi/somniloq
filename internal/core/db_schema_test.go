@@ -1,9 +1,38 @@
 package core
 
 import (
+	"database/sql"
+	"os"
 	"path/filepath"
 	"testing"
 )
+
+// Do not regenerate testdata/revision2.sql from the current schema: it is the
+// shape that v0.15.0 through v0.16.0 wrote to user databases.
+func TestOpenDB_OpensReleasedRevision2Database(t *testing.T) {
+	released, err := os.ReadFile("testdata/revision2.sql")
+	must(t, err)
+	path := filepath.Join(t.TempDir(), "sessions.db")
+	raw, err := sql.Open("sqlite", path)
+	must(t, err)
+	_, err = raw.Exec(string(released))
+	must(t, err)
+	must(t, raw.Close())
+
+	db, err := OpenDBForImport(path)
+	if err != nil {
+		t.Fatalf("a database created by a released binary must open; change the schema by adding a revision and its upgrade: %v", err)
+	}
+	var revision int
+	must(t, db.db.QueryRow(`PRAGMA user_version`).Scan(&revision))
+	if revision != currentRevision {
+		t.Fatalf("revision = %d, want %d", revision, currentRevision)
+	}
+	must(t, db.Close())
+	db, err = OpenDBRead(path)
+	must(t, err)
+	must(t, db.Close())
+}
 
 func TestOpenDB_ReopenPreservesSchemaAndMessageRows(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "sessions.db")
