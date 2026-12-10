@@ -18,7 +18,6 @@ bash scripts/verify.sh
 
 | 変更条件 | 必須確認 |
 |---|---|
-| `.go` ファイル | `goimports` で整形と import 整理を行い、共通 gate の format check が空であることを確認する。 |
 | CLI のフラグ、入出力、表示形式、確認プロンプト、終了コード | build した `bin/somniloq` を一時 DB と小さい JSONL または対象 testdata で実行し、成功系・失敗系の stdout、stderr、終了コードを確認する。 |
 | JSONL のパース、フィルタ、正規化、import の保存境界 | 影響する Claude Code / Codex / Cursor Agent の入力例で取り込みを確認する。Cursor Agent を含む共通 ingest の変更では、[JSONL 形式](jsonl-format.md) の Cursor Agent 節に従い、未知 timestamp を補完しないこと、path 由来の session / message identity、物理行を保持する差分取り込み・再処理で重複や順序ずれを生まないことも確認する。既存 DB と新規取り込みの意味がずれないか、`--full` による再取り込みの案内が必要かも確認する。 |
 | Codex・Claude Code import の走査、取り込み位置の照合、本文の置換、取り込み時刻、操作 lock | [並行 import の形式検証](../.agents/skills/verify-formal-import-concurrency/SKILL.md) に従う。 |
@@ -31,7 +30,6 @@ bash scripts/verify.sh
 ## 制約と例外
 
 - Codex の PostToolUse hook は `.go` 編集後に `goimports -w` を試みるが、`jq` や `goimports` の未導入・実行失敗時も成功終了する。hook の実行を format gate の代わりにしない。
-- テスト結果の cache を避けて CI と条件をそろえるため、全体テストには `-count=1` を付ける。
 - permission error のテストには root 実行時に skip されるものがある。権限処理を変更した場合は非 root 環境で該当ケースを確認する。
 - repository path の一部テストは `git` コマンドを実行する。`git` を利用できない環境での失敗を製品の回帰と判定しない。
 - 外部 API、実機 UI、外部サービス連携に固有の検証 gate はない。
