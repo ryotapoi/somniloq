@@ -11,3 +11,4 @@
 | 設定ファイルの読み取り失敗は終了 1、設定の誤りと欠落は終了 2 | `cmd/somniloq/config_toml_test.go` の `TestConfigReadFailureExitsOneAndInvalidConfigExitsTwo` |
 | source の CLI 名と内部名は `ingest.Sources` と `CLIName` / `ParseCLIName` から導き、一覧を手で写さない | `cmd/somniloq/source_names_test.go`（`ingest.Sources` の全 source を設定・import・search・help に通す） |
 | 依存は cmd → core → ingest。cmd は ingest を直接使わず、ingest は core と SQL に依存しない | `internal/core/dependency_direction_test.go` |
+| `search`・`show` の TSV の各列は、同じ名前の JSON field と同じ値を持つ | `cmd/somniloq/tsv_json_parity_test.go` |
