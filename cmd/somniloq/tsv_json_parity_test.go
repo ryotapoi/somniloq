@@ -62,22 +62,24 @@ func TestTSVColumnsMatchJSONFields(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(spanRoot, "rollout-span.jsonl"), []byte(span), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	open := func() (*core.DB, error) {
-		db, err := core.OpenDB(":memory:")
-		if err != nil {
-			return nil, err
-		}
-		r, err := core.Import(db, core.ImportOptions{Inputs: []core.Input{
-			{Source: core.SourceCodex, Root: filepath.Join(base, "codex/input-a")},
-			{Source: core.SourceClaudeCode, Root: filepath.Join(base, "claude-code/input-a")},
-			{Source: core.SourceCursorAgent, Root: filepath.Join(base, "cursor-agent/input-a")},
-			{Source: core.SourceCodex, Root: spanRoot},
-		}})
-		if err != nil || len(r.Errors) > 0 {
-			t.Fatalf("import %v %+v", err, r)
-		}
-		return db, nil
+	path := filepath.Join(t.TempDir(), "history.db")
+	db, err := core.OpenDB(path)
+	if err != nil {
+		t.Fatal(err)
 	}
+	r, err := core.Import(db, core.ImportOptions{Inputs: []core.Input{
+		{Source: core.SourceCodex, Root: filepath.Join(base, "codex/input-a")},
+		{Source: core.SourceClaudeCode, Root: filepath.Join(base, "claude-code/input-a")},
+		{Source: core.SourceCursorAgent, Root: filepath.Join(base, "cursor-agent/input-a")},
+		{Source: core.SourceCodex, Root: spanRoot},
+	}})
+	if err != nil || len(r.Errors) > 0 {
+		t.Fatalf("import %v %+v", err, r)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	open := func() (*core.DB, error) { return core.OpenDBRead(path) }
 	run := func(command func([]string, func() (*core.DB, error), config, *bytes.Buffer, *bytes.Buffer) (int, error), args ...string) []byte {
 		t.Helper()
 		var out, errOut bytes.Buffer
