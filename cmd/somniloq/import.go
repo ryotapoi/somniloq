@@ -190,7 +190,7 @@ func writeImportDiagnostic(out io.Writer, diagnostic error) error {
 func parseImportSource(value string) (core.ImportSource, error) {
 	source := core.ImportSource(value)
 	if !source.Valid() {
-		return "", fmt.Errorf("invalid --source %q (want %s)", value, importSourceSentenceList())
+		return "", fmt.Errorf("invalid --source %q (want %s)", value, sentenceList(core.ImportSourceChoices()))
 	}
 	return source, nil
 }
@@ -203,8 +203,15 @@ func importSourceCommaList() string {
 	return strings.Join(core.ImportSourceChoices(), ", ")
 }
 
-func importSourceSentenceList() string {
-	choices := core.ImportSourceChoices()
+func sourceCLINames() []string {
+	names := []string{}
+	for _, source := range core.Sources {
+		names = append(names, source.CLIName())
+	}
+	return names
+}
+
+func sentenceList(choices []string) string {
 	switch len(choices) {
 	case 0:
 		return ""

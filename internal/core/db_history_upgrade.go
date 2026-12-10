@@ -42,7 +42,7 @@ func (tx *writeTx) convertHistory(path string) error {
 }
 
 func (tx *writeTx) copyHistory() error {
-	for _, source := range []Source{SourceClaudeCode, SourceCodex, SourceCursorAgent} {
+	for _, source := range Sources {
 		if _, err := tx.Exec(`INSERT INTO inputs (input_key,source,root)
 			SELECT ?,?,? WHERE EXISTS(SELECT 1 FROM legacy_messages WHERE source=?)`,
 			InputKey(source, savedHistoryRoot), source, savedHistoryRoot, source); err != nil {

@@ -33,7 +33,7 @@ func newCursorCrossCommandDB(t *testing.T, addAmbiguousSource bool) (*core.DB, s
 	if err := os.WriteFile(path, fixture, 0o644); err != nil {
 		t.Fatalf("WriteFile fixture: %v", err)
 	}
-	if _, err := core.Import(db, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceCursorAgent, Root: root}}, Source: core.ImportSourceCursorAgent}); err != nil {
+	if _, err := core.Import(db, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceCursorAgent, Root: root}}, Source: core.ImportSource(core.SourceCursorAgent.CLIName())}); err != nil {
 		t.Fatalf("Import cursor fixture: %v", err)
 	}
 

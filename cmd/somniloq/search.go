@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ryotapoi/somniloq/internal/core"
+	"github.com/ryotapoi/somniloq/internal/ingest"
 )
 
 const searchUsageLine = "somniloq search [--config NAME_OR_PATH] [--session <REF>] [--input PATH...] [--source SOURCE...] [--project TEXT] [--since <time>] [--until <time>] [--time-mode active|started|last|overlap] [--imported-since <RFC3339>] [--day-boundary <HH:MM>] [--limit <n>] [--offset <n>] [--format tsv|json] [-e PATTERN...] [-F] [--all] [PATTERN]"
@@ -77,7 +78,7 @@ func newSearchFlagSet() (*flag.FlagSet, searchFlags) {
 	f.sources = new([]string)
 	fs.Func("e", "append a regexp pattern", func(v string) error { *f.patterns = append(*f.patterns, v); return nil })
 	fs.Func("input", "candidate input root (repeatable)", func(v string) error { *f.inputs = append(*f.inputs, v); return nil })
-	fs.Func("source", "candidate source: claude-code, codex, cursor-agent (repeatable)", func(v string) error { *f.sources = append(*f.sources, v); return nil })
+	fs.Func("source", "candidate source: "+strings.Join(sourceCLINames(), ", ")+" (repeatable)", func(v string) error { *f.sources = append(*f.sources, v); return nil })
 	return fs, f
 }
 func searchCandidateFilter(f searchFlags, cfg config) (core.SearchCandidates, error) {
@@ -102,17 +103,12 @@ func searchCandidateFilter(f searchFlags, cfg config) (core.SearchCandidates, er
 		}
 		c.Inputs = append(c.Inputs, p)
 	}
-	for _, source := range *f.sources {
-		switch source {
-		case "claude-code":
-			c.Sources = append(c.Sources, core.SourceClaudeCode)
-		case "codex":
-			c.Sources = append(c.Sources, core.SourceCodex)
-		case "cursor-agent":
-			c.Sources = append(c.Sources, core.SourceCursorAgent)
-		default:
-			return c, fmt.Errorf("invalid --source %q (want claude-code, codex, or cursor-agent)", source)
+	for _, name := range *f.sources {
+		source, ok := ingest.ParseCLIName(name)
+		if !ok {
+			return c, fmt.Errorf("invalid --source %q (want %s)", name, sentenceList(sourceCLINames()))
 		}
+		c.Sources = append(c.Sources, source)
 	}
 	return c, nil
 }

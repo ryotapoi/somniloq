@@ -65,9 +65,8 @@ func TestConcurrentImportProcess(t *testing.T) {
 	db, err := OpenDB(os.Getenv("SOMNILOQ_IMPORT_TEST_DB"))
 	must(t, err)
 	defer db.Close()
-	importSourceSpecs = []importSourceSpec{{
-		ImportSourceCursorAgent,
-		func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error) {
+	importRunners = map[Source]importRunner{
+		SourceCursorAgent: func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error) {
 			adapter := pausedImportAdapter{cursorFileAdapter: cursoragent.NewAdapter(), phase: phase, wait: func() {
 				fmt.Println("ready")
 				var signal [1]byte
@@ -76,7 +75,7 @@ func TestConcurrentImportProcess(t *testing.T) {
 			}}
 			return importCursorInput(db, inputID, root, adapter, importedAt, full)
 		},
-	}}
+	}
 	input := Input{Source: SourceCursorAgent, Root: os.Getenv("SOMNILOQ_IMPORT_TEST_ROOT")}
 	if phase == "full" {
 		// Exercise the incremental cursor guard against an independent deletion.
@@ -85,7 +84,7 @@ func TestConcurrentImportProcess(t *testing.T) {
 		must(t, err)
 		must(t, db.DeleteInputs([]int64{id}))
 	}
-	r, err := Import(db, ImportOptions{Inputs: []Input{input}, Source: ImportSourceCursorAgent})
+	r, err := Import(db, ImportOptions{Inputs: []Input{input}, Source: ImportSource(SourceCursorAgent.CLIName())})
 	must(t, err)
 	outcome := concurrentImportOutcome{Imported: r.FilesImported, Skipped: r.FilesSkipped, Failed: r.FilesFailed}
 	for _, err := range r.Errors {
@@ -167,7 +166,7 @@ func TestImportConcurrentDeletion(t *testing.T) {
 				_, err = db.db.Exec("PRAGMA journal_mode=WAL")
 				must(t, err)
 			}
-			opts := ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSourceCursorAgent}
+			opts := ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())}
 			r, err := Import(db, opts)
 			must(t, err)
 			if r.FilesImported != 1 || len(r.Errors) != 0 {

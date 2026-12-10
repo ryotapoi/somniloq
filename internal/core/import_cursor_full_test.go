@@ -225,7 +225,7 @@ func TestCursorFullReplacementAndSelection(t *testing.T) {
 	writeCursorFullFixture(t, root, "c", "new c")
 	empty := writeCursorFullFixture(t, root, "b", "ignored")
 	must(t, os.WriteFile(empty, []byte("{\"role\":\"tool\"}\n"), 0600))
-	opts.Full, opts.Source, opts.InputPaths = true, ImportSourceCursorAgent, []string{root, claude}
+	opts.Full, opts.Source, opts.InputPaths = true, ImportSource(SourceCursorAgent.CLIName()), []string{root, claude}
 	r, err = Import(db, opts)
 	must(t, err)
 	if r.FilesImported != 3 || len(r.Errors) != 0 {

@@ -72,14 +72,14 @@ func TestCodexImport_ReportsDiagnosticOnUnterminatedPrefixLine(t *testing.T) {
 	if err := os.WriteFile(path, []byte(first), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Source: ImportSourceCodex}); err != nil {
+	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Source: ImportSource(SourceCodex.CLIName())}); err != nil {
 		t.Fatalf("initial Import failed: %v", err)
 	}
 	if err := os.WriteFile(path, []byte(first+"{broken json\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	res, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Source: ImportSourceCodex})
+	res, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Source: ImportSource(SourceCodex.CLIName())})
 	if err != nil {
 		t.Fatalf("incremental Import failed: %v", err)
 	}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/ryotapoi/somniloq/internal/core"
+	"github.com/ryotapoi/somniloq/internal/ingest"
 )
 
 const configSetupHint = "Run somniloq config init, then use --config default."
@@ -130,15 +131,8 @@ func loadConfig(nameOrPath string) (config, error) {
 	}
 	seen := make(map[core.Source]map[string]os.FileInfo)
 	for i, input := range raw.Inputs {
-		var source core.Source
-		switch input.Source {
-		case "claude-code":
-			source = core.SourceClaudeCode
-		case "codex":
-			source = core.SourceCodex
-		case "cursor-agent":
-			source = core.SourceCursorAgent
-		default:
+		source, ok := ingest.ParseCLIName(input.Source)
+		if !ok {
 			return fail(fmt.Errorf("inputs[%d]: unknown source %q", i, input.Source))
 		}
 		if input.Root == "" {

@@ -145,9 +145,9 @@ Flags:`)
 	data, err := toml.Marshal(tomlConfig{
 		DB: dbSetting, DayBoundary: &boundary, ProjectAliases: map[string][]string{},
 		Inputs: []tomlInput{
-			{Name: "Claude", Source: "claude-code", Root: "~/.claude/projects"},
-			{Name: "Codex", Source: "codex", Root: "~/.codex/sessions"},
-			{Name: "Cursor", Source: "cursor-agent", Root: "~/.cursor/projects"},
+			{Name: "Claude", Source: core.SourceClaudeCode.CLIName(), Root: "~/.claude/projects"},
+			{Name: "Codex", Source: core.SourceCodex.CLIName(), Root: "~/.codex/sessions"},
+			{Name: "Cursor", Source: core.SourceCursorAgent.CLIName(), Root: "~/.cursor/projects"},
 		},
 	})
 	if err != nil {

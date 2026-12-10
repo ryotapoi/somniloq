@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/ryotapoi/somniloq/internal/ingest"
@@ -21,7 +22,7 @@ type Input struct {
 }
 
 func validSource(source Source) bool {
-	return source == SourceClaudeCode || source == SourceCodex || source == SourceCursorAgent
+	return slices.Contains(Sources, source)
 }
 
 func InputKey(source Source, root string) string {

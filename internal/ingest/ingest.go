@@ -15,6 +15,23 @@ const (
 	SourceCursorAgent Source = "cursor_agent"
 )
 
+// Sources lists every supported source in display order.
+var Sources = []Source{SourceClaudeCode, SourceCodex, SourceCursorAgent}
+
+// CLIName is the spelling used in configuration files and --source flags.
+func (s Source) CLIName() string {
+	return strings.ReplaceAll(string(s), "_", "-")
+}
+
+func ParseCLIName(name string) (Source, bool) {
+	for _, source := range Sources {
+		if source.CLIName() == name {
+			return source, true
+		}
+	}
+	return "", false
+}
+
 // ImportState records the incremental import cursor for one JSONL file.
 type ImportState struct {
 	JSONLPath   string

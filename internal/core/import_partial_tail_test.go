@@ -10,13 +10,13 @@ import (
 )
 
 func TestImport_RetriesUnfinishedFinalLine(t *testing.T) {
-	for _, source := range []ImportSource{ImportSourceClaudeCode, ImportSourceCodex, ImportSourceCursorAgent} {
+	for _, source := range []ImportSource{ImportSource(SourceClaudeCode.CLIName()), ImportSource(SourceCodex.CLIName()), ImportSource(SourceCursorAgent.CLIName())} {
 		for _, existingState := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/existing-state=%t", source, existingState), func(t *testing.T) {
 				db := testDB(t)
 				root := testTempDir(t)
 				path := filepath.Join(root, "project", "agent-transcripts", "session", "session.jsonl")
-				if source == ImportSourceClaudeCode {
+				if source == ImportSource(SourceClaudeCode.CLIName()) {
 					path = filepath.Join(root, "project", "session.jsonl")
 				}
 				if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -25,9 +25,9 @@ func TestImport_RetriesUnfinishedFinalLine(t *testing.T) {
 				opts := ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: root}, {Source: SourceCodex, Root: root}, {Source: SourceCursorAgent, Root: root}}, Source: source}
 				record := func(text string) string {
 					switch source {
-					case ImportSourceClaudeCode:
+					case ImportSource(SourceClaudeCode.CLIName()):
 						return fmt.Sprintf(`{"type":"user","uuid":%q,"sessionId":"session","timestamp":"2026-10-01T00:00:00Z","message":{"content":%q}}`, text, text)
-					case ImportSourceCodex:
+					case ImportSource(SourceCodex.CLIName()):
 						return fmt.Sprintf(`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":%q}]}}`, text)
 					default:
 						return fmt.Sprintf(`{"role":"user","message":{"content":[{"type":"text","text":%q}]}}`, text)
@@ -35,7 +35,7 @@ func TestImport_RetriesUnfinishedFinalLine(t *testing.T) {
 				}
 				prefix := ""
 				bodyLine := 1
-				if source == ImportSourceCodex {
+				if source == ImportSource(SourceCodex.CLIName()) {
 					prefix = `{"timestamp":"2026-10-01T00:00:00Z","type":"session_meta","payload":{"id":"session","timestamp":"2026-10-01T00:00:00Z","cwd":"/nonexistent/sample","cli_version":"0.128.0","git":{"branch":"main"}}}` + "\n"
 					bodyLine++
 				}
@@ -130,7 +130,7 @@ func TestImport_RetriesUnfinishedFinalLine(t *testing.T) {
 				}
 				for _, message := range incremental {
 					wantTimestamp := "2026-10-01T00:00:00Z"
-					if source == ImportSourceCursorAgent || source == ImportSourceCodex {
+					if source == ImportSource(SourceCursorAgent.CLIName()) || source == ImportSource(SourceCodex.CLIName()) {
 						wantTimestamp = ""
 					}
 					if message.timestamp != wantTimestamp {
@@ -140,7 +140,7 @@ func TestImport_RetriesUnfinishedFinalLine(t *testing.T) {
 				if result := run(); result.FilesSkipped != 1 {
 					t.Fatalf("terminated invalid tail did not advance: %+v", result)
 				}
-				if source == ImportSourceCodex {
+				if source == ImportSource(SourceCodex.CLIName()) {
 					var cwd, branch, version string
 					if err := db.db.QueryRow("SELECT cwd, git_branch, version FROM sessions WHERE session_id = 'session'").Scan(&cwd, &branch, &version); err != nil {
 						t.Fatal(err)

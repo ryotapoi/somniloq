@@ -289,7 +289,7 @@ func TestCodexFullOperationLockPreservesLaterRollout(t *testing.T) {
 	lock, err = LockOperation(destination)
 	must(t, err)
 	defer lock.Close()
-	result, err := Import(db, ImportOptions{Inputs: []Input{input}, Source: ImportSourceCodex})
+	result, err := Import(db, ImportOptions{Inputs: []Input{input}, Source: ImportSource(SourceCodex.CLIName())})
 	must(t, err)
 	if result.FilesImported != 1 || result.FilesSkipped != 1 || len(result.Errors) > 0 {
 		t.Fatalf("later import: %+v", result)

@@ -10,6 +10,8 @@ const (
 	SourceCursorAgent = ingest.SourceCursorAgent
 )
 
+var Sources = ingest.Sources
+
 type ImportState = ingest.ImportState
 type NormalizedMessage = ingest.NormalizedMessage
 type SessionMeta = ingest.SessionMeta

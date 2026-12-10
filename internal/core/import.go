@@ -3,7 +3,6 @@ package core
 import (
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/ryotapoi/somniloq/internal/ingest"
@@ -36,30 +35,20 @@ type ImportOptions struct {
 
 type ImportSource string
 
-const (
-	ImportSourceAll         ImportSource = "all"
-	ImportSourceClaudeCode  ImportSource = "claude-code"
-	ImportSourceCodex       ImportSource = "codex"
-	ImportSourceCursorAgent ImportSource = "cursor-agent"
-)
+const ImportSourceAll ImportSource = "all"
 
 type importRunner func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error)
 
-type importSourceSpec struct {
-	source ImportSource
-	run    importRunner
-}
-
-var importSourceSpecs = []importSourceSpec{
-	{ImportSourceClaudeCode, func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error) {
+var importRunners = map[Source]importRunner{
+	SourceClaudeCode: func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error) {
 		return importClaudeSnapshots(db, inputID, root, claudecode.NewAdapter(ResolveRepoPath), importedAt, full)
-	}},
-	{ImportSourceCodex, func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error) {
+	},
+	SourceCodex: func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error) {
 		return importCodexGroups(db, inputID, root, codex.NewAdapter(ResolveRepoPath), importedAt, full)
-	}},
-	{ImportSourceCursorAgent, func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error) {
+	},
+	SourceCursorAgent: func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error) {
 		return importCursorInput(db, inputID, root, cursoragent.NewAdapter(), importedAt, full)
-	}},
+	},
 }
 
 // Import uses an already opened DB. Operation callers must hold LockOperation
@@ -101,8 +90,7 @@ func Import(db *DB, opts ImportOptions) (*ImportResult, error) {
 		if len(paths) > 0 && !paths[root] {
 			continue
 		}
-		cliSource := ImportSource(strings.ReplaceAll(string(input.Source), "_", "-"))
-		if source != ImportSourceAll && source != cliSource {
+		if source != ImportSourceAll && string(source) != input.Source.CLIName() {
 			continue
 		}
 		key := InputKey(input.Source, root)
@@ -110,9 +98,9 @@ func Import(db *DB, opts ImportOptions) (*ImportResult, error) {
 			continue
 		}
 		seen[key] = true
-		run := cliSource.runner()
+		run := importRunners[input.Source]
 		if run == nil {
-			return nil, fmt.Errorf("unknown import source: %s", cliSource)
+			return nil, fmt.Errorf("unknown import source: %s", input.Source.CLIName())
 		}
 		id, err := db.EnsureInput(input)
 		if err != nil {
@@ -135,27 +123,20 @@ func Import(db *DB, opts ImportOptions) (*ImportResult, error) {
 
 // ImportSourceChoices returns the valid --source values in CLI display order.
 func ImportSourceChoices() []string {
-	choices := make([]string, 0, len(importSourceSpecs)+1)
-	choices = append(choices, string(ImportSourceAll))
-	for _, spec := range importSourceSpecs {
-		choices = append(choices, string(spec.source))
+	choices := []string{string(ImportSourceAll)}
+	for _, source := range Sources {
+		choices = append(choices, source.CLIName())
 	}
 	return choices
 }
 
-// Valid reports whether s is ImportSourceAll or one of the sources listed in
-// importSourceSpecs.
+// Valid reports whether s is ImportSourceAll or the CLI name of a source.
 func (s ImportSource) Valid() bool {
-	return s == ImportSourceAll || s.runner() != nil
-}
-
-func (s ImportSource) runner() importRunner {
-	for _, spec := range importSourceSpecs {
-		if s == spec.source {
-			return spec.run
-		}
+	if s == ImportSourceAll {
+		return true
 	}
-	return nil
+	source, ok := ingest.ParseCLIName(string(s))
+	return ok && importRunners[source] != nil
 }
 
 func (r *ImportResult) add(other *ImportResult) {

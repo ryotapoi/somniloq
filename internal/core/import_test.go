@@ -146,7 +146,7 @@ func TestImport_CountsUnparsedLines(t *testing.T) {
 	path := filepath.Join(projDir, "s1.jsonl")
 	os.WriteFile(path, []byte(jsonl), 0o644)
 
-	res, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSourceClaudeCode})
+	res, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())})
 	if err != nil {
 		t.Fatalf("Import failed: %v", err)
 	}
@@ -215,14 +215,14 @@ func TestImport_ReportsClaudeCodeDiagnosticLineAfterOffset(t *testing.T) {
 	if err := os.WriteFile(path, []byte(first), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSourceClaudeCode}); err != nil {
+	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())}); err != nil {
 		t.Fatalf("initial Import failed: %v", err)
 	}
 	if err := os.WriteFile(path, []byte(first+"{broken json\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	res, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSourceClaudeCode})
+	res, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())})
 	if err != nil {
 		t.Fatalf("incremental Import failed: %v", err)
 	}
@@ -250,14 +250,14 @@ func TestImport_ReportsClaudeCodeDiagnosticOnUnterminatedPrefixLine(t *testing.T
 	if err := os.WriteFile(path, []byte(first), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSourceClaudeCode}); err != nil {
+	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())}); err != nil {
 		t.Fatalf("initial Import failed: %v", err)
 	}
 	if err := os.WriteFile(path, []byte(first+"{broken json\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	res, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSourceClaudeCode})
+	res, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())})
 	if err != nil {
 		t.Fatalf("incremental Import failed: %v", err)
 	}
@@ -286,7 +286,7 @@ func TestImport_FileShrink(t *testing.T) {
 	path := filepath.Join(projDir, "s1.jsonl")
 	os.WriteFile(path, []byte(jsonl), 0o644)
 
-	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSourceClaudeCode}); err != nil {
+	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())}); err != nil {
 		t.Fatalf("first Import failed: %v", err)
 	}
 
@@ -295,7 +295,7 @@ func TestImport_FileShrink(t *testing.T) {
 `
 	os.WriteFile(path, []byte(smallJsonl), 0o644)
 
-	res, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSourceClaudeCode})
+	res, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())})
 	if err != nil {
 		t.Fatalf("Import after shrink failed: %v", err)
 	}
@@ -506,7 +506,7 @@ func TestImport_MetaBeforeBody_AcrossInvocations(t *testing.T) {
 	path := filepath.Join(projDir, "s1.jsonl")
 	os.WriteFile(path, []byte(metaOnly), 0o644)
 
-	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSourceClaudeCode}); err != nil {
+	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())}); err != nil {
 		t.Fatalf("first Import failed: %v", err)
 	}
 
@@ -524,7 +524,7 @@ func TestImport_MetaBeforeBody_AcrossInvocations(t *testing.T) {
 `
 	os.WriteFile(path, []byte(appended), 0o644)
 
-	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSourceClaudeCode}); err != nil {
+	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())}); err != nil {
 		t.Fatalf("second Import failed: %v", err)
 	}
 
@@ -552,7 +552,7 @@ func TestImport_MetaAfterBody_AcrossInvocations(t *testing.T) {
 	path := filepath.Join(projDir, "s1.jsonl")
 	os.WriteFile(path, []byte(body), 0o644)
 
-	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSourceClaudeCode}); err != nil {
+	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())}); err != nil {
 		t.Fatalf("first Import failed: %v", err)
 	}
 
@@ -561,7 +561,7 @@ func TestImport_MetaAfterBody_AcrossInvocations(t *testing.T) {
 `
 	os.WriteFile(path, []byte(appended), 0o644)
 
-	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSourceClaudeCode}); err != nil {
+	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())}); err != nil {
 		t.Fatalf("second Import failed: %v", err)
 	}
 
@@ -723,7 +723,7 @@ func TestImport_ClaudeCodeMissingIDs(t *testing.T) {
 {"type":"assistant","sessionId":null,"uuid":"bad-assistant","message":{"role":"assistant","content":"bad"}}
 ` + after
 	must(t, os.WriteFile(path, []byte(jsonl), 0o644))
-	res, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSourceClaudeCode})
+	res, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())})
 	must(t, err)
 	if res.FilesImported != 1 || res.FilesFailed != 0 || len(res.Errors) != 0 || res.UnparsedLines != 4 || len(res.UnparsedDiagnostics) != 4 {
 		t.Fatalf("Import result: %+v", res)
@@ -767,7 +767,7 @@ func TestImport_ClaudeCodeMissingIDs(t *testing.T) {
 	duplicate := strings.Replace(before, `"before"`, `"replacement"`, 1)
 	appended := jsonl + duplicate + `{"type":"user","uuid":"u2","sessionId":"s1","timestamp":"2026-03-28T14:02:00Z","message":{"role":"user","content":"appended"}}` + "\n"
 	must(t, os.WriteFile(path, []byte(appended), 0o644))
-	res, err = Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSourceClaudeCode})
+	res, err = Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())})
 	must(t, err)
 	if res.FilesImported != 1 || res.FilesFailed != 0 || len(res.Errors) != 0 || res.UnparsedLines != 0 {
 		t.Fatalf("incremental Import result: %+v", res)
@@ -783,7 +783,7 @@ func TestImport_ClaudeCodeInvalidIDsOnly(t *testing.T) {
 	path := filepath.Join(projDir, "invalid.jsonl")
 	must(t, os.WriteFile(path, []byte(`{"type":"user","sessionId":"new-session","message":{"role":"user","content":""}}
 `), 0o644))
-	res, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSourceClaudeCode})
+	res, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())})
 	must(t, err)
 	if res.UnparsedLines != 1 || res.FilesFailed != 0 || len(res.Errors) != 0 {
 		t.Fatalf("Import result: %+v", res)
