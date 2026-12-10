@@ -1,9 +1,29 @@
 package core
 
 import (
+	"context"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"modernc.org/sqlite"
 )
+
+const shortBusyTimeoutDBName = "short-busy-timeout.db"
+
+func init() {
+	sqlite.RegisterConnectionHook(func(conn sqlite.ExecQuerierContext, dsn string) error {
+		if !strings.Contains(dsn, shortBusyTimeoutDBName) {
+			return nil
+		}
+		_, err := conn.ExecContext(context.Background(), "PRAGMA busy_timeout=20", nil)
+		return err
+	})
+}
+
+func shortBusyTimeoutDBPath(t *testing.T) string {
+	return filepath.Join(testTempDir(t), shortBusyTimeoutDBName)
+}
 
 func must(t *testing.T, err error) {
 	t.Helper()

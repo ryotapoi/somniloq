@@ -78,7 +78,7 @@ func TestCursorFullFailurePreservesInput(t *testing.T) {
 	for _, failure := range []string{"scan", "open", "read", "session", "message", "cursor", "delete", "commit"} {
 		t.Run(failure, func(t *testing.T) {
 			root := testTempDir(t)
-			dbPath := filepath.Join(testTempDir(t), "full.db")
+			dbPath := shortBusyTimeoutDBPath(t)
 			var reader *sql.DB
 			var readTx *sql.Tx
 			fn := fmt.Sprintf("cursor_lock_%d", time.Now().UnixNano())

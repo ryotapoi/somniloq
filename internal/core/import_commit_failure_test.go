@@ -30,7 +30,7 @@ func writeCommitFixture(t *testing.T, root, id, parent, body string) string {
 // after the first independent group has committed, without timing assumptions.
 func TestCodexCommitBusyPreservesGroupsAndConnection(t *testing.T) {
 	root := testTempDir(t)
-	path := filepath.Join(testTempDir(t), "import.db")
+	path := shortBusyTimeoutDBPath(t)
 	var reader *sql.DB
 	var readTx *sql.Tx
 	fn := fmt.Sprintf("lock_reader_%d", time.Now().UnixNano())
