@@ -12,6 +12,12 @@ import (
 	"github.com/ryotapoi/somniloq/internal/core"
 )
 
+var defaultConfigInputs = []tomlInput{
+	{Name: "Claude", Source: core.SourceClaudeCode.CLIName(), Root: "~/.claude/projects"},
+	{Name: "Codex", Source: core.SourceCodex.CLIName(), Root: "~/.codex/sessions"},
+	{Name: "Cursor", Source: core.SourceCursorAgent.CLIName(), Root: "~/.cursor/projects"},
+}
+
 func configInitCmd(args []string, out, errOut io.Writer) (int, error) {
 	fs := flag.NewFlagSet("config init", flag.ContinueOnError)
 	fs.SetOutput(errOut)
@@ -144,11 +150,7 @@ Flags:`)
 	boundary := "00:00"
 	data, err := toml.Marshal(tomlConfig{
 		DB: dbSetting, DayBoundary: &boundary, ProjectAliases: map[string][]string{},
-		Inputs: []tomlInput{
-			{Name: "Claude", Source: core.SourceClaudeCode.CLIName(), Root: "~/.claude/projects"},
-			{Name: "Codex", Source: core.SourceCodex.CLIName(), Root: "~/.codex/sessions"},
-			{Name: "Cursor", Source: core.SourceCursorAgent.CLIName(), Root: "~/.cursor/projects"},
-		},
+		Inputs: defaultConfigInputs,
 	})
 	if err != nil {
 		return 1, err

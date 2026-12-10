@@ -68,3 +68,17 @@ func TestOpenDB_ReopenPreservesSchemaAndMessageRows(t *testing.T) {
 	}
 	must(t, db.Close())
 }
+
+func TestSchemaAcceptsEverySource(t *testing.T) {
+	db := testDB(t)
+	for _, source := range Sources {
+		input, err := db.EnsureInput(Input{Source: source, Root: "/test-input/" + string(source)})
+		if err == nil {
+			session := SessionMeta{Source: source, SessionID: "s", StartedAt: "2026-10-01T00:00:00Z"}
+			err = db.UpsertSession(input, session, "2026-10-01T00:00:00Z")
+		}
+		if err != nil {
+			t.Errorf("store a %s session: %v; add the source to the schema with a new revision", source, err)
+		}
+	}
+}

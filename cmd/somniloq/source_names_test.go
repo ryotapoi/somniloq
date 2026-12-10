@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,6 +24,9 @@ func TestEverySourceIsAcceptedByEveryCommand(t *testing.T) {
 			var out, errOut bytes.Buffer
 			if code, err := searchCmd([]string{"--source", name}, staticDB(newShowFilterDB(t)), config{}, &out, &errOut); code != 0 || err != nil {
 				t.Errorf("search --source %s: code=%d err=%v stderr=%s", name, code, err, errOut.String())
+			}
+			if !slices.ContainsFunc(defaultConfigInputs, func(input tomlInput) bool { return input.Source == name }) {
+				t.Errorf("config init does not write an input for source %s", name)
 			}
 			if !strings.Contains(searchHelpDetails, name) {
 				t.Errorf("search help does not list source %s", name)

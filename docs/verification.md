@@ -18,6 +18,7 @@ bash scripts/verify.sh
 
 | 変更条件 | 必須確認 |
 |---|---|
+| `.go` ファイル | `goimports` で整形と import 整理を行う。共通 gate は gofmt の形だけを確かめる。 |
 | CLI のフラグ、入出力、表示形式、確認プロンプト、終了コード | build した `bin/somniloq` を一時 DB と小さい JSONL または対象 testdata で実行し、成功系・失敗系の stdout、stderr、終了コードを確認する。 |
 | JSONL のパース、フィルタ、正規化、import の保存境界 | 影響する Claude Code / Codex / Cursor Agent の入力例で取り込みを確認する。Cursor Agent を含む共通 ingest の変更では、[JSONL 形式](jsonl-format.md) の Cursor Agent 節に従い、未知 timestamp を補完しないこと、path 由来の session / message identity、物理行を保持する差分取り込み・再処理で重複や順序ずれを生まないことも確認する。既存 DB と新規取り込みの意味がずれないか、`--full` による再取り込みの案内が必要かも確認する。 |
 | Codex・Claude Code import の走査、取り込み位置の照合、本文の置換、取り込み時刻、操作 lock | [並行 import の形式検証](../.agents/skills/verify-formal-import-concurrency/SKILL.md) に従う。 |

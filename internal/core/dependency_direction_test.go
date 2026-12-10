@@ -12,7 +12,7 @@ func TestPackageDependenciesFollowCmdCoreIngest(t *testing.T) {
 	const module = "github.com/ryotapoi/somniloq/"
 	forbidden := map[string][]string{
 		"cmd/":             {module + "internal/ingest"},
-		"internal/ingest/": {module + "internal/core", "database/sql", "modernc.org/sqlite"},
+		"internal/ingest/": {"database/sql", "modernc.org/sqlite"},
 	}
 	var dirs []string
 	for _, root := range []string{"../../cmd", "../../internal/ingest"} {
@@ -42,7 +42,7 @@ func TestPackageDependenciesFollowCmdCoreIngest(t *testing.T) {
 				continue
 			}
 			checked++
-			for _, imported := range pkg.Imports {
+			for _, imported := range append(append(pkg.Imports, pkg.TestImports...), pkg.XTestImports...) {
 				for _, b := range banned {
 					if imported == b || strings.HasPrefix(imported, b+"/") {
 						t.Errorf("%s must not import %s: dependencies go cmd -> core -> ingest and ingest stays free of SQL (decisions/0029)", rel, imported)
