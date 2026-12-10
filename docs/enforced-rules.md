@@ -6,3 +6,4 @@
 |---|---|
 | 完了前と CI で同じ共通 gate（format、vet、build、通知、全体テスト）を通す | `scripts/verify.sh`。CI は同じ script だけを実行する |
 | schema を変えるときは revision を上げ、配布済み DB からの移行を足す | `internal/core/db_schema_test.go` の `TestOpenDB_OpensReleasedRevision2Database`（`testdata/revision2.sql` は配布済みの形で固定） |
+| 値を取るフラグは空値を「指定なし」として扱わず拒否する | `cmd/somniloq/empty_flag_value_test.go`（各コマンドの FlagSet から全フラグを導く） |

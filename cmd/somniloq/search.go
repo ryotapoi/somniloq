@@ -222,9 +222,11 @@ func buildSearchFilter(fs *flag.FlagSet, f searchFlags, boundary dayBoundary, de
 	if flagWasProvided(fs, "time-mode") && *f.since == "" && *f.until == "" {
 		return filter, mode, fmt.Errorf("--time-mode requires --since or --until")
 	}
-	for _, name := range []string{"since", "until", "imported-since", "day-boundary"} {
+	for _, name := range []string{"since", "until", "imported-since", "day-boundary", "project"} {
 		var value string
 		switch name {
+		case "project":
+			value = *f.project
 		case "since":
 			value = *f.since
 		case "until":
