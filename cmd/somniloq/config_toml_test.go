@@ -539,21 +539,27 @@ func TestLoadConfigMissingSuffixBelowSymlinkParent(t *testing.T) {
 	}
 }
 
-func TestLoadConfigIOErrorClassification(t *testing.T) {
+func TestConfigReadFailureExitsOneAndInvalidConfigExitsTwo(t *testing.T) {
 	dir := t.TempDir()
-	_, err := loadConfig(dir)
-	var ioErr *ConfigIOError
-	if !errors.As(err, &ioErr) {
-		t.Fatalf("directory read should be I/O error: %v", err)
-	}
-	path := writeConfigFixture(t, dir, "db = ''\n")
-	_, err = loadConfig(path)
-	if errors.As(err, &ioErr) {
-		t.Fatalf("validation should be input error: %v", err)
-	}
-	_, err = loadConfig(filepath.Join(dir, "missing.toml"))
-	if errors.As(err, &ioErr) {
-		t.Fatalf("missing config should be input error: %v", err)
+	invalid := writeConfigFixture(t, dir, "db = ''\n")
+	for _, tt := range []struct {
+		name   string
+		config string
+		want   int
+	}{
+		{"unreadable directory", dir, 1},
+		{"invalid settings", invalid, 2},
+		{"missing file", filepath.Join(dir, "missing.toml"), 2},
+	} {
+		for _, args := range [][]string{{"import", "--yes"}, {"show", "x"}, {"search", "x"}, {"projects"}} {
+			t.Run(tt.name+"/"+args[0], func(t *testing.T) {
+				var out, errOut bytes.Buffer
+				code, err := runCommand(append([]string{"--config", tt.config}, args...), strings.NewReader(""), &out, &errOut, false)
+				if code != tt.want || err == nil || out.Len() != 0 {
+					t.Fatalf("code=%d err=%v stdout=%q, want code %d with an error and no stdout", code, err, out.String(), tt.want)
+				}
+			})
+		}
 	}
 }
 
