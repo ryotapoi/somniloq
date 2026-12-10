@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -185,5 +187,38 @@ func TestSearchTimeParsingAndBoundaryOverride(t *testing.T) {
 		if err != nil || filter.Since != c.since || filter.Until != c.until {
 			t.Fatal(filter, err)
 		}
+	}
+}
+
+func TestSearchInputPathIsRelativeToConfigDirectory(t *testing.T) {
+	dir := canonicalTestPath(t, t.TempDir())
+	root := filepath.Join(dir, "logs")
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	rollout := `{"type":"session_meta","timestamp":"2026-10-01T00:00:00Z","payload":{"id":"s","timestamp":"2026-10-01T00:00:00Z","cwd":"/p"}}` + "\n" +
+		`{"type":"response_item","timestamp":"2026-10-01T00:01:00Z","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}}` + "\n"
+	if err := os.WriteFile(filepath.Join(root, "rollout-s.jsonl"), []byte(rollout), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := core.OpenDB(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	if r, err := core.Import(db, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceCodex, Root: root}}}); err != nil || len(r.Errors) > 0 {
+		t.Fatalf("import %v %+v", err, r)
+	}
+	var out, errOut bytes.Buffer
+	code, err := searchCmd([]string{"--input", "logs", "--format", "json"}, staticDB(db), config{Path: filepath.Join(dir, "config.toml")}, &out, &errOut)
+	if code != 0 || err != nil {
+		t.Fatalf("code=%d err=%v stderr=%s", code, err, errOut.String())
+	}
+	var page struct{ Items []core.SearchGroup }
+	if err := json.Unmarshal(out.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 || page.Items[0].Input == nil || *page.Items[0].Input != root {
+		t.Fatalf("search --input logs from %s = %+v, want the group under %s", dir, page.Items, root)
 	}
 }
