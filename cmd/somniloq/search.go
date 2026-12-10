@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/ryotapoi/somniloq/internal/core"
-	"github.com/ryotapoi/somniloq/internal/ingest"
 )
 
 const searchUsageLine = "somniloq search [--config NAME_OR_PATH] [--session <REF>] [--input PATH...] [--source SOURCE...] [--project TEXT] [--since <time>] [--until <time>] [--time-mode active|started|last|overlap] [--imported-since <RFC3339>] [--day-boundary <HH:MM>] [--limit <n>] [--offset <n>] [--format tsv|json] [-e PATTERN...] [-F] [--all] [PATTERN]"
@@ -104,7 +103,7 @@ func searchCandidateFilter(f searchFlags, cfg config) (core.SearchCandidates, er
 		c.Inputs = append(c.Inputs, p)
 	}
 	for _, name := range *f.sources {
-		source, ok := ingest.ParseCLIName(name)
+		source, ok := core.ParseSourceCLIName(name)
 		if !ok {
 			return c, fmt.Errorf("invalid --source %q (want %s)", name, sentenceList(sourceCLINames()))
 		}

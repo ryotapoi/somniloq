@@ -12,6 +12,10 @@ const (
 
 var Sources = ingest.Sources
 
+func ParseSourceCLIName(name string) (Source, bool) {
+	return ingest.ParseCLIName(name)
+}
+
 type ImportState = ingest.ImportState
 type NormalizedMessage = ingest.NormalizedMessage
 type SessionMeta = ingest.SessionMeta
