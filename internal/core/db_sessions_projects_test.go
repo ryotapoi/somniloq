@@ -127,6 +127,7 @@ func TestListSessions_ProjectFilter_LiteralMetacharacters(t *testing.T) {
 		{Source: SourceClaudeCode, SessionID: "escape", RepoPath: `/Users/test/path\segment`, StartedAt: "2026-03-28T10:01:00Z"},
 		{Source: SourceClaudeCode, SessionID: "combined", RepoPath: `/Users/test/mix%_\`, StartedAt: "2026-03-28T10:02:00Z"},
 		{Source: SourceClaudeCode, SessionID: "false", RepoPath: "/Users/test/rateX100anything", StartedAt: "2026-03-28T10:03:00Z"},
+		{Source: SourceClaudeCode, SessionID: "underscore", RepoPath: "/Users/test/rateX100%", StartedAt: "2026-03-28T10:04:00Z"},
 	} {
 		must(t, db.UpsertSession(testInput(t, db, session.Source), session, "2026-03-28T15:00:00Z"))
 	}
