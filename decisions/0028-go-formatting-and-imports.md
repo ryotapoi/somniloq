@@ -1,5 +1,6 @@
 ---
-status: current
+status: superseded
+superseded_by: 0030-go-formatting-and-imports-gate.md
 ---
 
 # ADR 0028　Go の整形と import 整理

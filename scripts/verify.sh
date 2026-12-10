@@ -7,8 +7,8 @@ step() {
     printf '==> %s\n' "$*"
 }
 
-step gofmt -l
-unformatted="$(find . -path './.tmp' -type d -prune -o -name '*.go' -type f -print0 | xargs -0 gofmt -l)"
+step goimports -l
+unformatted="$(find . -path './.tmp' -type d -prune -o -name '*.go' -type f -print0 | xargs -0 go run golang.org/x/tools/cmd/goimports@v0.43.0 -l)"
 if [[ -n "$unformatted" ]]; then
     printf '%s\n' "$unformatted"
     printf 'run goimports -w on the files above\n' >&2
