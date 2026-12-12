@@ -3,17 +3,18 @@ package main
 import (
 	"bufio"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"io"
 	"os"
+	"strconv"
 	"strings"
+
+	"github.com/ryotapoi/somniloq/internal/conventions"
 )
 
 type source struct {
-	text  strings.Builder
-	lines int
+	text    strings.Builder
+	lines   int
+	changed map[int]bool
 }
 
 func (s *source) appendLine(line string) {
@@ -22,45 +23,23 @@ func (s *source) appendLine(line string) {
 	s.lines++
 }
 
-func (s *source) exceptionLines() map[int]bool {
-	lines := make(map[int]bool)
-	positions := token.NewFileSet()
-	file, _ := parser.ParseFile(positions, "", s.text.String(), parser.ParseComments|parser.SkipObjectResolution)
-	if file == nil {
-		return lines
+func (s *source) appendChange(line string) {
+	s.appendLine(line)
+	if s.changed == nil {
+		s.changed = make(map[int]bool)
 	}
-	for _, group := range file.Comments {
-		for _, comment := range group.List {
-			text, ok := strings.CutPrefix(comment.Text, "//")
-			if !ok {
-				continue
-			}
-			body := strings.TrimLeft(text, "/ ")
-			if body == "nolint" || strings.HasPrefix(body, "nolint:") || strings.HasPrefix(body, "nolint ") {
-				lines[positions.PositionFor(comment.Pos(), false).Line] = true
-			}
+	s.changed[s.lines] = true
+}
+
+func (s *source) exceptionLines(root, path string) (map[int]bool, error) {
+	if strings.HasPrefix(path, `"`) {
+		decoded, err := strconv.Unquote(path)
+		if err != nil {
+			return nil, err
 		}
+		path = decoded
 	}
-	ast.Inspect(file, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		selector, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok {
-			return true
-		}
-		receiver, ok := selector.X.(*ast.Ident)
-		if !ok || receiver.Name != "t" {
-			return true
-		}
-		switch selector.Sel.Name {
-		case "Skip", "Skipf", "SkipNow":
-			lines[positions.PositionFor(call.Pos(), false).Line] = true
-		}
-		return true
-	})
-	return lines
+	return conventions.ExceptionLines(root, path, s.text.String(), s.changed)
 }
 
 type changedLine struct {
@@ -74,11 +53,18 @@ type fileDiff struct {
 	changes       []changedLine
 }
 
-func (diff *fileDiff) writeExceptions(out io.Writer) {
+func (diff *fileDiff) writeExceptions(oldRoot string, out io.Writer) error {
 	if len(diff.changes) == 0 {
-		return
+		return nil
 	}
-	oldExceptions, newExceptions := diff.before.exceptionLines(), diff.after.exceptionLines()
+	oldExceptions, err := diff.before.exceptionLines(oldRoot, diff.oldPath)
+	if err != nil {
+		return fmt.Errorf("%s (before): %w", diff.path, err)
+	}
+	newExceptions, err := diff.after.exceptionLines(".", diff.path)
+	if err != nil {
+		return fmt.Errorf("%s (after): %w", diff.path, err)
+	}
 	printedPath := false
 	for _, change := range diff.changes {
 		exceptionLines := newExceptions
@@ -94,6 +80,7 @@ func (diff *fileDiff) writeExceptions(out io.Writer) {
 		}
 		fmt.Fprintln(out, change.text)
 	}
+	return nil
 }
 
 func diffPath(header string) string {
@@ -104,7 +91,7 @@ func diffPath(header string) string {
 	return path[2:]
 }
 
-func reportExceptions(patch io.Reader, out io.Writer) error {
+func reportExceptions(oldRoot string, patch io.Reader, out io.Writer) error {
 	reader := bufio.NewReader(patch)
 	var diff fileDiff
 	inHunk := false
@@ -116,7 +103,9 @@ func reportExceptions(patch io.Reader, out io.Writer) error {
 		line = strings.TrimSuffix(line, "\n")
 		switch {
 		case strings.HasPrefix(line, "diff --git "):
-			diff.writeExceptions(out)
+			if err := diff.writeExceptions(oldRoot, out); err != nil {
+				return err
+			}
 			diff = fileDiff{}
 			inHunk = false
 		case strings.HasPrefix(line, "@@ "):
@@ -131,22 +120,25 @@ func reportExceptions(patch io.Reader, out io.Writer) error {
 			diff.before.appendLine(line[1:])
 			diff.after.appendLine(line[1:])
 		case inHunk && strings.HasPrefix(line, "-"):
-			diff.before.appendLine(line[1:])
+			diff.before.appendChange(line[1:])
 			diff.changes = append(diff.changes, changedLine{line, diff.before.lines})
 		case inHunk && strings.HasPrefix(line, "+"):
-			diff.after.appendLine(line[1:])
+			diff.after.appendChange(line[1:])
 			diff.changes = append(diff.changes, changedLine{line, diff.after.lines})
 		}
 		if err == io.EOF {
-			diff.writeExceptions(out)
-			return nil
+			return diff.writeExceptions(oldRoot, out)
 		}
 	}
 }
 
 func main() {
+	if len(os.Args) != 2 {
+		fmt.Fprintln(os.Stderr, "usage: skipdiff <baseline directory>")
+		os.Exit(2)
+	}
 	out := bufio.NewWriter(os.Stdout)
-	err := reportExceptions(os.Stdin, out)
+	err := reportExceptions(os.Args[1], os.Stdin, out)
 	if err == nil {
 		err = out.Flush()
 	}

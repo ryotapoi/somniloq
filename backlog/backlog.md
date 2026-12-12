@@ -27,7 +27,7 @@
   - `scripts/human-review.sh` が、`//nolint` の増減を Exceptions 節に、`.golangci.yml` と `tools/` の変更を Checks 節に出す。
   - ADR 0030 と、`docs/enforced-rules.md` の `（ADR 0030）` の注記が消えている。superseded を挟まずに消す（利用者、2026-12-12）。
 
-- [ ] source を読む検査を型付きにし、違反の例で効くことを示す
+- [x] source を読む検査を型付きにし、違反の例で効くことを示す
 
   設計の横断 C。名前ではなく型で判定し、抜け道を塞ぐ。後の段の検査の土台になる。
 

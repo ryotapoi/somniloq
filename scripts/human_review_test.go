@@ -4,6 +4,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -34,12 +36,39 @@ func TestHumanReview(t *testing.T) {
 		}
 	}
 
-	for _, path := range []string{"human-review.sh", "internal/skipdiff/main.go"} {
-		content, err := os.ReadFile(path)
+	copyFile := func(from, to string) {
+		t.Helper()
+		content, err := os.ReadFile(from)
 		if err != nil {
 			t.Fatal(err)
 		}
-		write(filepath.Join("scripts", path), string(content))
+		write(to, string(content))
+	}
+	for _, path := range []string{"human-review.sh", "internal/skipdiff/main.go"} {
+		copyFile(path, filepath.Join("scripts", path))
+	}
+	const conventions = "../internal/conventions"
+	conventionSources, err := filepath.Glob(filepath.Join(conventions, "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range conventionSources {
+		if !strings.HasSuffix(path, "_test.go") {
+			copyFile(path, filepath.Join("internal/conventions", filepath.Base(path)))
+		}
+	}
+	otherOS := "linux"
+	if runtime.GOOS == otherOS {
+		otherOS = "darwin"
+	}
+	platformTest := "pkg/platform_" + otherOS + "_test.go"
+	copySkipFixtures := func(version string) {
+		t.Helper()
+		fixtures := filepath.Join(conventions, "testdata/violations/skip", version)
+		for _, name := range []string{"integration_test.go", "skips_test.go", "suite.go", "tagged_suite.go", "unit_test.go"} {
+			copyFile(filepath.Join(fixtures, name), filepath.Join("pkg", name))
+		}
+		copyFile(filepath.Join(fixtures, "platform_test.go"), platformTest)
 	}
 	scriptPath := filepath.Join(repo, "scripts", "human-review.sh")
 	if err := os.Chmod(scriptPath, 0o755); err != nil {
@@ -47,7 +76,7 @@ func TestHumanReview(t *testing.T) {
 	}
 
 	git("init", "-q")
-	write("go.mod", "module example.com/old\n")
+	write("go.mod", "module github.com/ryotapoi/somniloq\n\ngo 1.18\n")
 	write(".golangci.yml", "version: '2'\n")
 	write("tools/go.mod", "module example.com/old/tools\n")
 	write("tools/old", "tool metadata\n")
@@ -57,9 +86,8 @@ func TestHumanReview(t *testing.T) {
 	write("pkg/shared_test.go", "package pkg\nvar shared = 1\n")
 	write("pkg/current_test.go", "package pkg\nvar current = 1\n")
 	write("pkg/unlisted_test.go", "package pkg\nvar unlisted = 1\n")
-	write("pkg/skips_test.go", "package pkg\n\nfunc TestSkip(t any) {\nt.Skip(\"old\")\nt.Skipper()\n}\n"+
-		"var raw = `\nt.Skip(\"raw old\")\n`\nvar quoted = \"t.Skip()\"\n// t.Skip(\"comment\")\n")
-	write("pkg/deleted file_test.go", "package pkg\n\nfunc TestDeleted(t any) {\nt.SkipNow()\n}\n")
+	copySkipFixtures("before")
+	write("pkg/deleted file_test.go", "package pkg\n\nimport \"testing\"\n\nfunc exerciseDeleted(b *testing.B) {\nb.SkipNow()\n}\n")
 	write("pkg/suppressions.go", "package pkg\n\n//nolint:staticcheck // Old reason.\nvar changed = 1\n"+
 		"var removed = 1 //nolint:staticcheck // Removed exception.\n"+
 		"var directiveRaw = `\n//nolint:staticcheck // Old raw string.\n`\n"+
@@ -81,7 +109,7 @@ func TestHumanReview(t *testing.T) {
 		t.Fatalf("unchanged report: %v\n%s", err, out)
 	}
 
-	write("go.mod", "module example.com/current\n")
+	write("go.mod", "module github.com/ryotapoi/somniloq\n\ngo 1.18\n\n// Current module metadata.\n")
 	write(".golangci.yml", "version: '2'\nlinters: {}\n")
 	write("tools/go.mod", "module example.com/current/tools\n")
 	write("tools/go.sum", "tool checksums\n")
@@ -94,8 +122,7 @@ func TestHumanReview(t *testing.T) {
 	write("pkg/shared_test.go", "package pkg\nvar shared = 2\n")
 	write("pkg/current_test.go", "package pkg\nvar current = 2\n")
 	write("pkg/unlisted_test.go", "package pkg\nvar unlisted = 2\n")
-	write("pkg/skips_test.go", "package pkg\n\nfunc TestSkip(t any) {\nt.Skipf(\"new\")\nt.SkipNow()\nt.SkipDifferent()\n}\n"+
-		"var raw = `\nt.SkipNow()\n`\nvar quoted = \"t.SkipNow()\"\n// t.SkipNow()\n")
+	copySkipFixtures("after")
 	write("pkg/suppressions.go", "package pkg\n\n//nolint:staticcheck // New reason.\nvar changed = 1\n"+
 		"var removed = 1\nvar added = 1 //nolint:staticcheck // Added exception.\n"+
 		"var directiveRaw = `\n//nolint:staticcheck // New raw string.\n`\n"+
@@ -112,7 +139,7 @@ func TestHumanReview(t *testing.T) {
 	git("add", ".agents", ".github", "examples/skills/new.md", "fixtures", "new", "scripts", "specs", "testdata", "tools/go.sum")
 	write("untracked/ignored.go", "package untracked\n")
 
-	const want = `Surfaces
+	want := `Surfaces
 A	examples/skills/new.md
 D	examples/skills/old.md
 A	fixtures/output.golden
@@ -136,20 +163,39 @@ A	tools/go.sum
 D	tools/old
 Exceptions
 pkg/deleted file_test.go
--t.SkipNow()
+-b.SkipNow()
+pkg/integration_test.go
+-	s.T().Skip("old integration fixture")
++	s.T().Skip("requires integration fixture")
+` + platformTest + `
+-	t.Skip("old platform fixture")
++	t.Skip("requires platform fixture")
 pkg/skips_test.go
--t.Skip("old")
-+t.Skipf("new")
-+t.SkipNow()
+-	tb.Skip("old")
+-	suite.T().Skip("removed")
++	tb.Skipf("new")
++	b.SkipNow()
 pkg/suppressions.go
 -//nolint:staticcheck // Old reason.
 +//nolint:staticcheck // New reason.
 -var removed = 1 //nolint:staticcheck // Removed exception.
 +var added = 1 //nolint:staticcheck // Added exception.
+pkg/unit_test.go
++	t.Skip("requires unit fixture")
 `
-	out, err := exec.Command(scriptPath, "previous").CombinedOutput()
-	if err != nil || string(out) != want {
-		t.Fatalf("human-review previous: %v\ngot:\n%s\nwant:\n%s", err, out, want)
+	for name, flags := range map[string]string{
+		"default":       "",
+		"explicit tags": "-tags=integration",
+		"other flags":   "-tags=integration,unrelated -mod=readonly",
+	} {
+		t.Run(name, func(t *testing.T) {
+			cmd := exec.Command(scriptPath, "previous")
+			cmd.Env = append(cmd.Environ(), "GOFLAGS="+flags)
+			out, err := cmd.CombinedOutput()
+			if err != nil || string(out) != want {
+				t.Fatalf("human-review previous: %v\ngot:\n%s\nwant:\n%s", err, out, want)
+			}
+			t.Logf("%s", out)
+		})
 	}
-	t.Logf("%s", out)
 }

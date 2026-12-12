@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/somniloq/internal/conventions"
 	"github.com/ryotapoi/somniloq/internal/testutil"
 )
 
@@ -21,8 +22,12 @@ func TestJSONOutputGolden(t *testing.T) {
 		"writeSearchDetailJSON": "search (detail)",
 	}
 	lines := make(map[string]bool)
-	for _, arg := range outputArguments(t, surfaces, 1, "writeJSON", "writeSearchDetailJSON") {
-		collectJSONType(t, lines, arg.surface+" $", arg.typ, nil)
+	args, err := conventions.OutputArguments(".", surfaces, 1, "writeJSON", "writeSearchDetailJSON")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, arg := range args {
+		collectJSONType(t, lines, arg.Surface+" $", arg.Type, nil)
 	}
 	if !t.Failed() {
 		got := strings.Join(slices.Sorted(maps.Keys(lines)), "\n") + "\n"

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ryotapoi/somniloq/internal/conventions"
 	"github.com/ryotapoi/somniloq/internal/testutil"
 )
 
@@ -18,16 +19,20 @@ func TestTSVOutputGolden(t *testing.T) {
 		"writeShowTSV":         "show",
 	}
 	var lines []string
-	for _, arg := range outputArguments(t, surfaces, 2, "writePageTSVHeader") {
-		literal, ok := arg.expr.(*ast.BasicLit)
+	args, err := conventions.OutputArguments(".", surfaces, 2, "writePageTSVHeader")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, arg := range args {
+		literal, ok := arg.Expr.(*ast.BasicLit)
 		if !ok || literal.Kind != token.STRING {
-			t.Fatalf("%s: %s TSV header must be a string literal", arg.pos, arg.surface)
+			t.Fatalf("%s: %s TSV header must be a string literal", arg.Pos, arg.Surface)
 		}
 		header, err := strconv.Unquote(literal.Value)
 		if err != nil {
 			t.Fatal(err)
 		}
-		lines = append(lines, arg.surface+"\t"+header)
+		lines = append(lines, arg.Surface+"\t"+header)
 	}
 	if !t.Failed() {
 		slices.Sort(lines)
