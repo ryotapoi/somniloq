@@ -50,7 +50,7 @@
 
   完了条件: `ingest.ImportTransaction` の method の集合が golden で固定されている。adapter が自前で行を読まない検査がある。ADR 0008 が消えている。
 
-- [ ] source の性質を表にする
+- [x] source の性質を表にする
 
   設計の 4.1 の段 5（案 5）。
 

@@ -169,7 +169,6 @@ func writeCodexOwner(writer importWriter, inputID int64, root string, g *codex.G
 		return nil, err
 	}
 	defer t.Rollback()
-	t.allowCyclicParents = true
 	retained, err := retainMissingCodexRecords(t, root, g)
 	if err != nil {
 		return err, nil
@@ -276,7 +275,6 @@ func replaceCodexInput(writer importWriter, inputID int64, root string, snapshot
 		result.FilesFailed = result.FilesScanned
 		return result, err
 	}
-	t.allowCyclicParents = true
 	var diagnostics codexImportDiagnostics
 rebuild:
 	for _, prepared := range snapshot.owners {

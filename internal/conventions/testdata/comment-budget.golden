@@ -53,6 +53,6 @@ internal/core/session_relations_test.go	1
 internal/ingest/claudecode/snapshot.go	9
 internal/ingest/codex/group.go	8
 internal/ingest/cursoragent/jsonl.go	1
-internal/ingest/ingest.go	16
+internal/ingest/ingest.go	14
 internal/ingest/process.go	37
 internal/ingest/snapshot_diagnostics.go	1

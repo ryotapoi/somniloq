@@ -67,3 +67,30 @@ func TestClaudeREFStrictChildIdentity(t *testing.T) {
 		}
 	}
 }
+
+func TestREFIdentityPartCountsBySource(t *testing.T) {
+	for _, test := range []struct {
+		source       Source
+		acceptsChild bool
+	}{
+		{SourceClaudeCode, true},
+		{SourceCodex, false},
+		{SourceCursorAgent, false},
+	} {
+		key := InputKey(test.source, "/root")
+		for _, identity := range []struct {
+			json  string
+			valid bool
+		}{
+			{`[]`, false},
+			{`["root"]`, true},
+			{`["root","child"]`, test.acceptsChild},
+			{`["root","child","grandchild"]`, false},
+		} {
+			ref := IdentityREF(key, test.source, identity.json)
+			if _, _, _, err := parseREF(ref); (err == nil) != identity.valid {
+				t.Errorf("parse %s identity %s: got %v, valid = %t", test.source, identity.json, err, identity.valid)
+			}
+		}
+	}
+}

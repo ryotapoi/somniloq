@@ -18,14 +18,13 @@ func (w importWriter) begin(inputID int64) (importTx, error) {
 }
 
 type importTx struct {
-	tx                 *writeTx
-	inputID            int64
-	importedAt         string
-	allowCyclicParents bool
+	tx         *writeTx
+	inputID    int64
+	importedAt string
 }
 
 func (t importTx) UpsertSession(meta ingest.SessionMeta) error {
-	return upsertSession(t.tx, t.inputID, meta, t.importedAt, t.allowCyclicParents)
+	return upsertSession(t.tx, t.inputID, meta, t.importedAt)
 }
 
 func (t importTx) InsertMessage(msg ingest.NormalizedMessage) error {
@@ -71,7 +70,7 @@ func (t importTx) Rollback() error {
 	return t.tx.Rollback()
 }
 
-func upsertSession(e execer, inputID int64, meta SessionMeta, importedAt string, allowCyclicParents bool) error {
+func upsertSession(e execer, inputID int64, meta SessionMeta, importedAt string) error {
 	identity := meta.Identity
 	if identity == "" {
 		identity = rootIdentity(meta.SessionID)
@@ -80,7 +79,7 @@ func upsertSession(e execer, inputID int64, meta SessionMeta, importedAt string,
 	if parentIdentity == "" && meta.ParentSessionID != "" {
 		parentIdentity = rootIdentity(meta.ParentSessionID)
 	}
-	if parentIdentity != "" && !allowCyclicParents {
+	if parentIdentity != "" && !meta.Source.AllowsCyclicParents() {
 		if parentIdentity == identity {
 			return fmt.Errorf("session %q cannot parent itself", meta.SessionID)
 		}

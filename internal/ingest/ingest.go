@@ -6,31 +6,6 @@ import (
 	"strings"
 )
 
-type Source string
-
-const (
-	SourceClaudeCode  Source = "claude_code"
-	SourceCodex       Source = "codex"
-	SourceCursorAgent Source = "cursor_agent"
-)
-
-// Sources lists every supported source in display order.
-var Sources = []Source{SourceClaudeCode, SourceCodex, SourceCursorAgent}
-
-// CLIName is the spelling used in configuration files and --source flags.
-func (s Source) CLIName() string {
-	return strings.ReplaceAll(string(s), "_", "-")
-}
-
-func ParseCLIName(name string) (Source, bool) {
-	for _, source := range Sources {
-		if source.CLIName() == name {
-			return source, true
-		}
-	}
-	return "", false
-}
-
 type ImportState struct {
 	JSONLPath   string
 	Source      Source

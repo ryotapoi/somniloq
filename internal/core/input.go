@@ -136,8 +136,8 @@ func parseREF(ref string) (key string, source Source, sessionID string, err erro
 	if decodeErr != nil || hex.EncodeToString(decoded) != parts[1] {
 		return invalid()
 	}
-	source = Source(parts[2])
-	if !validSource(source) {
+	source, ok := ingest.ParseSourceID(parts[2])
+	if !ok {
 		return invalid()
 	}
 	data, decodeErr := base64.RawURLEncoding.DecodeString(parts[3])
@@ -145,7 +145,7 @@ func parseREF(ref string) (key string, source Source, sessionID string, err erro
 		return invalid()
 	}
 	var identity []string
-	if json.Unmarshal(data, &identity) != nil || (len(identity) != 1 && (source != SourceClaudeCode || len(identity) != 2)) || identity[0] == "" || (len(identity) == 2 && identity[1] == "") {
+	if json.Unmarshal(data, &identity) != nil || !source.AcceptsIdentityParts(len(identity)) || slices.Contains(identity, "") {
 		return invalid()
 	}
 	if IdentityREF(parts[1], source, ingest.Identity(identity...)) != ref {

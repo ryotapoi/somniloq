@@ -128,7 +128,7 @@ func (d *Snapshot) searchOwners() ([]searchOwner, error) {
 	owners := []searchOwner{}
 	for rows.Next() {
 		var s searchOwner
-		if err := rows.Scan(&s.InputID, &s.InputKey, &s.Source, &s.Identity, &s.SessionID, &s.ParentIdentity, &s.RootIdentity, &s.input, &s.project, &s.title, &s.imported); err != nil {
+		if err := rows.Scan(&s.InputID, &s.InputKey, storedSource{&s.Source}, &s.Identity, &s.SessionID, &s.ParentIdentity, &s.RootIdentity, &s.input, &s.project, &s.title, &s.imported); err != nil {
 			return nil, err
 		}
 		s.REF = IdentityREF(s.InputKey, s.Source, s.Identity)
@@ -237,7 +237,7 @@ func (d *Snapshot) activeCandidateRefs(candidates []searchCandidate, filter Sess
 	for rows.Next() {
 		var key, id string
 		var source Source
-		if err := rows.Scan(&key, &source, &id); err != nil {
+		if err := rows.Scan(&key, storedSource{&source}, &id); err != nil {
 			return nil, err
 		}
 		active[IdentityREF(key, source, id)] = true

@@ -27,6 +27,7 @@
 | Codex は `message`（user / assistant）を本文に保存し、Claude Code は会話の `text` block を保存する | `TestCodexImportStoresOnlyUserAndAssistantMessages`、`TestClaudeImportStoresOnlyConversationText` |
 | 設定ファイルの読み取り失敗は終了 1、設定の誤りと欠落は終了 2 | `cmd/somniloq/config_toml_test.go` の `TestConfigReadFailureExitsOneAndInvalidConfigExitsTwo` |
 | source の CLI 名と内部名は `ingest.Sources` と `CLIName` / `ParseCLIName` から導き、一覧を手で写さない。source を足すと設定、import、search、help、`config init`、schema がそれを受け付ける | `cmd/somniloq/source_names_test.go`、`internal/core/db_schema_test.go` の `TestSchemaAcceptsEverySource` |
+| source の性質は ingest の順序付きの表から導く。本番では Source と定数を比較せず、Source と ImportSource は検証済みの parser で解釈する | `internal/ingest/testdata/source-traits.golden`、`TestSourceTraitsGolden`、`TestSourceTraitsUse` と違反 fixture |
 | 依存は cmd → core → ingest。本番の cmd は ingest や SQL を直接使わず、ingest はテストも含め core や SQL に依存しない | `.golangci.yml` の depguard と `TestDependencyViolations` |
 | ingest の本番コードはログを読み、ファイルの書き込みは cmd または core に置く | `.golangci.yml` の型情報を使う forbidigo と `TestDependencyViolations` |
 | Claude Code・Codex・Cursor Agent の本番 adapter は共有 ingest で物理行を読む | `.golangci.yml` の型情報を使う forbidigo と `TestDependencyViolations` |

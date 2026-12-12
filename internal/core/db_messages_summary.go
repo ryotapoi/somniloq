@@ -12,7 +12,15 @@ import (
 	"modernc.org/sqlite"
 )
 
-const ownerBodyCondition = `m.membership = 'body' AND (m.source IN ('codex', 'claude_code') OR COALESCE(m.is_sidechain, 0) = 0)`
+var ownerBodyCondition = func() string {
+	var sources []string
+	for _, source := range Sources {
+		if source.CountsSidechainBody() {
+			sources = append(sources, "'"+strings.ReplaceAll(string(source), "'", "''")+"'")
+		}
+	}
+	return `m.membership = 'body' AND (m.source IN (` + strings.Join(sources, ", ") + `) OR COALESCE(m.is_sidechain, 0) = 0)`
+}()
 
 func init() {
 	sqlite.MustRegisterDeterministicScalarFunction("rfc3339_instant_key", 1, func(_ *sqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
@@ -60,7 +68,8 @@ type MessageFilter struct {
 	Since, Until         *time.Time
 }
 
-const sessionMessagesSQL = ` FROM messages m WHERE input_id=? AND source=? AND identity=? AND ` + ownerBodyCondition
+var sessionMessagesSQL = ` FROM messages m WHERE input_id=? AND source=? AND identity=? AND ` + ownerBodyCondition
+
 const messageOrderSQL = ` ORDER BY CASE WHEN number > 0 THEN 0 ELSE 1 END, number, rowid`
 
 func messageFilterSQL(filter MessageFilter) (string, []any) {

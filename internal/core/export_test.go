@@ -1,7 +1,7 @@
 package core
 
 func (d *DB) UpsertSession(inputID int64, meta SessionMeta, importedAt string) error {
-	return upsertSession(d.db, inputID, meta, importedAt, false)
+	return upsertSession(d.db, inputID, meta, importedAt)
 }
 
 func (d *DB) InsertMessage(inputID int64, msg NormalizedMessage) error {

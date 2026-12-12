@@ -187,8 +187,8 @@ func writeImportDiagnostic(out io.Writer, diagnostic error) error {
 }
 
 func parseImportSource(value string) (core.ImportSource, error) {
-	source := core.ImportSource(value)
-	if !source.Valid() {
+	source, ok := core.ParseImportSource(value)
+	if !ok {
 		return "", fmt.Errorf("invalid --source %q (want %s)", value, sentenceList(core.ImportSourceChoices()))
 	}
 	return source, nil

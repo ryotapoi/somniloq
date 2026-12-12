@@ -144,11 +144,19 @@ func ImportSourceChoices() []string {
 
 // Valid reports whether s is ImportSourceAll or the CLI name of a source.
 func (s ImportSource) Valid() bool {
-	if s == ImportSourceAll {
-		return true
+	_, ok := ParseImportSource(string(s))
+	return ok
+}
+
+func ParseImportSource(name string) (ImportSource, bool) {
+	if name == string(ImportSourceAll) {
+		return ImportSourceAll, true
 	}
-	source, ok := ingest.ParseCLIName(string(s))
-	return ok && importRunners[source] != nil
+	source, ok := ingest.ParseCLIName(name)
+	if !ok || importRunners[source] == nil {
+		return "", false
+	}
+	return ImportSource(source.CLIName()), true
 }
 
 func (r *ImportResult) add(other *ImportResult) {

@@ -31,9 +31,6 @@ func TestCanonicalStorageParentAndBodyBoundary(t *testing.T) {
 	if got := readChild(); got.ParentREF != root.REF {
 		t.Fatalf("same-input parent not resolved: %+v", got)
 	}
-	if err := db.UpsertSession(inputA, SessionMeta{Source: SourceCodex, SessionID: "root", ParentSessionID: "child"}, "imported"); err == nil {
-		t.Fatal("cycle was accepted")
-	}
 
 	for _, msg := range []NormalizedMessage{
 		{Source: SourceCodex, SessionID: "child", UUID: "context", Role: "user", Content: "inherited", Blocks: []string{"inherited"}, Membership: "context"},

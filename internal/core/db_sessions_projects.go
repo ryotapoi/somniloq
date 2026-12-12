@@ -37,7 +37,7 @@ type SessionFilter struct {
 // Keep these selected columns in the same order as scanSessionRow.
 const sessionMetadataColumns = `
  SELECT s.input_id, i.input_key, s.source, s.session_id, s.identity, s.root_identity, s.parent_session_id, s.parent_identity,
- COALESCE(p.source, ''), COALESCE(p.identity, ''), COALESCE(r.source, ''), COALESCE(r.identity, ''), COALESCE(s.cwd, ''), COALESCE(s.repo_path, ''),
+ COALESCE(p.identity, ''), COALESCE(r.identity, ''), COALESCE(s.cwd, ''), COALESCE(s.repo_path, ''),
  COALESCE(s.started_at, ''), COALESCE(s.ended_at, ''), COALESCE(s.custom_title, '')`
 
 const sessionMetadataFrom = `
@@ -49,7 +49,7 @@ const sessionMetadataFrom = `
 // Metadata reads omit body aggregates; zero placeholders preserve the scanner.
 const sessionMetadataSelect = sessionMetadataColumns + `, 0, 0` + sessionMetadataFrom
 
-const sessionRowSelect = sessionMetadataColumns + `,
+var sessionRowSelect = sessionMetadataColumns + `,
  COUNT(m.uuid) FILTER (WHERE ` + ownerBodyCondition + `),
  COALESCE(SUM(OCTET_LENGTH(m.content)) FILTER (WHERE ` + ownerBodyCondition + `), 0)` + sessionMetadataFrom + `
  LEFT JOIN messages m ON s.input_id=m.input_id AND s.source=m.source AND s.identity=m.identity`
@@ -62,19 +62,17 @@ type rowScanner interface {
 
 func scanSessionRow(row rowScanner) (SessionRow, error) {
 	var r SessionRow
-	var parentSource, parentIdentity, rootSource, rootID string
+	var parentIdentity, rootID string
 	if err := row.Scan(
 		&r.InputID,
 		&r.InputKey,
-		&r.Source,
+		storedSource{&r.Source},
 		&r.SessionID,
 		&r.Identity,
 		&r.RootIdentity,
 		&r.ParentSessionID,
 		&r.ParentIdentity,
-		&parentSource,
 		&parentIdentity,
-		&rootSource,
 		&rootID,
 		&r.CWD,
 		&r.RepoPath,
@@ -88,10 +86,10 @@ func scanSessionRow(row rowScanner) (SessionRow, error) {
 	}
 	r.REF = IdentityREF(r.InputKey, r.Source, r.Identity)
 	if parentIdentity != "" {
-		r.ParentREF = IdentityREF(r.InputKey, Source(parentSource), parentIdentity)
+		r.ParentREF = IdentityREF(r.InputKey, r.Source, parentIdentity)
 	}
 	if rootID != "" {
-		r.RootREF = IdentityREF(r.InputKey, Source(rootSource), rootID)
+		r.RootREF = IdentityREF(r.InputKey, r.Source, rootID)
 	}
 	return r, nil
 }

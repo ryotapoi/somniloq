@@ -3,6 +3,8 @@ package core
 import (
 	"fmt"
 	"sort"
+
+	"github.com/ryotapoi/somniloq/internal/ingest"
 )
 
 // SessionResolution separates grouping membership from confirmed descendants.
@@ -44,7 +46,7 @@ func (r *SessionResolver) Resolve(ref string, descendants bool) (*SessionResolut
 	if err != nil || self == nil {
 		return nil, err
 	}
-	if self.Source == SourceCursorAgent {
+	if self.Source.ParentRelation() == ingest.ParentUnsupported {
 		self.ParentREF, self.RootREF = "", ""
 		result := &SessionResolution{Self: *self, GroupKey: ref, RepresentativeREF: ref, Members: []SessionRow{*self}}
 		if descendants {
@@ -89,7 +91,7 @@ func buildSessionRelations(sessions []SessionRow) *sessionRelations {
 	g.removeCyclicParents()
 	g.cacheParentGroups()
 	for id, s := range g.byID {
-		if s.Source == SourceClaudeCode {
+		if s.Source.ParentRelation() == ingest.ParentIdentityRoot {
 			group := s.RootIdentity
 			if group == "" {
 				group = id
@@ -142,7 +144,7 @@ func (g *sessionRelations) removeCyclicParents() {
 func (g *sessionRelations) cacheParentGroups() {
 	var path []string
 	for id, s := range g.byID {
-		if s.Source == SourceClaudeCode {
+		if s.Source.ParentRelation() == ingest.ParentIdentityRoot {
 			continue
 		}
 		path = path[:0]
@@ -214,7 +216,7 @@ func resolveSessionGroups(sessions []SessionRow) []*SessionResolution {
 	namespaces := map[sessionNamespace][]SessionRow{}
 	results := []*SessionResolution{}
 	for _, s := range sessions {
-		if s.Source == SourceCursorAgent {
+		if s.Source.ParentRelation() == ingest.ParentUnsupported {
 			root := s
 			results = append(results, &SessionResolution{Self: s, Root: &root, GroupKey: s.REF, RepresentativeREF: s.REF, Members: []SessionRow{s}})
 			continue

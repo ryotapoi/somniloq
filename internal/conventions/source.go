@@ -19,13 +19,14 @@ import (
 )
 
 type listedPackage struct {
-	Dir        string
-	ImportPath string
-	GoFiles    []string
-	Export     string
-	DepOnly    bool
-	ForTest    string
-	ImportMap  map[string]string
+	Dir            string
+	ImportPath     string
+	GoFiles        []string
+	IgnoredGoFiles []string
+	Export         string
+	DepOnly        bool
+	ForTest        string
+	ImportMap      map[string]string
 }
 
 type packageList struct {

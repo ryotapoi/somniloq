@@ -129,7 +129,7 @@ func (d *Snapshot) ReadOccurrenceSearch(scope *SessionResolution, filter Session
 		var body searchBody
 		var key, id string
 		var source Source
-		if err := rows.Scan(&key, &source, &id, &body.role, &body.content, &body.timestamp, &body.number); err != nil {
+		if err := rows.Scan(&key, storedSource{&source}, &id, &body.role, &body.content, &body.timestamp, &body.number); err != nil {
 			return OccurrenceSearch{}, err
 		}
 		body.ref = IdentityREF(key, source, id)
