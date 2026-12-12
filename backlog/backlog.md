@@ -33,11 +33,35 @@
 
   完了条件: source を読む検査（依存の向き、JSON・TSV の出力元、skip の差分）が `go/types` で判定する。`tb.Skip` などの受け手の名前に頼る抜け道と、関数値や selector 経由の呼び出しの抜け道が塞がっている。検査ごとに違反を書いた小さな Go の source があり、検査がそれで落ちることをテストで確かめている。
 
-- [ ] コメントの上限を置き、消してよいコメントを消す
+- [ ] コメントの上限を置く
 
-  設計の横断 B と 1.1 節。消した後に戻らないよう、上限を先に置く。
+  設計の横断 B。消した後に戻らないよう、上限を先に置く。
 
-  完了条件: ファイルごとのコメント行数の上限が `internal/conventions/testdata/comment-budget.golden` にある。超えると落ち、下回ると上限を下げるよう落ちる（`//go:`、生成コードの印、`//nolint` は数えない）。1.1 節の D の分類のコメント（約 204 行）が、分類ごとの commit で消えている。
+  完了条件: ファイルごとのコメント行数の上限が `internal/conventions/testdata/comment-budget.golden` にある。超えると落ち、下回ると上限を下げるよう落ちる（`//go:`、生成コードの印、`//nolint` は数えない）。
+
+- [ ] D1（コードの言い直し）のコメントを消す
+
+  設計の 1.1 節。分類ごとに戻せるよう、この分類だけを 1 commit で消す（利用者、2026-12-12。1 Task = 1 commit のため分類ごとに Task を分けた）。
+
+  完了条件: 1.1 節の D1 のコメント（約 70 行）が消え、`comment-budget.golden` の上限が下がっている。
+
+- [ ] D3（ほかの実体が持つ）のコメントを消す
+
+  設計の 1.1 節。D1 と同じ理由で 1 commit。
+
+  完了条件: 1.1 節の D3 のコメント（約 100 行）が消え、`comment-budget.golden` の上限が下がっている。
+
+- [ ] D4（慣習の doc comment）のコメントを消す
+
+  設計の 1.1 節。D1 と同じ理由で 1 commit。
+
+  完了条件: 1.1 節の D4 のコメント（約 30 行）が消え、`comment-budget.golden` の上限が下がっている。
+
+- [ ] テストの D2（superseded・経緯）のコメントを消す
+
+  設計の 1.1 節。D1 と同じ理由で 1 commit。
+
+  完了条件: 1.1 節の D2 のテストのコメント（約 4 行）が消え、`comment-budget.golden` の上限が下がっている。
 
 - [ ] 依存の向きを lint にし、古い ADR を引く道を塞ぎ、superseded の ADR を消す
 
@@ -48,7 +72,7 @@
   - `CGO_ENABLED=0 go build` と `go mod tidy -diff` が `scripts/verify.sh` にある。
   - サブコマンドの集合（`config` の下位を含む）が golden にある。
   - superseded の ADR を引く文字列を拒否する検査がある。
-  - superseded の ADR 23 件と ADR 0001 が消えている。
+  - superseded の ADR のうち、ADR 0003・0025・0026 を除く 20 件と ADR 0001 が消えている。0003・0025・0026 は、置き換える検査（R39・R40）が入る v0.16.3 の「操作 lock と import の段階を型にし…」で消す（利用者、2026-12-12）。
 
 ### v0.16.3 ADR・コメント削減の型と境界
 
@@ -71,6 +95,7 @@
   - resolver の中で別の handle の `BEGIN IMMEDIATE` が成功することを、Claude と Codex の差分と `--full` の 4 経路で確かめるテストがある。このテストが直す前の HEAD の Codex `--full` で落ち、直した後に通る。
   - import 時刻が 1 回の import で同じであること、title が本文と同じ tx で書かれること、lock ファイルが残ることを確かめるテストがある。
   - `scripts/verify-formal.sh` が通る。
+  - superseded の ADR 0003・0025・0026 が消えている。
 
 - [ ] DB の入口を読み取り・snapshot・書き込みの型に分ける
 
