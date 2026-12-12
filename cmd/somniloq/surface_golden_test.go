@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -30,11 +31,20 @@ func TestCLIFlagsGolden(t *testing.T) {
 	collect(root.Name(), root)
 	configInit, _, _ := newConfigInitFlagSet()
 	collect(configInit.Name(), configInit)
-	for command, newFlagSet := range configCommandFlagSets {
-		collect(command, newFlagSet())
+	for command := range configuredCommands {
+		collect(command, configCommandFlagSet(command))
 	}
 	slices.Sort(lines)
 	testutil.CheckGolden(t, "testdata/cli-flags.golden", []byte(strings.Join(lines, "\n")+"\n"), *updateGolden)
+}
+
+func TestCLICommandsGolden(t *testing.T) {
+	commands := slices.Collect(maps.Keys(configuredCommands))
+	for command := range configSubcommands {
+		commands = append(commands, configCommand+" "+command)
+	}
+	slices.Sort(commands)
+	testutil.CheckGolden(t, "testdata/commands.golden", []byte(strings.Join(commands, "\n")+"\n"), *updateGolden)
 }
 
 func TestConfigGolden(t *testing.T) {

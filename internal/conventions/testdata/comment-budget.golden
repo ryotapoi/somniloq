@@ -8,7 +8,7 @@ cmd/somniloq/filter.go	3
 cmd/somniloq/import.go	3
 cmd/somniloq/import_test.go	3
 cmd/somniloq/journey_contract_test.go	7
-cmd/somniloq/jsonout.go	8
+cmd/somniloq/jsonout.go	7
 cmd/somniloq/jsonout_test.go	2
 cmd/somniloq/main.go	1
 cmd/somniloq/operation_lock_test.go	1
@@ -34,7 +34,7 @@ internal/core/db_path_test.go	1
 internal/core/db_permissions_test.go	1
 internal/core/db_schema.go	1
 internal/core/db_schema_test.go	2
-internal/core/db_sessions_projects.go	30
+internal/core/db_sessions_projects.go	29
 internal/core/db_sessions_projects_test.go	7
 internal/core/db_write.go	5
 internal/core/db_write_test.go	2
@@ -61,12 +61,11 @@ internal/core/search_groups_test.go	1
 internal/core/search_matches.go	9
 internal/core/session_relations.go	11
 internal/core/session_relations_test.go	1
-internal/ingest/claudecode/jsonl.go	1
 internal/ingest/claudecode/jsonl_test.go	1
 internal/ingest/claudecode/snapshot.go	9
 internal/ingest/codex/adapter.go	11
 internal/ingest/codex/group.go	16
-internal/ingest/codex/jsonl.go	5
+internal/ingest/codex/jsonl.go	4
 internal/ingest/codex/repo_resolution_test.go	2
 internal/ingest/cursoragent/jsonl.go	1
 internal/ingest/ingest.go	23

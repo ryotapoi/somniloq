@@ -1,65 +1,84 @@
-package conventions
+package conventions_test
 
 import (
 	"os"
 	"path/filepath"
-	"reflect"
-	"sort"
+	"slices"
 	"strings"
 	"testing"
 )
-
-func TestPackageDependenciesFollowCmdCoreIngest(t *testing.T) {
-	checked, violations, err := checkDependencies("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if checked < 5 {
-		t.Fatalf("checked %d packages; the directory globs no longer match the layout", checked)
-	}
-	for _, violation := range violations {
-		t.Error(violation)
-	}
-}
 
 func TestDependencyViolations(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.CopyFS(dir, os.DirFS("testdata/violations/dependency")); err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"go.mod", "go.sum"} {
-		data, err := os.ReadFile(filepath.Join("../..", file))
+	copyRepoFiles(t, dir, ".golangci.yml", "go.mod", "go.sum", "tools/go.mod", "tools/go.sum")
+
+	diagnostics := lintViolations(t, dir, ".golangci.yml", "./...")
+	const module = "github.com/ryotapoi/somniloq/"
+	want := map[string]string{
+		"cmd/direct/main.go:database/sql":                                     "core owns database access",
+		"cmd/direct/main.go:database/sql/driver":                              "core owns database access",
+		"cmd/direct/main.go:" + module + "internal/ingest":                    "Call a core API to import logs",
+		"cmd/direct/main.go:" + module + "internal/ingest/deep/child":         "Call a core API to import logs",
+		"cmd/direct/main.go:modernc.org/sqlite":                               "core owns database access",
+		"cmd/direct/main.go:modernc.org/sqlite/lib":                           "core owns database access",
+		"internal/ingest/adapter/adapter.go:" + module + "internal/core/deep": "Return records for core to persist",
+		"internal/ingest/adapter/adapter_test.go:" + module + "internal/core": "Return records for core to persist",
+		"internal/ingest/adapter/adapter_test.go:database/sql/driver":         "Keep SQL and transactions in core",
+		"internal/ingest/adapter/adapter_test.go:modernc.org/sqlite":          "Keep SQL and transactions in core",
+		"internal/ingest/sql/sql.go:database/sql":                             "Keep SQL and transactions in core",
+		"internal/ingest/sqlite/sqlite.go:modernc.org/sqlite/lib":             "Keep SQL and transactions in core",
+	}
+	for _, operation := range []string{"WriteFile", "Create", "CreateTemp", "OpenFile", "Remove", "RemoveAll", "Rename", "Mkdir", "MkdirAll", "MkdirTemp", "Link"} {
+		want["internal/ingest/ingest.go:os."+operation] = "Keep file writes in cmd or core"
+	}
+	want["internal/ingest/adapter/adapter.go:os.WriteFile"] = "Keep file writes in cmd or core"
+	for _, issue := range diagnostics {
+		name := filepath.ToSlash(issue.Pos.Filename)
+		words := strings.Fields(issue.Text)
+		var violated string
+		switch {
+		case issue.FromLinter == "depguard" && len(words) >= 2:
+			violated = strings.Trim(words[1], "'")
+		case issue.FromLinter == "forbidigo" && len(words) >= 3:
+			_, operation, _ := strings.Cut(strings.Trim(words[2], "`"), ".")
+			violated = "os." + operation
+		}
+		key := name + ":" + violated
+		expectedLinter := "depguard"
+		if strings.HasPrefix(violated, "os.") {
+			expectedLinter = "forbidigo"
+		}
+		if reason, ok := want[key]; !ok || !strings.Contains(issue.Text, reason) || issue.FromLinter != expectedLinter {
+			t.Errorf("unexpected diagnostic: %+v", issue)
+		}
+		delete(want, key)
+	}
+	if len(want) > 0 {
+		var missing []string
+		for key := range want {
+			missing = append(missing, key)
+		}
+		slices.Sort(missing)
+		t.Errorf("missing diagnostics: %v", missing)
+	}
+}
+
+func copyRepoFiles(t *testing.T, dir string, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		data, err := os.ReadFile(filepath.Join(repoRoot, name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, file), data, 0o644); err != nil {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
-	}
-
-	checked, violations, err := checkDependencies(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if checked != 5 {
-		t.Fatalf("checked %d package directories, want 5", checked)
-	}
-	const module = "github.com/ryotapoi/somniloq/"
-	want := []string{
-		module + "cmd/direct must not import " + module + "internal/ingest/adapter",
-		module + "cmd/tests [" + module + "cmd/tests.test] must not import " + module + "internal/ingest/adapter",
-		module + "cmd/tests_test [" + module + "cmd/tests.test] must not import " + module + "internal/ingest/adapter",
-		module + "internal/ingest/sql must not import database/sql",
-		module + "internal/ingest/sqlite must not import modernc.org/sqlite/lib",
-	}
-	var got []string
-	for _, violation := range violations {
-		key, _, _ := strings.Cut(violation.Error(), ": dependencies")
-		got = append(got, key)
-	}
-	sort.Strings(got)
-	sort.Strings(want)
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("violations:\n%v\nwant:\n%v", got, want)
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

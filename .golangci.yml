@@ -3,10 +3,62 @@ version: "2"
 linters:
   default: none
   enable:
+    - depguard
+    - forbidigo
     - staticcheck
     - nolintlint
   settings:
+    depguard:
+      rules:
+        cmd:
+          files:
+            - '${base-path}/cmd/**'
+            - '!$test'
+          deny:
+            - pkg: github.com/ryotapoi/somniloq/internal/ingest$
+              desc: &cmdIngest cmd parses flags and formats output. Call a core API to import logs.
+            - pkg: github.com/ryotapoi/somniloq/internal/ingest/
+              desc: *cmdIngest
+            - pkg: database/sql$
+              desc: &cmdSQL core owns database access. Call a core API.
+            - pkg: database/sql/
+              desc: *cmdSQL
+            - pkg: modernc.org/sqlite$
+              desc: *cmdSQL
+            - pkg: modernc.org/sqlite/
+              desc: *cmdSQL
+        ingest:
+          files:
+            - '${base-path}/internal/ingest/**'
+          deny:
+            - pkg: database/sql$
+              desc: &ingestSQL ingest reads logs and returns records. Keep SQL and transactions in core.
+            - pkg: database/sql/
+              desc: *ingestSQL
+            - pkg: modernc.org/sqlite$
+              desc: *ingestSQL
+            - pkg: modernc.org/sqlite/
+              desc: *ingestSQL
+            - pkg: github.com/ryotapoi/somniloq/internal/core$
+              desc: &ingestCore core calls ingest to read logs. Return records for core to persist.
+            - pkg: github.com/ryotapoi/somniloq/internal/core/
+              desc: *ingestCore
+    forbidigo:
+      analyze-types: true
+      exclude-godoc-examples: false
+      forbid:
+        - pattern: '^os\.(WriteFile|Create.*|OpenFile|Remove.*|Rename|Mkdir.*|Link)$'
+          pkg: '^os$'
+          msg: ingest reads source logs. Keep file writes in cmd or core.
     nolintlint:
       require-explanation: true
       require-specific: true
       allow-unused: false
+  exclusions:
+    rules:
+      - linters:
+          - forbidigo
+        path-except: '^internal/ingest/.*\.go$'
+      - linters:
+          - forbidigo
+        path: '_test\.go$'

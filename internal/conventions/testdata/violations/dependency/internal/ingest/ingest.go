@@ -1,0 +1,18 @@
+package ingest
+
+import system "os"
+
+var Write = system.WriteFile
+var Create = system.Create
+var CreateTemp = system.CreateTemp
+var OpenFile = system.OpenFile
+var Remove = system.Remove
+var RemoveAll = system.RemoveAll
+var Rename = system.Rename
+var Mkdir = system.Mkdir
+var MkdirAll = system.MkdirAll
+var MkdirTemp = system.MkdirTemp
+var Link = system.Link
+var Open = system.Open
+var ReadFile = system.ReadFile
+var Symlink = system.Symlink

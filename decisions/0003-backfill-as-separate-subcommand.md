@@ -1,6 +1,5 @@
 ---
 status: superseded
-superseded_by: 0019-remove-legacy-backfill.md
 ---
 
 # ADR 0003: repo_path バックフィルを専用サブコマンド化

@@ -71,27 +71,34 @@ func TestNolintDirectiveFormat(t *testing.T) {
 	}
 }
 
-func TestLintViolationFixtures(t *testing.T) {
-	const fixtureRoot = "internal/conventions/testdata/violations/"
-	cmd := exec.Command("go", "tool", "-modfile=tools/go.mod", "golangci-lint", "run",
-		"--config=.golangci.yml", "--output.json.path=stdout", "--output.text.path=", "--show-stats=false",
-		"./"+fixtureRoot+"staticcheck", "./"+fixtureRoot+"nolintlint")
-	cmd.Dir = repoRoot
+type lintDiagnostic struct {
+	FromLinter string
+	Text       string
+	Pos        token.Position
+}
+
+func lintViolations(t *testing.T, dir, config string, packages ...string) []lintDiagnostic {
+	t.Helper()
+	args := append([]string{"tool", "-modfile=tools/go.mod", "golangci-lint", "run",
+		"--config=" + config, "--output.json.path=stdout", "--output.text.path=", "--show-stats=false",
+		"--max-issues-per-linter=0", "--max-same-issues=0"}, packages...)
+	cmd := exec.Command("go", args...)
+	cmd.Dir = dir
 	out, err := cmd.Output()
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 		t.Fatalf("lint fixtures: expected lint exit 1, got %v\n%s", err, out)
 	}
-	type diagnostic struct {
-		FromLinter string
-		Text       string
-		Pos        token.Position
-	}
-	var report struct{ Issues []diagnostic }
+	var report struct{ Issues []lintDiagnostic }
 	if err := json.Unmarshal(out, &report); err != nil {
 		t.Fatalf("decode lint diagnostics: %v\nstdout: %s\nstderr: %s", err, out, exit.Stderr)
 	}
+	return report.Issues
+}
 
+func TestLintViolationFixtures(t *testing.T) {
+	const fixtureRoot = "internal/conventions/testdata/violations/"
+	report := lintViolations(t, repoRoot, ".golangci.yml", "./"+fixtureRoot+"staticcheck", "./"+fixtureRoot+"nolintlint")
 	fixtures := []struct {
 		file          string
 		linter        string
@@ -110,8 +117,8 @@ func TestLintViolationFixtures(t *testing.T) {
 		{file: "nolintlint/all_linters.go", invalidFormat: true},
 		{file: "nolintlint/package_wide.go", invalidFormat: true},
 	}
-	diagnostics := make(map[string][]diagnostic)
-	for _, issue := range report.Issues {
+	diagnostics := make(map[string][]lintDiagnostic)
+	for _, issue := range report {
 		path := filepath.ToSlash(issue.Pos.Filename)
 		diagnostics[path] = append(diagnostics[path], issue)
 	}

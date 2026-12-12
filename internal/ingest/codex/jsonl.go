@@ -38,8 +38,7 @@ type ResponseItemPayload struct {
 }
 
 // ContentBlock intentionally remains separate from claudecode.ContentBlock.
-// Codex accepts input_text, output_text, and text in extractTextBlocks; the
-// source-specific sets must not be unified (ADR 0023).
+// Codex accepts input_text, output_text, and text in extractTextBlocks.
 type ContentBlock struct {
 	Type string `json:"type"`
 	Text string `json:"text"`

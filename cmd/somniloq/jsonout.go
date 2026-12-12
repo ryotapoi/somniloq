@@ -20,7 +20,6 @@ func validateFormat(format string, supported ...string) error {
 	return fmt.Errorf("unknown format: %q (supported: %s)", format, strings.Join(supported, ", "))
 }
 
-// JSON and TSV expose the same original-message references (ADR 0022).
 // JSON keeps stored raw timestamps and strings without TSV sanitizing.
 // Show/search emit envelopes; projects emits an array.
 

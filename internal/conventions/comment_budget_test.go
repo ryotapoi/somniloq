@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -62,17 +61,12 @@ func parseCommentBudget(data string) (map[string]int, error) {
 }
 
 func worktreeCommentCounts(root string) (map[string]int, error) {
-	cmd := exec.Command("git", "ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "*.go")
-	cmd.Dir = root
-	paths, err := cmd.Output()
+	paths, err := worktreeFiles(root, "*.go")
 	if err != nil {
-		return nil, fmt.Errorf("list Go source files: %w", err)
+		return nil, err
 	}
 	counts := make(map[string]int)
-	for name := range strings.SplitSeq(strings.TrimSuffix(string(paths), "\x00"), "\x00") {
-		if name == "" {
-			continue
-		}
+	for _, name := range paths {
 		path := filepath.Join(root, filepath.FromSlash(name))
 		source, err := os.ReadFile(path)
 		if errors.Is(err, fs.ErrNotExist) {

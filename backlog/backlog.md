@@ -63,7 +63,7 @@
 
   完了条件: 1.1 節の D2 のテストのコメント（約 4 行）が消え、`comment-budget.golden` の上限が下がっている。
 
-- [ ] 依存の向きを lint にし、古い ADR を引く道を塞ぎ、superseded の ADR を消す
+- [x] 依存の向きを lint にし、古い ADR を引く道を塞ぎ、superseded の ADR を消す
 
   設計の 4.1 の段 1（案 1、案 8、案 10、案 7 のサブコマンドの golden）。superseded の ADR は消し、退けた案を網羅した一覧は作らない（利用者、2026-12-12）。
 

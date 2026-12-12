@@ -1,0 +1,10 @@
+package main
+
+import "io"
+
+func init() {
+	configuredCommands["extra"] = configuredCommand{
+		run: func([]string, commandContext) (int, error) { return 0, nil },
+	}
+	configSubcommands["extra"] = func([]string, io.Writer, io.Writer) (int, error) { return 0, nil }
+}

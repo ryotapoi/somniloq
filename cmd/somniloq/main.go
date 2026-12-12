@@ -13,6 +13,8 @@ import (
 	"github.com/ryotapoi/somniloq/internal/core"
 )
 
+const configCommand = "config"
+
 const topLevelUsage = `Session log viewer for Claude Code, Codex, and Cursor Agent
 
 Usage:
@@ -77,13 +79,16 @@ func runCommand(args []string, in io.Reader, out, errOut io.Writer, isTTY bool) 
 		return 1, nil
 	}
 	command, commandArgs := args[0], args[1:]
-	if command == "config" {
-		if len(commandArgs) == 0 || commandArgs[0] != "init" {
-			return 2, fmt.Errorf("usage: somniloq config init [NAME] [--output PATH] [--db PATH]")
+	if command == configCommand {
+		if len(commandArgs) > 0 {
+			if run := configSubcommands[commandArgs[0]]; run != nil {
+				return run(commandArgs[1:], out, errOut)
+			}
 		}
-		return configInitCmd(commandArgs[1:], out, errOut)
+		return 2, fmt.Errorf("usage: somniloq config init [NAME] [--output PATH] [--db PATH]")
 	}
-	if configCommandFlagSet(command) == nil {
+	configured, known := configuredCommands[command]
+	if !known {
 		return 1, fmt.Errorf("unknown command: %s", command)
 	}
 	var err error
@@ -112,17 +117,7 @@ func runCommand(args []string, in io.Reader, out, errOut io.Writer, isTTY bool) 
 		}
 		return db, err
 	}
-	switch command {
-	case "import":
-		return importConfiguredCmd(commandArgs, func(full bool) (*core.DB, error) { return openDB(cfg.DB, full) }, cfg, in, out, errOut, isTTY)
-	case "show":
-		return showCmd(commandArgs, openReadDB, cfg, out, errOut)
-	case "search":
-		return searchCmd(commandArgs, openReadDB, cfg, out, errOut)
-	case "projects":
-		return projectsCmd(commandArgs, openReadDB, cfg, out, errOut)
-	}
-	panic("unreachable")
+	return configured.run(commandArgs, commandContext{config: cfg, openReadDB: openReadDB, in: in, out: out, errOut: errOut, isTTY: isTTY})
 }
 
 // Extract the common option without consuming command-specific values.
@@ -205,28 +200,68 @@ func splitFlagArg(arg string) (name string, hasValue bool, ok bool) {
 	return name, hasValue, true
 }
 
-var configCommandFlagSets = map[string]func() *flag.FlagSet{
-	"import": func() *flag.FlagSet {
-		fs, _ := newImportFlagSet()
-		return fs
+type commandContext struct {
+	config      config
+	openReadDB  func() (*core.DB, error)
+	in          io.Reader
+	out, errOut io.Writer
+	isTTY       bool
+}
+
+type configuredCommand struct {
+	flags func() *flag.FlagSet
+	run   func([]string, commandContext) (int, error)
+}
+
+var configuredCommands = map[string]configuredCommand{
+	"import": {
+		flags: func() *flag.FlagSet {
+			fs, _ := newImportFlagSet()
+			return fs
+		},
+		run: func(args []string, ctx commandContext) (int, error) {
+			return importConfiguredCmd(args, func(full bool) (*core.DB, error) { return openDB(ctx.config.DB, full) }, ctx.config, ctx.in, ctx.out, ctx.errOut, ctx.isTTY)
+		},
 	},
-	"show": func() *flag.FlagSet {
-		fs, _ := newShowFlagSet()
-		return fs
+	"show": {
+		flags: func() *flag.FlagSet {
+			fs, _ := newShowFlagSet()
+			return fs
+		},
+		run: func(args []string, ctx commandContext) (int, error) {
+			return showCmd(args, ctx.openReadDB, ctx.config, ctx.out, ctx.errOut)
+		},
 	},
-	"search": func() *flag.FlagSet {
-		fs, _ := newSearchFlagSet()
-		return fs
+	"search": {
+		flags: func() *flag.FlagSet {
+			fs, _ := newSearchFlagSet()
+			return fs
+		},
+		run: func(args []string, ctx commandContext) (int, error) {
+			return searchCmd(args, ctx.openReadDB, ctx.config, ctx.out, ctx.errOut)
+		},
 	},
-	"projects": func() *flag.FlagSet {
-		fs, _ := newProjectsFlagSet()
-		return fs
+	"projects": {
+		flags: func() *flag.FlagSet {
+			fs, _ := newProjectsFlagSet()
+			return fs
+		},
+		run: func(args []string, ctx commandContext) (int, error) {
+			return projectsCmd(args, ctx.openReadDB, ctx.config, ctx.out, ctx.errOut)
+		},
 	},
 }
 
+var configSubcommands = map[string]func([]string, io.Writer, io.Writer) (int, error){
+	"init": configInitCmd,
+}
+
 func configCommandFlagSet(command string) *flag.FlagSet {
-	if newFlagSet := configCommandFlagSets[command]; newFlagSet != nil {
-		return newFlagSet()
+	if entry, ok := configuredCommands[command]; ok {
+		if entry.flags != nil {
+			return entry.flags()
+		}
+		return flag.NewFlagSet(command, flag.ContinueOnError)
 	}
 	return nil
 }

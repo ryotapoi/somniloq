@@ -1,0 +1,9 @@
+.agents/skills/example/SKILL.md:1	decisions/0001
+AGENTS.md:1	ADR 0001
+README.ja.md:1	decisions/0003
+README.md:1	ADR 0003
+docs/requirements.md:2	decisions/0001
+references.go:3	ADR 0001
+references.go:4	decisions/0003
+references.go:6	ADR 0001
+references.go:8	decisions/0001

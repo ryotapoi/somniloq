@@ -31,7 +31,6 @@ type MessageEnvelope struct {
 	Content json.RawMessage `json:"content"`
 }
 
-// Claude Code and Codex recognize different block types (ADR 0023).
 type ContentBlock struct {
 	Type      string `json:"type"`
 	Text      string `json:"text"`

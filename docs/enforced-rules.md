@@ -7,6 +7,7 @@
 | 完了前と CI で同じ共通 gate を通す | `scripts/verify.sh`。CI は同じ script だけを実行する |
 | schema を変えるときは revision を上げ、配布済み DB からの移行を足す | `internal/core/db_schema_test.go` の `TestOpenDB_OpensReleasedRevision2Database` |
 | CLI のフラグ名、値の有無、既定値を FlagSet から生成する | `cmd/somniloq/testdata/cli-flags.golden` と `TestCLIFlagsGolden` |
+| CLI のコマンド集合を dispatch と `config` の下位コマンドの登録から生成する | `cmd/somniloq/testdata/commands.golden` と `TestCLICommandsGolden` |
 | TOML の key と型、既定の `config init` の出力先とファイル内容を記録する | `cmd/somniloq/testdata/config.golden` と `TestConfigGolden` |
 | JSON の field 名と型、null 可否を記録し、出力元を登録する | `cmd/somniloq/testdata/json-output.golden`、`TestJSONOutputGolden`、`internal/conventions/output_test.go` の writer 違反 fixture |
 | TSV のヘッダーの列順を記録し、出力元を登録する | `cmd/somniloq/testdata/tsv-output.golden`、`TestTSVOutputGolden`、`internal/conventions/output_test.go` の writer 違反 fixture |
@@ -16,7 +17,10 @@
 | 本文に保存するのは Codex の `message`（user / assistant）と Claude Code の会話の text block だけ | `internal/core/import_body_boundary_test.go` |
 | 設定ファイルの読み取り失敗は終了 1、設定の誤りと欠落は終了 2 | `cmd/somniloq/config_toml_test.go` の `TestConfigReadFailureExitsOneAndInvalidConfigExitsTwo` |
 | source の CLI 名と内部名は `ingest.Sources` と `CLIName` / `ParseCLIName` から導き、一覧を手で写さない。source を足すと設定、import、search、help、`config init`、schema がそれを受け付ける | `cmd/somniloq/source_names_test.go`、`internal/core/db_schema_test.go` の `TestSchemaAcceptsEverySource` |
-| 依存は cmd → core → ingest。cmd は ingest を直接使わず、ingest は SQL に依存しない | `internal/conventions/dependency_test.go` の型付き依存検査と違反 fixture |
+| 依存は cmd → core → ingest。本番の cmd は ingest や SQL を直接使わず、ingest はテストも含め core や SQL に依存しない | `.golangci.yml` の depguard と `TestDependencyViolations` |
+| ingest の本番コードはログを読み、ファイルの書き込みは cmd または core に置く | `.golangci.yml` の型情報を使う forbidigo と `TestDependencyViolations` |
+| 製品 module の依存情報を import と揃え、cgo 無効で CLI をビルドする | `scripts/verify.sh` の `go mod tidy -diff` と `CGO_ENABLED=0 go build` |
+| 現行の案内と Go のコメント・文字列は、置き換え済みまたは削除済みの ADR を参照しない | `internal/conventions/adr_test.go` の `TestNoReferencesToSupersededDecisions` と違反 fixture |
 | `search`・`show` の TSV の各列は、同じ名前の JSON field と同じ値を持つ | `cmd/somniloq/tsv_json_parity_test.go` |
 | project の絞り込みは文字列をそのまま含むかで判定し、`%`・`_`・`\` を LIKE の記号として扱わない | `internal/core/db_sessions_projects_test.go` の `TestListSessions_ProjectFilter_LiteralMetacharacters` |
 | day boundary は時 00〜23・分 00〜59 だけを受け付ける | `cmd/somniloq/search_test.go`、`cmd/somniloq/show_filters_test.go` の拒否の表 |
