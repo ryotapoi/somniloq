@@ -42,15 +42,21 @@
 
   完了条件: 読み取りの DB で書けず、検索の method は `ReadSnapshot` の callback の中でしか呼べない。本番で使われていない `*DB` の書き込みの method が本番の API から消えている。ADR 0022 の snapshot の部分の文が対応表で埋まっている。
 
-  未決の問い: テストだけが使う書き込みの method を `export_test.go` に移すか消すか（設計の 4.4 の 2）。
+  決定（Opus の推奨、2026-12-13）: テストだけが使う書き込みの method は `export_test.go` に移す。別パッケージの CLI テストは、既存の fixture helper か公開の import API へ移す。消す案は、core の 86 件と CLI の 24 件の fixture 移行が先に要るため、この Task では採らない。
 
-- [ ] source の性質を表にし、共有 runner と adapter の分担を検査にする
+- [ ] 共有 runner と adapter の分担を検査にする
 
-  設計の 4.1 の段 5（案 5、案 6）。
+  設計の 4.1 の段 5（案 6）。1 Task = 1 commit のため、source の性質表と分けた（Opus の推奨、2026-12-13）。
 
-  完了条件: source ごとの性質が 1 つの表から導かれ、golden で固定されている。`ingest.ImportTransaction` の method の集合が golden で固定されている。adapter が自前で行を読まない。ADR 0008 と ADR 0029 が消えている。
+  完了条件: `ingest.ImportTransaction` の method の集合が golden で固定されている。adapter が自前で行を読まない検査がある。ADR 0008 が消えている。
 
-  未決の問い: `Source` を比較できない struct にするか（設計の 4.4 の 1）。
+- [ ] source の性質を表にする
+
+  設計の 4.1 の段 5（案 5）。
+
+  決定（Opus の推奨、2026-12-13）: `Source` は文字列型のまま保ち、型情報を使う検査で比較を制限する。比較不能な struct にはしない（map キーと SQLite の読み書きまで移行が及ぶため）。
+
+  完了条件: source ごとの性質が 1 つの表から導かれ、golden で固定されている。`Source` の比較を制限する検査がある。ADR 0029 が消えている。
 
 ### v0.16.4 ADR・コメント削減の残り
 
