@@ -31,7 +31,7 @@ type FileSnapshot struct {
 // Direct-parent evidence pairs calls and results within one conversation and physical file.
 // A candidate child belongs to the physical file's path root.
 // Parent updates use an empty value to clear a parent and omit unobserved children.
-func (a Adapter) BuildSnapshots(logs []LogFile, importedAt string, expected map[string]*ingest.ImportState) ([]FileSnapshot, map[string]string, []error, []error) {
+func (a Adapter) BuildSnapshots(logs []LogFile, expected map[string]*ingest.ImportState) ([]FileSnapshot, map[string]string, []error, []error) {
 	type toolCallKey struct {
 		identity  string
 		toolUseID string
@@ -49,7 +49,7 @@ func (a Adapter) BuildSnapshots(logs []LogFile, importedAt string, expected map[
 			continue
 		}
 		sum := sha256.Sum256(data)
-		f := FileSnapshot{State: ingest.ImportState{JSONLPath: path, Source: ingest.SourceClaudeCode, FileSize: int64(len(data)), LastOffset: int64(len(data)), ContentHash: hex.EncodeToString(sum[:]), ImportedAt: importedAt}, Titles: map[string]string{}, AgentNames: map[string]string{}, Owners: map[string]struct{}{}}
+		f := FileSnapshot{State: ingest.ImportState{JSONLPath: path, Source: ingest.SourceClaudeCode, FileSize: int64(len(data)), LastOffset: int64(len(data)), ContentHash: hex.EncodeToString(sum[:])}, Titles: map[string]string{}, AgentNames: map[string]string{}, Owners: map[string]struct{}{}}
 		old := expected[path]
 		if old == nil || old.ContentHash != f.State.ContentHash {
 			f.Failures = ingest.NewSnapshotFailures(data, old)

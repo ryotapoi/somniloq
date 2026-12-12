@@ -57,7 +57,7 @@ func TestBuildSnapshotsReusesRepositoryPerCWDWithinPass(t *testing.T) {
 		t.Fatalf("logs=%v scan errors=%v", logs, scanErrors)
 	}
 	for pass := 1; pass <= 2; pass++ {
-		files, _, readErrors, diagnostics := adapter.BuildSnapshots(logs, "now", nil)
+		files, _, readErrors, diagnostics := adapter.BuildSnapshots(logs, nil)
 		if len(readErrors) != 0 || len(diagnostics) != 0 || len(files) != len(logs) {
 			t.Fatalf("files=%d readErrors=%v diagnostics=%v", len(files), readErrors, diagnostics)
 		}
@@ -151,7 +151,7 @@ func TestPhysicalParentEvidenceBoundaries(t *testing.T) {
 			if len(scanErrors) != 0 {
 				t.Fatal(scanErrors)
 			}
-			files, updates, errors, _ := adapter.BuildSnapshots(logs, "now", nil)
+			files, updates, errors, _ := adapter.BuildSnapshots(logs, nil)
 			if len(errors) > 0 {
 				t.Fatal(errors)
 			}
@@ -219,7 +219,7 @@ func TestBuildSnapshotsCursorDiagnostics(t *testing.T) {
 	if len(scanErrors) != 0 {
 		t.Fatal(scanErrors)
 	}
-	files, _, readErrors, _ := adapter.BuildSnapshots(logs, "before", nil)
+	files, _, readErrors, _ := adapter.BuildSnapshots(logs, nil)
 	if len(readErrors) != 0 || len(files) != 1 {
 		t.Fatalf("files=%v errors=%v", files, readErrors)
 	}
@@ -242,7 +242,7 @@ func TestBuildSnapshotsCursorDiagnostics(t *testing.T) {
 			if tc.full {
 				expected = nil
 			}
-			files, _, readErrors, _ := adapter.BuildSnapshots(logs, "after", expected)
+			files, _, readErrors, _ := adapter.BuildSnapshots(logs, expected)
 			if len(readErrors) != 0 || len(files) != 1 {
 				t.Fatalf("files=%v errors=%v", files, readErrors)
 			}

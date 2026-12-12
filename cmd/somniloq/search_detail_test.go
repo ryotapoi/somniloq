@@ -21,11 +21,12 @@ func TestSearchDetailFixture(t *testing.T) {
 	}
 	root := filepath.Join(base, "codex/input-a")
 	open := func() (*core.DB, error) {
-		db, e := core.OpenDB(":memory:")
+		dbPath := filepath.Join(t.TempDir(), "history.db")
+		db, e := core.OpenDB(dbPath)
 		if e != nil {
 			return nil, e
 		}
-		r, e := core.Import(db, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceCodex, Root: root}, {Source: core.SourceCodex, Root: filepath.Join(base, "codex/input-b")}, {Source: core.SourceCursorAgent, Root: filepath.Join(base, "cursor-agent/input-a")}}})
+		r, e := importTestLogs(dbPath, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceCodex, Root: root}, {Source: core.SourceCodex, Root: filepath.Join(base, "codex/input-b")}, {Source: core.SourceCursorAgent, Root: filepath.Join(base, "cursor-agent/input-a")}}})
 		if e != nil || len(r.Errors) > 0 {
 			t.Fatalf("import %v %+v", e, r)
 		}

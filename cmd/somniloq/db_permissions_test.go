@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/ryotapoi/somniloq/internal/core"
 )
 
 func TestOpenDB_DirectoryPermissions(t *testing.T) {
@@ -26,7 +28,12 @@ func TestOpenDB_DirectoryPermissions(t *testing.T) {
 	first := filepath.Join(parent, "new")
 	second := filepath.Join(first, "nested")
 	path := filepath.Join(second, "somniloq.db")
-	db, err := openDB(path, false)
+	lock, err := core.LockOperation(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	db, err := openImportDB(lock, false)
 	if err != nil {
 		t.Fatal(err)
 	}

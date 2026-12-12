@@ -11,11 +11,11 @@ func TestPersistMessage_UpsertsSessionThenInsertsNonEmptyMessage(t *testing.T) {
 	tx := &recordingTx{}
 	record := normalizedRecord("hello")
 
-	if err := PersistMessage(tx, &record, "2026-03-28T15:00:00Z"); err != nil {
+	if err := PersistMessage(tx, &record); err != nil {
 		t.Fatalf("PersistMessage failed: %v", err)
 	}
 
-	if diff := cmpCalls(tx.calls, []string{"upsert:s1:2026-03-28T15:00:00Z", "insert:m1"}); diff != "" {
+	if diff := cmpCalls(tx.calls, []string{"upsert:s1", "insert:m1"}); diff != "" {
 		t.Fatal(diff)
 	}
 	if !reflect.DeepEqual(tx.upserted, record.Session) {
@@ -33,11 +33,11 @@ func TestPersistMessage_EmptyContentUpsertsSessionOnly(t *testing.T) {
 
 			record := normalizedRecord(content)
 
-			if err := PersistMessage(tx, &record, "2026-03-28T15:00:00Z"); err != nil {
+			if err := PersistMessage(tx, &record); err != nil {
 				t.Fatalf("PersistMessage failed: %v", err)
 			}
 
-			if diff := cmpCalls(tx.calls, []string{"upsert:s1:2026-03-28T15:00:00Z"}); diff != "" {
+			if diff := cmpCalls(tx.calls, []string{"upsert:s1"}); diff != "" {
 				t.Fatal(diff)
 			}
 		})
@@ -50,11 +50,11 @@ func TestPersistMessage_ReturnsUpsertErrorBeforeInsert(t *testing.T) {
 
 	record := normalizedRecord("hello")
 
-	err := PersistMessage(tx, &record, "2026-03-28T15:00:00Z")
+	err := PersistMessage(tx, &record)
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("PersistMessage error = %v, want wrapping %v", err, wantErr)
 	}
-	if diff := cmpCalls(tx.calls, []string{"upsert:s1:2026-03-28T15:00:00Z"}); diff != "" {
+	if diff := cmpCalls(tx.calls, []string{"upsert:s1"}); diff != "" {
 		t.Fatal(diff)
 	}
 }
@@ -65,11 +65,11 @@ func TestPersistMessage_ReturnsInsertErrorAfterUpsert(t *testing.T) {
 
 	record := normalizedRecord("hello")
 
-	err := PersistMessage(tx, &record, "2026-03-28T15:00:00Z")
+	err := PersistMessage(tx, &record)
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("PersistMessage error = %v, want wrapping %v", err, wantErr)
 	}
-	if diff := cmpCalls(tx.calls, []string{"upsert:s1:2026-03-28T15:00:00Z", "insert:m1"}); diff != "" {
+	if diff := cmpCalls(tx.calls, []string{"upsert:s1", "insert:m1"}); diff != "" {
 		t.Fatal(diff)
 	}
 }
@@ -102,8 +102,8 @@ type recordingTx struct {
 	insertErr error
 }
 
-func (t *recordingTx) UpsertSession(meta SessionMeta, importedAt string) error {
-	t.calls = append(t.calls, "upsert:"+meta.SessionID+":"+importedAt)
+func (t *recordingTx) UpsertSession(meta SessionMeta) error {
+	t.calls = append(t.calls, "upsert:"+meta.SessionID)
 	t.upserted = meta
 	return t.upsertErr
 }

@@ -25,7 +25,7 @@ func TestDatabaseLiteralSpecialCharacterPaths(t *testing.T) {
 			defer db.Close()
 			root := testTempDir(t)
 			writeCursorFullFixture(t, root, "literal", "saved content")
-			result, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}})
+			result, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}})
 			must(t, err)
 			if result.FilesImported != 1 || len(result.Errors) != 0 {
 				t.Fatalf("import: %+v", result)

@@ -66,11 +66,11 @@ func (a cursorFullFailureAdapter) ScanFiles(root string) ([]string, []error) {
 	return a.Adapter.ScanFiles(root)
 }
 
-func (a cursorFullFailureAdapter) ProcessFile(newTx cursoragent.NewImportTransaction, path string, offset int64, at string) (ingest.ProcessResult, error) {
+func (a cursorFullFailureAdapter) ProcessFile(newTx cursoragent.NewImportTransaction, path string, offset int64) (ingest.ProcessResult, error) {
 	if a.beforeProcess != nil {
 		a.beforeProcess(path)
 	}
-	return a.Adapter.ProcessFile(newTx, path, offset, at)
+	return a.Adapter.ProcessFile(newTx, path, offset)
 }
 
 func TestCursorFullFailurePreservesInput(t *testing.T) {
@@ -99,7 +99,7 @@ func TestCursorFullFailurePreservesInput(t *testing.T) {
 			a := writeCursorFullFixture(t, root, "a", "old a")
 			b := writeCursorFullFixture(t, root, "b", "old b")
 			opts := ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}}
-			r, err := Import(db, opts)
+			r, err := testImport(db, opts)
 			must(t, err)
 			if r.FilesImported != 2 || len(r.Errors) != 0 {
 				t.Fatalf("initial: %+v", r)
@@ -148,10 +148,10 @@ func TestCursorFullFailurePreservesInput(t *testing.T) {
 				must(t, err)
 			}
 			if failure == "scan" || failure == "open" || failure == "read" {
-				r, err = replaceCursorInput(db, id, root, adapter, "2026-10-12T00:00:00Z")
+				r, err = replaceCursorInput(importWriter{db: db, importedAt: "2026-10-12T00:00:00Z"}, id, root, adapter)
 			} else {
 				opts.Full = true
-				r, err = Import(db, opts)
+				r, err = testImport(db, opts)
 			}
 			must(t, err)
 			if r.FilesImported != 0 || len(r.Errors) == 0 {
@@ -181,7 +181,7 @@ func TestCursorFullFailurePreservesInput(t *testing.T) {
 				must(t, err)
 			}
 			opts.Full = true
-			r, err = Import(db, opts)
+			r, err = testImport(db, opts)
 			must(t, err)
 			if r.FilesImported != 2 || len(r.Errors) != 0 {
 				t.Fatalf("retry connection: %+v", r)
@@ -199,7 +199,7 @@ func TestCursorFullReplacementAndSelection(t *testing.T) {
 	writeCursorFullFixture(t, other, "a", "outside")
 	claude := testTempDir(t)
 	opts := ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}, {Source: SourceCursorAgent, Root: other}, {Source: SourceClaudeCode, Root: claude}}}
-	r, err := Import(db, opts)
+	r, err := testImport(db, opts)
 	must(t, err)
 	if len(r.Errors) != 0 {
 		t.Fatalf("initial: %+v", r)
@@ -225,7 +225,7 @@ func TestCursorFullReplacementAndSelection(t *testing.T) {
 	empty := writeCursorFullFixture(t, root, "b", "ignored")
 	must(t, os.WriteFile(empty, []byte("{\"role\":\"tool\"}\n"), 0600))
 	opts.Full, opts.Source, opts.InputPaths = true, ImportSource(SourceCursorAgent.CLIName()), []string{root, claude}
-	r, err = Import(db, opts)
+	r, err = testImport(db, opts)
 	must(t, err)
 	if r.FilesImported != 3 || len(r.Errors) != 0 {
 		t.Fatalf("full: %+v", r)
@@ -262,7 +262,7 @@ func TestCursorFullReplacementAndSelection(t *testing.T) {
 	must(t, err)
 	must(t, f.Close())
 	opts.Full = false
-	r, err = Import(db, opts)
+	r, err = testImport(db, opts)
 	must(t, err)
 	if len(r.Errors) != 0 {
 		t.Fatalf("append: %+v", r)
@@ -275,7 +275,7 @@ func TestCursorFullReplacementAndSelection(t *testing.T) {
 	must(t, os.RemoveAll(filepath.Join(root, "project")))
 	opts.Full = true
 	for i := 0; i < 2; i++ {
-		r, err = Import(db, opts)
+		r, err = testImport(db, opts)
 		must(t, err)
 		if r.FilesImported != 0 || len(r.Errors) != 0 || len(cursorFullSnapshot(t, db, id)) != 0 {
 			t.Fatalf("empty full: %+v", r)

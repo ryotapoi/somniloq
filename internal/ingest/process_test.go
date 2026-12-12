@@ -22,9 +22,7 @@ func TestProcessJSONL_NoBodyDoesNotAdvanceOffsetOrCommit(t *testing.T) {
 		SourceClaudeCode,
 		ignoredHandler{},
 		path,
-		0,
-		"2026-07-12T00:00:00Z",
-	)
+		0)
 	if err != nil {
 		t.Fatalf("ProcessJSONL error = %v, want nil", err)
 	}
@@ -51,9 +49,7 @@ func TestProcessJSONL_RetainsFirstFiveLineDiagnosticsInEncounterOrder(t *testing
 		SourceClaudeCode,
 		&diagnosticHandler{},
 		path,
-		0,
-		"2026-07-12T00:00:00Z",
-	)
+		0)
 	if err != nil {
 		t.Fatalf("ProcessJSONL error = %v, want nil", err)
 	}
@@ -82,9 +78,7 @@ func TestProcessJSONL_BeginErrorKeepsOffsetWithoutStartingTransaction(t *testing
 		SourceClaudeCode,
 		beginErrorHandler{err: wantErr},
 		"unused.jsonl",
-		offset,
-		"2026-07-12T00:00:00Z",
-	)
+		offset)
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("ProcessJSONL error = %v, want wrapping %v", err, wantErr)
 	}
@@ -105,7 +99,6 @@ func TestProcessJSONL_ReadErrorAfterBodyKeepsOffsetAndRollsBack(t *testing.T) {
 		handler,
 		"session.jsonl",
 		0,
-		"2026-07-12T00:00:00Z",
 		func(string) (readSeekCloser, error) { return reader, nil },
 	)
 	if !errors.Is(err, wantErr) {
@@ -215,9 +208,7 @@ func TestProcessJSONL_HandlerErrorDiscardsOutcomeAndRollsBack(t *testing.T) {
 				SourceClaudeCode,
 				errorOutcomeHandler{result: tt.result, err: wantErr},
 				path,
-				int64(len(prefix)),
-				"2026-07-12T00:00:00Z",
-			)
+				int64(len(prefix)))
 
 			if !errors.Is(err, wantErr) {
 				t.Fatalf("ProcessJSONL error = %v, want wrapping %v", err, wantErr)
@@ -258,7 +249,7 @@ type processRecordingTx struct {
 	commitErr         error
 }
 
-func (t *processRecordingTx) UpsertSession(SessionMeta, string) error { return nil }
+func (t *processRecordingTx) UpsertSession(SessionMeta) error { return nil }
 
 func (t *processRecordingTx) InsertMessage(NormalizedMessage) error { return nil }
 
@@ -288,7 +279,7 @@ func TestProcessJSONL_FinalLineResumeBoundary(t *testing.T) {
 			}
 			tx := &processRecordingTx{}
 			result, err := ProcessJSONL(func() (ImportTransaction, error) { return tx, nil }, SourceClaudeCode,
-				errorOutcomeHandler{result: LineResult{Outcome: tt.outcome}}, path, int64(len(prefix)), "2026-10-01T00:00:00Z")
+				errorOutcomeHandler{result: LineResult{Outcome: tt.outcome}}, path, int64(len(prefix)))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -366,9 +357,7 @@ func TestProcessJSONL_PersistenceFailureKeepsOffsetAndRollsBack(t *testing.T) {
 				SourceClaudeCode,
 				handler,
 				path,
-				offset,
-				"2026-07-12T00:00:00Z",
-			)
+				offset)
 
 			if !errors.Is(err, wantErr) {
 				t.Fatalf("ProcessJSONL error = %v, want wrapping %v", err, wantErr)

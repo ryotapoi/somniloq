@@ -16,7 +16,7 @@ func TestEveryFlagIsDocumentedInHelpAndBothREADMEs(t *testing.T) {
 	openDB := func() (*core.DB, error) { return nil, errors.New("help must not open the database") }
 	help := map[string]func(*bytes.Buffer) (int, error){
 		"import": func(errOut *bytes.Buffer) (int, error) {
-			return importConfiguredCmd([]string{"--help"}, func(bool) (*core.DB, error) { return openDB() }, config{}, strings.NewReader(""), &bytes.Buffer{}, errOut, false)
+			return importConfiguredCmd([]string{"--help"}, openImportDB, config{}, strings.NewReader(""), &bytes.Buffer{}, errOut, false)
 		},
 		"show": func(errOut *bytes.Buffer) (int, error) {
 			return showCmd([]string{"--help"}, openDB, config{}, &bytes.Buffer{}, errOut)

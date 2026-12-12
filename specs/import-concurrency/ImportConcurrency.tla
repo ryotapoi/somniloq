@@ -60,7 +60,7 @@ Grow(p) ==
     /\ UNCHANGED <<runs, clock, db, published, audit, firstPath>>
 
 \* cmd/somniloq/import.go importConfiguredCmd; operation_lock.go LockOperation;
-\* import.go Import/timeNow samples a whole second after acquiring the lock.
+\* Import/currentImportTime samples a whole second after acquiring the lock.
 Start(i) ==
     /\ runs[i].phase = "new"
     /\ i # Probe \/ (\A j \in Pair: End(j))
@@ -104,8 +104,8 @@ Index(i) ==
     /\ runs[i].phase = "index"
     /\ LET rest == runs[i].todo \ {Earlier(runs[i].todo)}
        IN runs' = [runs EXCEPT ![i] =
-           [@ EXCEPT !.todo = rest,
-            !.phase = IF rest # {} THEN "index" ELSE IF Full(i) THEN "ready" ELSE "missing"]]
+           [@ EXCEPT !.todo = IF rest = {} /\ Full(i) THEN runs[i].paths ELSE rest,
+            !.phase = IF rest # {} THEN "index" ELSE IF Full(i) THEN "read" ELSE "missing"]]
     /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
 
 \* Codex delta: codexImportHasMissingSavedPath queries saved paths before hashing.
@@ -132,7 +132,7 @@ Hash(i) ==
     /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
 
 \* BuildGroups / BuildSnapshots: each path supplies bytes independently.
-\* Codex full reads after taking the write reservation (first DELETE).
+\* Codex full fixes each rollout prefix before beginning the transaction.
 Read(i) ==
     /\ runs[i].phase = "read"
     /\ LET p == Earlier(runs[i].todo)
@@ -140,9 +140,7 @@ Read(i) ==
        IN runs' = [runs EXCEPT ![i] =
            [@ EXCEPT !.seen[p] = fs[p],
             !.todo = rest,
-            !.phase = IF rest # {} THEN "read"
-                      ELSE IF ~Full(i) THEN "compare"
-                      ELSE IF Codex THEN "staged" ELSE "ready"]]
+            !.phase = IF rest # {} THEN "read" ELSE IF Full(i) THEN "ready" ELSE "compare"]]
     /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
 
 \* Codex compares hashes again after loading; Claude compares file hashes and
@@ -159,22 +157,20 @@ Compare(i) ==
             !.phase = IF skip /\ Codex THEN "skip" ELSE "ready"]]
     /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
 
-\* Codex full deletes the input within the transaction before reading bodies.
 Begin(i) ==
     /\ runs[i].phase = "ready"
-    /\ runs' = [runs EXCEPT ![i].phase = "write",
-                         ![i].todo = IF Codex /\ Full(i) THEN runs[i].paths ELSE {}]
+    /\ runs' = [runs EXCEPT ![i].phase = "write"]
     /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
 
+\* Codex full deletes and replays the prepared prefixes in one transaction.
+\* In this append-only model replay sees the same versions already fixed by Read.
 Write(i) ==
     /\ runs[i].phase = "write"
-    /\ runs' = [runs EXCEPT ![i] =
-        [@ EXCEPT !.phase = IF Codex /\ Full(i) THEN "read" ELSE "staged"]]
+    /\ runs' = [runs EXCEPT ![i].phase = "staged"]
     /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
 
 Rollback(i) ==
     /\ runs[i].phase \in {"write", "staged"}
-       \/ (Codex /\ Full(i) /\ runs[i].phase = "read")
     /\ runs' = [runs EXCEPT ![i].phase = "rolled-back"]
     /\ events' = {"Rollback"}
     /\ UNCHANGED <<fs, clock, db, published, audit, firstPath>>

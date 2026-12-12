@@ -31,7 +31,7 @@ func TestCodexFullReportsAllReadErrorsFromFirstFailedOwner(t *testing.T) {
 		must(t, os.Remove(path))
 	}
 
-	result, err := replaceCodexInput(db, id, root, adapter, index, &ImportResult{FilesScanned: len(paths)}, "2099-01-01T00:00:00Z")
+	result, err := replaceCodexInput(importWriter{db: db, importedAt: "2099-01-01T00:00:00Z"}, id, root, prepareCodexInput(root, adapter.ForImportPass(), index), &ImportResult{FilesScanned: len(paths)})
 	must(t, err)
 	if len(result.Errors) != 2 || result.FilesFailed != len(paths) || result.FilesImported != 0 {
 		t.Fatalf("result=%+v", result)
@@ -87,7 +87,7 @@ func TestCodexFullPreservesInputWhenIndexedOwnerDisappears(t *testing.T) {
 					t.Fatal(errs)
 				}
 				must(t, os.WriteFile(filepath.Join(root, "child.jsonl"), []byte(replacement.data), 0600))
-				result, err := replaceCodexInput(db, id, root, adapter, index, &ImportResult{FilesScanned: len(paths)}, "2099-01-01T00:00:00Z")
+				result, err := replaceCodexInput(importWriter{db: db, importedAt: "2099-01-01T00:00:00Z"}, id, root, prepareCodexInput(root, adapter.ForImportPass(), index), &ImportResult{FilesScanned: len(paths)})
 				must(t, err)
 				if len(result.Errors) != 1 || result.FilesFailed != len(paths) || result.FilesImported != 0 {
 					t.Fatalf("result=%+v", result)
@@ -137,7 +137,7 @@ func TestCodexFullReplacesIndexedOwnerWithValidShorterLog(t *testing.T) {
 		t.Fatal("replacement must be shorter")
 	}
 	must(t, os.WriteFile(path, data, 0600))
-	result, err := replaceCodexInput(db, id, root, adapter, index, &ImportResult{FilesScanned: 1}, "2099-01-01T00:00:00Z")
+	result, err := replaceCodexInput(importWriter{db: db, importedAt: "2099-01-01T00:00:00Z"}, id, root, prepareCodexInput(root, adapter.ForImportPass(), index), &ImportResult{FilesScanned: 1})
 	must(t, err)
 	if len(result.Errors) != 0 || result.FilesFailed != 0 || result.FilesImported != 1 {
 		t.Fatalf("result=%+v", result)
@@ -161,13 +161,22 @@ func TestCodexFullReplacesIndexedOwnerWithValidShorterLog(t *testing.T) {
 }
 
 func TestCodexImportIndexKeepsUnidentifiedOwnerHandling(t *testing.T) {
-	index := codex.Group{Reports: []codex.FileReport{{Path: "unidentified.jsonl"}}}
-	loaded := []codex.Group{{Reports: []codex.FileReport{{Path: "unidentified.jsonl"}}}}
-	if !sameCodexImportIndex(index, loaded) {
-		t.Fatal("unchanged unidentified owner should still match")
+	root := testTempDir(t)
+	path := filepath.Join(root, "unidentified.jsonl")
+	must(t, os.WriteFile(path, nil, 0600))
+	adapter := codex.NewAdapter(func(string) string { return "" })
+	index, errs := adapter.BuildImportIndex([]string{path})
+	if len(errs) != 0 || len(index) != 1 {
+		t.Fatalf("index=%v, errors=%v", index, errs)
 	}
-	loaded[0].Session.SessionID = "new-owner"
-	if sameCodexImportIndex(index, loaded) {
-		t.Fatal("newly identified owner should remain an index mismatch")
+	pass := adapter.ForImportPass()
+	_, _, errs = pass.BuildGroups(root, index[0], nil)
+	if len(errs) != 0 {
+		t.Fatalf("unchanged unidentified owner: %v", errs)
+	}
+	must(t, os.WriteFile(path, []byte(`{"type":"session_meta","payload":{"id":"new-owner"}}`+"\n"), 0600))
+	_, _, errs = pass.BuildGroups(root, index[0], nil)
+	if len(errs) != 1 {
+		t.Fatalf("newly identified owner: %v", errs)
 	}
 }

@@ -20,7 +20,8 @@ func TestShowOriginalFixtureContract(t *testing.T) {
 	roots := map[core.Source]string{core.SourceCodex: filepath.Join(base, "codex/input-a"), core.SourceClaudeCode: filepath.Join(base, "claude-code/input-a"), core.SourceCursorAgent: filepath.Join(base, "cursor-agent/input-a")}
 	other := filepath.Join(base, "codex/input-b")
 	open := func() (*core.DB, error) {
-		db, err := core.OpenDB(":memory:")
+		dbPath := filepath.Join(t.TempDir(), "history.db")
+		db, err := core.OpenDB(dbPath)
 		if err != nil {
 			return nil, err
 		}
@@ -28,7 +29,7 @@ func TestShowOriginalFixtureContract(t *testing.T) {
 		for src, root := range roots {
 			inputs = append(inputs, core.Input{Source: src, Root: root})
 		}
-		result, err := core.Import(db, core.ImportOptions{Inputs: inputs})
+		result, err := importTestLogs(dbPath, core.ImportOptions{Inputs: inputs})
 		if err != nil || len(result.Errors) > 0 {
 			db.Close()
 			t.Fatalf("import: %v %+v", err, result)

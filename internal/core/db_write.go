@@ -7,14 +7,25 @@ import (
 	"github.com/ryotapoi/somniloq/internal/ingest"
 )
 
+type importWriter struct {
+	db         *DB
+	importedAt string
+}
+
+func (w importWriter) begin(inputID int64) (importTx, error) {
+	tx, err := w.db.Begin()
+	return importTx{tx: tx, inputID: inputID, importedAt: w.importedAt}, err
+}
+
 type importTx struct {
 	tx                 *writeTx
 	inputID            int64
+	importedAt         string
 	allowCyclicParents bool
 }
 
-func (t importTx) UpsertSession(meta ingest.SessionMeta, importedAt string) error {
-	return upsertSession(t.tx, t.inputID, meta, importedAt, t.allowCyclicParents)
+func (t importTx) UpsertSession(meta ingest.SessionMeta) error {
+	return upsertSession(t.tx, t.inputID, meta, t.importedAt, t.allowCyclicParents)
 }
 
 func (t importTx) InsertMessage(msg ingest.NormalizedMessage) error {
@@ -33,7 +44,23 @@ func (t importTx) ReplaceSession(source ingest.Source, sessionID string) error {
 }
 
 func (t importTx) UpsertImportState(state ingest.ImportState) error {
+	state.ImportedAt = t.importedAt
 	return upsertImportState(t.tx, t.inputID, state)
+}
+
+func (t importTx) setClaudeTitle(identity, title string) error {
+	_, err := t.tx.Exec(`UPDATE sessions SET custom_title=? WHERE input_id=? AND identity=?`, title, t.inputID, identity)
+	return err
+}
+
+func (t importTx) setClaudeAgentName(identity, name string) error {
+	_, err := t.tx.Exec(`UPDATE sessions SET agent_name=? WHERE input_id=? AND identity=?`, name, t.inputID, identity)
+	return err
+}
+
+func (t importTx) setClaudeParent(identity, parent string) error {
+	_, err := t.tx.Exec(`UPDATE sessions SET parent_identity=?, imported_at=CASE WHEN parent_identity<>? THEN ? ELSE imported_at END WHERE input_id=? AND identity=?`, parent, parent, t.importedAt, t.inputID, identity)
+	return err
 }
 
 func (t importTx) Commit() error {
@@ -75,8 +102,6 @@ func upsertSession(e execer, inputID int64, meta SessionMeta, importedAt string,
 			return fmt.Errorf("session %q parent relation would create a cycle", meta.SessionID)
 		}
 	}
-	// custom_title and agent_name have source-specific update paths; excluding
-	// them here prevents ordinary message imports from overwriting that metadata.
 	_, err := e.Exec(`
 		INSERT INTO sessions (input_id, identity, source, session_id, parent_session_id, parent_identity, root_identity, cwd, repo_path, git_branch, version, started_at, ended_at, imported_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?)

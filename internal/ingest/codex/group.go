@@ -21,8 +21,6 @@ type FileReport struct {
 	AwaitingTail bool
 }
 
-// Group is a canonical snapshot of every discovered rollout for one owner.
-// No SQLite work happens until all of its records have been validated.
 type Group struct {
 	Session  ingest.SessionMeta
 	Messages []ingest.NormalizedMessage
@@ -32,6 +30,40 @@ type Group struct {
 	Reports    []FileReport
 	Err        error
 	Files      int
+}
+
+type OwnerPaths struct {
+	id    string
+	paths []string
+}
+
+func (o OwnerPaths) ID() string { return o.id }
+
+func (o OwnerPaths) Paths() []string { return append([]string(nil), o.paths...) }
+
+type rolloutVersion struct {
+	size int64
+	hash string
+}
+
+type preparedRollout struct {
+	path     string
+	version  rolloutVersion
+	repoPath string
+}
+
+type PreparedOwner struct {
+	id       string
+	rollouts []preparedRollout
+}
+
+type ImportPass struct {
+	resolve      ingest.RepoResolver
+	repositories map[string]string
+}
+
+func (a Adapter) ForImportPass() ImportPass {
+	return ImportPass{resolve: a.resolveRepoPath, repositories: map[string]string{}}
 }
 
 // HashFile streams the whole rollout without retaining its body. The caller
@@ -50,13 +82,10 @@ func HashFile(path string, buf []byte) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-// BuildImportIndex identifies owners and checks that every discovered file can
-// be read before an ordinary import changes any saved conversation. Reports
-// contain paths only; body bytes are loaded later, one owner at a time.
-func (a Adapter) BuildImportIndex(paths []string) ([]Group, []error) {
+func (a Adapter) BuildImportIndex(paths []string) ([]OwnerPaths, []error) {
 	paths = append([]string(nil), paths...)
 	sort.Strings(paths)
-	var groups []Group
+	var groups []OwnerPaths
 	var errs []error
 	indexes := map[string]int{}
 	for _, path := range paths {
@@ -71,9 +100,9 @@ func (a Adapter) BuildImportIndex(paths []string) ([]Group, []error) {
 			if id != "" {
 				indexes[id] = index
 			}
-			groups = append(groups, Group{Session: ingest.SessionMeta{SessionID: id}})
+			groups = append(groups, OwnerPaths{id: id})
 		}
-		groups[index].Reports = append(groups[index].Reports, FileReport{Path: path})
+		groups[index].paths = append(groups[index].paths, path)
 	}
 	return groups, errs
 }
@@ -111,24 +140,79 @@ func readImportOwner(path string) (string, error) {
 	}
 }
 
-// BuildGroups reads full snapshots so edits to earlier rollouts renumber the
-// entire owner rather than append records in import encounter order. Expected
-// cursors bound new diagnostics; nil reports all failures.
-func (a Adapter) BuildGroups(root string, paths []string, importedAt string, expected map[string]*ingest.ImportState) ([]Group, []error) {
-	resolveRepoPath := memoizeRepoResolver(a.resolveRepoPath)
-	paths = append([]string(nil), paths...)
+func (p ImportPass) BuildGroups(root string, owner OwnerPaths, expected map[string]*ingest.ImportState) ([]Group, PreparedOwner, []error) {
+	paths := owner.Paths()
 	sort.Slice(paths, func(i, j int) bool {
 		x, _ := filepath.Rel(root, paths[i])
 		y, _ := filepath.Rel(root, paths[j])
 		return x < y
 	})
+	prepared := PreparedOwner{id: owner.id, rollouts: make([]preparedRollout, 0, len(paths))}
+	groups, errs := buildGroups(root, owner.id, paths, func(path string) (rolloutSnapshot, FileReport, error) {
+		snapshot, report, version, err := readRollout(path, -1, expected[path])
+		if err != nil {
+			return snapshot, report, err
+		}
+		file := preparedRollout{path: path, version: version}
+		if snapshot.meta != nil {
+			cwd := snapshot.meta.CWD
+			repo, cached := p.repositories[cwd]
+			if !cached {
+				repo = p.resolve(cwd)
+				p.repositories[cwd] = repo
+			}
+			file.repoPath = repo
+			snapshot.meta.RepoPath = repo
+		}
+		prepared.rollouts = append(prepared.rollouts, file)
+		return snapshot, report, nil
+	})
+	if len(errs) > 0 {
+		return nil, PreparedOwner{}, errs
+	}
+	return groups, prepared, nil
+}
+
+func (o PreparedOwner) Replay(root string) ([]Group, []error) {
+	paths := make([]string, len(o.rollouts))
+	for i, file := range o.rollouts {
+		paths[i] = file.path
+	}
+	index := 0
+	return buildGroups(root, o.id, paths, func(path string) (rolloutSnapshot, FileReport, error) {
+		file := o.rollouts[index]
+		index++
+		snapshot, report, version, err := readRollout(path, file.version.size, nil)
+		if err != nil {
+			return snapshot, report, err
+		}
+		if version != file.version {
+			return snapshot, report, fmt.Errorf("rollout changed after import preparation")
+		}
+		if snapshot.meta != nil {
+			snapshot.meta.RepoPath = file.repoPath
+		}
+		return snapshot, report, nil
+	})
+}
+
+func buildGroups(root, owner string, paths []string, read func(string) (rolloutSnapshot, FileReport, error)) ([]Group, []error) {
 	var groups []Group
 	indexes := map[string]int{}
 	var errs []error
+	ownerChanged := false
 	for _, path := range paths {
-		snapshot, report, err := readRollout(path, importedAt, resolveRepoPath, expected[path])
+		snapshot, report, err := read(path)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", path, err))
+			continue
+		}
+		id := ""
+		if snapshot.meta != nil {
+			id = snapshot.meta.SessionID
+		}
+		if id != owner {
+			ownerChanged = true
 			continue
 		}
 		rel, _ := filepath.Rel(root, path)
@@ -141,7 +225,6 @@ func (a Adapter) BuildGroups(root string, paths []string, importedAt string, exp
 			groups = append(groups, g)
 			continue
 		}
-		id := snapshot.meta.SessionID
 		index, ok := indexes[id]
 		if !ok {
 			index = len(groups)
@@ -163,6 +246,9 @@ func (a Adapter) BuildGroups(root string, paths []string, importedAt string, exp
 			m.OriginPath = report.RelativePath
 			g.Messages = append(g.Messages, m)
 		}
+	}
+	if len(errs) == 0 && ownerChanged {
+		errs = append(errs, fmt.Errorf("%s: rollout ownership changed during import", owner))
 	}
 	for i := range groups {
 		g := &groups[i]

@@ -16,13 +16,6 @@ func NewAdapter(resolveRepoPath ingest.RepoResolver) Adapter {
 	return Adapter{resolveRepoPath: resolveRepoPath}
 }
 
-// ForImportPass shares repository lookups across per-owner body loads while
-// keeping a later import free to observe repository changes.
-func (a Adapter) ForImportPass() Adapter {
-	a.resolveRepoPath = memoizeRepoResolver(a.resolveRepoPath)
-	return a
-}
-
 func (a Adapter) ScanFiles(rootDir string) ([]string, []error) {
 	return ingest.ScanFilesRecursive(rootDir, func(path string, isDir bool) bool {
 		return isDir || strings.HasSuffix(path, ".jsonl")
@@ -33,11 +26,10 @@ func (a Adapter) ScanFiles(rootDir string) ([]string, []error) {
 // count every physical line (blank ones included) because message UUIDs are
 // derived from file path + line number.
 type fileHandler struct {
-	resolveRepoPath ingest.RepoResolver
-	path            string
-	meta            *ingest.SessionMeta
-	lineNumber      int
-	historyStart    *int
+	path         string
+	meta         *ingest.SessionMeta
+	lineNumber   int
+	historyStart *int
 }
 
 func (h *fileHandler) HandleLine(line []byte, failures *ingest.SnapshotFailures) (message *ingest.NormalizedMessage, malformed bool) {
@@ -117,22 +109,7 @@ func (h *fileHandler) applySessionMeta(rec *RawRecord) error {
 	if h.meta != nil {
 		return nil
 	}
-	meta.RepoPath = h.resolveRepoPath(meta.CWD)
 	h.historyStart = historyStart
 	h.meta = meta
 	return nil
-}
-
-// Cache both repository roots and failure fallbacks only for one processing
-// pass. A later pass retries Git, so repository changes cannot leak across runs.
-func memoizeRepoResolver(resolve ingest.RepoResolver) ingest.RepoResolver {
-	paths := map[string]string{}
-	return func(cwd string) string {
-		if path, ok := paths[cwd]; ok {
-			return path
-		}
-		path := resolve(cwd)
-		paths[cwd] = path
-		return path
-	}
 }

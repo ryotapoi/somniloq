@@ -144,7 +144,7 @@ func TestResolutionCursorIndependent(t *testing.T) {
 	root, err := filepath.Abs("../ingest/testdata/v0.14.0/cursor-agent/input-a")
 	must(t, err)
 	db := testDB(t)
-	_, err = Import(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}})
+	_, err = testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}})
 	must(t, err)
 	r := requireResolution(t, db, relationREF(root, SourceCursorAgent, "cursor-root"))
 	if r.Parent != nil || r.Root != nil || len(r.Members) != 1 || len(r.Descendants) != 1 {
@@ -163,7 +163,7 @@ func TestResolutionResumeOriginalNumbers(t *testing.T) {
 	must(t, err)
 	must(t, os.WriteFile(path, before, 0600))
 	opts := ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}}
-	_, err = Import(db, opts)
+	_, err = testImport(db, opts)
 	must(t, err)
 	read := func() []MessageRow {
 		t.Helper()
@@ -177,7 +177,7 @@ func TestResolutionResumeOriginalNumbers(t *testing.T) {
 		t.Fatalf("before: %+v", first)
 	}
 	must(t, os.WriteFile(path, append(before, extra...), 0600))
-	_, err = Import(db, opts)
+	_, err = testImport(db, opts)
 	must(t, err)
 	after := read()
 	if len(after) != 2 || after[0].Number != 1 || after[1].Number != 2 || after[1].Content != "After" {
@@ -185,7 +185,7 @@ func TestResolutionResumeOriginalNumbers(t *testing.T) {
 	}
 	for _, full := range []bool{false, true} {
 		opts.Full = full
-		_, err = Import(db, opts)
+		_, err = testImport(db, opts)
 		must(t, err)
 		if got := read(); !reflect.DeepEqual(got, after) {
 			t.Fatalf("reimport full=%t: %+v", full, got)

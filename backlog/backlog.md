@@ -25,7 +25,7 @@
   - 基準の commit と比べる script が `scripts/verify.sh` から呼ばれ、CI は `fetch-depth: 0` で基準を渡す。基準が取れないときは失敗する。
   - `docs/verification.md` の並行 import の行が `scripts/verify-formal.sh` を指している。
 
-- [ ] 操作 lock と import の段階を型にし、書き込み transaction の中で git を起動しない
+- [x] 操作 lock と import の段階を型にし、書き込み transaction の中で git を起動しない
 
   設計の 4.1 の段 3（案 3、案 4）。書き込み transaction の中で外部プロセスを起動しない方針は守り、ADR ではなく構造と検査で表す。今それを破っている Codex の `import --full` を直す（利用者、2026-12-12）。
 

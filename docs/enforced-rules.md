@@ -8,6 +8,11 @@
 | schema を変えるときは revision を上げ、配布済み DB からの移行を足す | `internal/core/db_schema_test.go` の `TestOpenDB_OpensReleasedRevision2Database` |
 | 配布済みの revision 2 DB の fixture を変更しない | `scripts/verify-baseline.sh` と `TestVerificationBaseline` の違反 fixture |
 | 並行 import の対象 path が変わるときは、古い読み取り結果による上書きや、本文が欠けたままの全件スキップをモデルで検査する | `scripts/verify-formal.sh` と `specs/import-concurrency/check.sh` |
+| import は正規化した DB の操作 lock を DB を開く前に取得し、結果と診断の出力が終わるまで保持する。解放後も lock ファイルを残す | `OperationLock.OpenImportDB` と `ImportDB`、`TestImportDBRequiresActiveOperationLock`、`TestImportOperationLockBeforeOpenAcrossProcesses`、`TestOperationLockSharesCanonicalAliases` |
+| Cursor Agent の取り込み位置は保存と同じ書き込み snapshot で照合する | `TestImportConcurrentDeletion` |
+| 同じ import の書き込みは一度だけ取得した取り込み時刻を使う。Claude Code の title と agent name は本文と同じ transaction で保存する | `importWriter` と `importTx`、`TestImportUsesSingleTimestamp`、`TestClaudeBodyFailureRollsBackTitleAndAgentName` |
+| Claude Code と Codex の repository 解決と cache は一回の準備に閉じ、書き込み transaction の外で使う | `writeClaudeSnapshot`、`writeCodexOwner`、`replaceCodexInput` の引数の型、`TestImportResolvesRepositoryBeforeWrite`、`TestBuildSnapshotsReusesRepositoryPerCWDWithinPass`、`TestGroupRepoResolutionLifetime` |
+| Codex の本文は一度に一つの owner 分を読み込む。全件取り込みでは、準備した rollout の範囲を照合し、対象入力の履歴を一つの transaction で置き換える | `OwnerPaths` と `PreparedOwner`、`TestCodexFullReplayKeepsInputAtomic`、`TestCodexGroupStorageFailureRollsBackAllCursors` |
 | CLI のフラグ名、値の有無、既定値を FlagSet から生成する | `cmd/somniloq/testdata/cli-flags.golden` と `TestCLIFlagsGolden` |
 | CLI のコマンド集合を dispatch と `config` の下位コマンドの登録から生成する | `cmd/somniloq/testdata/commands.golden` と `TestCLICommandsGolden` |
 | TOML の key と型、既定の `config init` の出力先とファイル内容を記録する | `cmd/somniloq/testdata/config.golden` と `TestConfigGolden` |

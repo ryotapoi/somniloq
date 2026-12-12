@@ -17,15 +17,19 @@ type rolloutSnapshot struct {
 	state    ingest.ImportState
 }
 
-func readRollout(path, importedAt string, resolve ingest.RepoResolver, old *ingest.ImportState) (rolloutSnapshot, FileReport, error) {
+func readRollout(path string, prefixSize int64, old *ingest.ImportState) (rolloutSnapshot, FileReport, rolloutVersion, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return rolloutSnapshot{}, FileReport{}, err
+		return rolloutSnapshot{}, FileReport{}, rolloutVersion{}, err
 	}
 	defer file.Close()
 
+	var reader io.Reader = file
+	if prefixSize >= 0 {
+		reader = io.LimitReader(file, prefixSize)
+	}
 	var messages []ingest.NormalizedMessage
-	h := fileHandler{resolveRepoPath: resolve, path: path}
+	h := fileHandler{path: path}
 	var beforeCursor, afterCursor ingest.SnapshotFailures
 	var offset, unfinishedTail int64
 	var awaitingTail bool
@@ -38,7 +42,7 @@ func readRollout(path, importedAt string, resolve ingest.RepoResolver, old *inge
 			prefixMatches = hex.EncodeToString(digest.Sum(nil)) == old.ContentHash
 		}
 	}
-	size, err := ingest.ForEachLine(file, -1, func(line []byte) error {
+	size, err := ingest.ForEachLine(reader, -1, func(line []byte) error {
 		raw := line
 		if old != nil {
 			prefixBytes := old.FileSize - offset
@@ -71,14 +75,15 @@ func readRollout(path, importedAt string, resolve ingest.RepoResolver, old *inge
 		return nil
 	})
 	if err != nil {
-		return rolloutSnapshot{}, FileReport{}, err
+		return rolloutSnapshot{}, FileReport{}, rolloutVersion{}, err
 	}
 
+	version := rolloutVersion{size: size, hash: hex.EncodeToString(digest.Sum(nil))}
 	snapshot := rolloutSnapshot{meta: h.meta, messages: messages}
 	if len(messages) > 0 {
 		snapshot.state = ingest.ImportState{
-			JSONLPath: path, Source: ingest.SourceCodex, ImportedAt: importedAt,
-			FileSize: size, LastOffset: size - unfinishedTail, ContentHash: hex.EncodeToString(digest.Sum(nil)),
+			JSONLPath: path, Source: ingest.SourceCodex,
+			FileSize: size, LastOffset: size - unfinishedTail, ContentHash: version.hash,
 		}
 	}
 	failures := afterCursor
@@ -93,5 +98,5 @@ func readRollout(path, importedAt string, resolve ingest.RepoResolver, old *inge
 			failures.Diagnostics.UnparsedDiagnostics = append(historical, recent[:min(remaining, len(recent))]...)
 		}
 	}
-	return snapshot, FileReport{Path: path, Failures: failures, AwaitingTail: awaitingTail}, nil
+	return snapshot, FileReport{Path: path, Failures: failures, AwaitingTail: awaitingTail}, version, nil
 }

@@ -87,7 +87,7 @@ type NormalizedRecord struct {
 // while processing one file. internal/core owns the SQLite implementation
 // behind this interface.
 type ImportTransaction interface {
-	UpsertSession(meta SessionMeta, importedAt string) error
+	UpsertSession(meta SessionMeta) error
 	InsertMessage(msg NormalizedMessage) error
 	UpsertImportState(state ImportState) error
 	Commit() error

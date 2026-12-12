@@ -34,23 +34,39 @@ type ImportSource string
 
 const ImportSourceAll ImportSource = "all"
 
-type importRunner func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error)
+type importRunner func(writer importWriter, inputID int64, root string, full bool) (*ImportResult, error)
 
 var importRunners = map[Source]importRunner{
-	SourceClaudeCode: func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error) {
-		return importClaudeSnapshots(db, inputID, root, claudecode.NewAdapter(ResolveRepoPath), importedAt, full)
+	SourceClaudeCode: func(writer importWriter, inputID int64, root string, full bool) (*ImportResult, error) {
+		return importClaudeSnapshots(writer, inputID, root, claudecode.NewAdapter(ResolveRepoPath), full)
 	},
-	SourceCodex: func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error) {
-		return importCodexGroups(db, inputID, root, codex.NewAdapter(ResolveRepoPath), importedAt, full)
+	SourceCodex: func(writer importWriter, inputID int64, root string, full bool) (*ImportResult, error) {
+		return importCodexGroups(writer, inputID, root, codex.NewAdapter(ResolveRepoPath), full)
 	},
-	SourceCursorAgent: func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error) {
-		return importCursorInput(db, inputID, root, cursoragent.NewAdapter(), importedAt, full)
+	SourceCursorAgent: func(writer importWriter, inputID int64, root string, full bool) (*ImportResult, error) {
+		return importCursorInput(writer, inputID, root, cursoragent.NewAdapter(), full)
 	},
 }
 
-// Import uses an already opened DB. Operation callers must hold LockOperation
-// from before opening it until all import work has finished.
-func Import(db *DB, opts ImportOptions) (*ImportResult, error) {
+func Import(db *ImportDB, opts ImportOptions) (*ImportResult, error) {
+	return db.importWithClock(opts, currentImportTime)
+}
+
+func (db *ImportDB) importWithClock(opts ImportOptions, now func() string) (*ImportResult, error) {
+	if db == nil || db.lock == nil {
+		return nil, errOperationLockClosed
+	}
+	db.lock.mu.Lock()
+	defer db.lock.mu.Unlock()
+	if db.lock.file == nil {
+		return nil, errOperationLockClosed
+	}
+	return importDatabase(db.db, opts, now)
+}
+
+func currentImportTime() string { return time.Now().UTC().Format(time.RFC3339) }
+
+func importDatabase(db *DB, opts ImportOptions, now func() string) (*ImportResult, error) {
 	source := opts.Source
 	if source == "" {
 		source = ImportSourceAll
@@ -58,8 +74,7 @@ func Import(db *DB, opts ImportOptions) (*ImportResult, error) {
 	if !source.Valid() {
 		return nil, fmt.Errorf("unknown import source: %s", source)
 	}
-	// One import time keeps all writes in this run comparable without inventing source timestamps.
-	importedAt := timeNow()
+	writer := importWriter{db: db, importedAt: now()}
 	type selectedInput struct {
 		id   int64
 		root string
@@ -107,7 +122,7 @@ func Import(db *DB, opts ImportOptions) (*ImportResult, error) {
 	}
 	result := &ImportResult{}
 	for _, item := range selected {
-		r, err := item.run(db, item.id, item.root, importedAt, opts.Full)
+		r, err := item.run(writer, item.id, item.root, opts.Full)
 		if r != nil {
 			result.add(r)
 		}
@@ -157,9 +172,9 @@ func (r *ImportResult) addUnparsedDiagnostics(diagnostics []error) {
 	r.UnparsedDiagnostics = append(r.UnparsedDiagnostics, diagnostics...)
 }
 
-func importFiles(db *DB, inputID int64, adapter cursorFileAdapter, files []string, importedAt string, result *ImportResult) {
+func importFiles(writer importWriter, inputID int64, adapter cursorFileAdapter, files []string, result *ImportResult) {
 	for _, path := range files {
-		state, err := db.GetImportState(inputID, path)
+		state, err := writer.db.GetImportState(inputID, path)
 		if err != nil {
 			result.FilesFailed++
 			result.Errors = append(result.Errors, fmt.Errorf("%s: get state: %w", path, err))
@@ -187,15 +202,11 @@ func importFiles(db *DB, inputID int64, adapter cursorFileAdapter, files []strin
 		}
 
 		newTransaction := func() (cursoragent.ImportTransaction, error) {
-			tx, err := db.Begin()
+			tx, err := writer.begin(inputID)
 			if err != nil {
 				return nil, err
 			}
-			// Validate the cursor in the same SQLite snapshot as its writes.
-			// A full import may have deleted its supporting body since the
-			// initial read. Later writes to that snapshot must also fail if
-			// another process commits a deletion after this validation.
-			current, err := getImportState(tx, inputID, path)
+			current, err := getImportState(tx.tx, inputID, path)
 			if err != nil {
 				tx.Rollback()
 				return nil, err
@@ -204,9 +215,9 @@ func importFiles(db *DB, inputID int64, adapter cursorFileAdapter, files []strin
 				tx.Rollback()
 				return nil, fmt.Errorf("import state changed during import")
 			}
-			return importTx{tx: tx, inputID: inputID}, nil
+			return tx, nil
 		}
-		pr, perr := adapter.ProcessFile(newTransaction, path, offset, importedAt)
+		pr, perr := adapter.ProcessFile(newTransaction, path, offset)
 		if perr != nil {
 			result.FilesFailed++
 			result.Errors = append(result.Errors, fmt.Errorf("%s: %w", path, perr))
@@ -219,16 +230,11 @@ func importFiles(db *DB, inputID int64, adapter cursorFileAdapter, files []strin
 
 }
 
-// timeNow returns the current time in RFC3339 UTC. Overridable for testing.
-var timeNow = func() string {
-	return time.Now().UTC().Format(time.RFC3339)
-}
-
-func importCursorInput(db *DB, inputID int64, root string, adapter cursorFileAdapter, importedAt string, full bool) (*ImportResult, error) {
+func importCursorInput(writer importWriter, inputID int64, root string, adapter cursorFileAdapter, full bool) (*ImportResult, error) {
 	if full {
-		return replaceCursorInput(db, inputID, root, adapter, importedAt)
+		return replaceCursorInput(writer, inputID, root, adapter)
 	}
-	return importCursorFiles(db, inputID, root, adapter, importedAt)
+	return importCursorFiles(writer, inputID, root, adapter)
 }
 
 // cursorFullTx leaves transaction completion to the input replacement, while
@@ -238,7 +244,7 @@ type cursorFullTx struct{ importTx }
 func (cursorFullTx) Commit() error   { return nil }
 func (cursorFullTx) Rollback() error { return nil }
 
-func replaceCursorInput(db *DB, inputID int64, rootDir string, adapter cursorFileAdapter, importedAt string) (*ImportResult, error) {
+func replaceCursorInput(writer importWriter, inputID int64, rootDir string, adapter cursorFileAdapter) (*ImportResult, error) {
 	files, scanErrs := adapter.ScanFiles(rootDir)
 	transcripts, pathErrs := collectCursorTranscripts(files)
 	result := &ImportResult{FilesScanned: len(files), Errors: append(scanErrs, pathErrs...)}
@@ -246,7 +252,7 @@ func replaceCursorInput(db *DB, inputID int64, rootDir string, adapter cursorFil
 		result.FilesFailed = len(files)
 		return result, nil
 	}
-	tx, err := db.Begin()
+	tx, err := writer.begin(inputID)
 	if err != nil {
 		return result, fmt.Errorf("%s: begin: %w", rootDir, err)
 	}
@@ -256,7 +262,7 @@ func replaceCursorInput(db *DB, inputID int64, rootDir string, adapter cursorFil
 		result.Errors = append(result.Errors, err)
 		return result, nil
 	}
-	conflicts, err := transcripts.checkConflicts(tx, inputID, true)
+	conflicts, err := transcripts.checkConflicts(tx.tx, inputID, true)
 	if err != nil {
 		return fail(err)
 	}
@@ -265,14 +271,14 @@ func replaceCursorInput(db *DB, inputID int64, rootDir string, adapter cursorFil
 		result.FilesFailed = len(files)
 		return result, nil
 	}
-	if err := deleteInputData(tx, inputID); err != nil {
+	if err := deleteInputData(tx.tx, inputID); err != nil {
 		return fail(fmt.Errorf("%s: delete: %w", rootDir, err))
 	}
 	newTransaction := func() (cursoragent.ImportTransaction, error) {
-		return cursorFullTx{importTx{tx: tx, inputID: inputID}}, nil
+		return cursorFullTx{tx}, nil
 	}
 	for _, path := range files {
-		pr, err := adapter.ProcessFile(newTransaction, path, 0, importedAt)
+		pr, err := adapter.ProcessFile(newTransaction, path, 0)
 		if err != nil {
 			return fail(fmt.Errorf("%s: %w", path, err))
 		}

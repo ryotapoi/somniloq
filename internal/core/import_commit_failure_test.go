@@ -74,7 +74,7 @@ func TestCodexCommitBusyPreservesGroupsAndConnection(t *testing.T) {
 
 	_, err = db.db.Exec("CREATE TRIGGER lock_reader AFTER INSERT ON sessions WHEN NEW.session_id='b' BEGIN SELECT " + fn + "(); END")
 	must(t, err)
-	r, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}})
+	r, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}})
 	must(t, err)
 	if r.FilesImported != 1 || r.FilesFailed != 2 || len(r.Errors) != 2 {
 		t.Fatalf("partial import: %+v", r)
@@ -157,7 +157,7 @@ func TestCodexCommitWaitsForReader(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		result, importErr = Import(db, ImportOptions{Inputs: []Input{input}})
+		result, importErr = testImport(db, ImportOptions{Inputs: []Input{input}})
 	}()
 	defer func() {
 		readTx.Rollback()
@@ -229,7 +229,7 @@ func TestImportRetainsEarlierInputsAndFatalPartialResult(t *testing.T) {
 	must(t, err)
 	_, err = db.db.Exec("CREATE TEMP TRIGGER reject_group BEFORE INSERT ON sessions WHEN NEW.session_id='b' BEGIN SELECT RAISE(ABORT, 'initial group failure'); END")
 	must(t, err)
-	r, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: first}, {Source: SourceCodex, Root: second}}})
+	r, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: first}, {Source: SourceCodex, Root: second}}})
 	if err == nil || !strings.Contains(err.Error(), "d: begin: sql: database is closed") {
 		t.Fatalf("fatal: %v", err)
 	}

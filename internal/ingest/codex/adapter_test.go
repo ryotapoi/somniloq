@@ -19,7 +19,7 @@ func TestAdapter_BuildGroupsMalformedSessionMetaContinues(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	groups, errs := NewAdapter(func(string) string { return "/repo" }).BuildGroups(filepath.Dir(path), []string{path}, "2026-07-12T00:00:00Z", nil)
+	groups, errs := buildTestGroups(t, NewAdapter(func(string) string { return "/repo" }), filepath.Dir(path), []string{path}, nil)
 	if len(errs) != 0 || len(groups) != 1 || groups[0].Err != nil {
 		t.Fatalf("groups=%+v errors=%v", groups, errs)
 	}
@@ -41,7 +41,7 @@ func TestAdapter_RejectsEmptySessionIDsAcrossRollouts(t *testing.T) {
 		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		groups, errs := adapter.BuildGroups(filepath.Dir(path), []string{path}, "2026-07-12T00:00:00Z", nil)
+		groups, errs := buildTestGroups(t, adapter, filepath.Dir(path), []string{path}, nil)
 		if len(errs) != 0 || len(groups) != 1 || groups[0].Err != nil {
 			t.Fatalf("groups=%+v errors=%v", groups, errs)
 		}
@@ -74,7 +74,7 @@ func TestAdapter_MissingRecordTimestampRemainsUnknown(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	groups, errs := NewAdapter(func(string) string { return "/repo" }).BuildGroups(filepath.Dir(path), []string{path}, "2026-07-12T01:00:00Z", nil)
+	groups, errs := buildTestGroups(t, NewAdapter(func(string) string { return "/repo" }), filepath.Dir(path), []string{path}, nil)
 	if len(errs) != 0 || len(groups) != 1 || groups[0].Err != nil {
 		t.Fatalf("groups=%+v errors=%v", groups, errs)
 	}
@@ -108,8 +108,7 @@ func TestFileHandler_HandleLineReportsMalformedPayloads(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := &fileHandler{
-				path:            "/tmp/rollout.jsonl",
-				resolveRepoPath: func(string) string { return "/repo" },
+				path: "/tmp/rollout.jsonl",
 			}
 
 			var failures ingest.SnapshotFailures

@@ -70,11 +70,12 @@ func TestSearchSessionFixtureAndOwnShow(t *testing.T) {
 		t.Fatal(err)
 	}
 	open := func() (*core.DB, error) {
-		db, err := core.OpenDB(":memory:")
+		dbPath := filepath.Join(t.TempDir(), "history.db")
+		db, err := core.OpenDB(dbPath)
 		if err != nil {
 			return nil, err
 		}
-		result, err := core.Import(db, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceClaudeCode, Root: root}}})
+		result, err := importTestLogs(dbPath, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceClaudeCode, Root: root}}})
 		if err != nil || len(result.Errors) > 0 {
 			db.Close()
 			t.Fatalf("import: %+v %v", result, err)
@@ -131,12 +132,13 @@ func TestSearchSessionCyclicDiagnosticsOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	db, err := core.OpenDB(":memory:")
+	dbPath := filepath.Join(t.TempDir(), "history.db")
+	db, err := core.OpenDB(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	result, err := core.Import(db, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceCodex, Root: root}}})
+	result, err := importTestLogs(dbPath, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceCodex, Root: root}}})
 	if err != nil || len(result.Errors) != 0 {
 		t.Fatalf("import: %+v %v", result, err)
 	}

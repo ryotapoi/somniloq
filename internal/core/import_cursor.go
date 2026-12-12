@@ -11,7 +11,7 @@ import (
 
 type cursorFileAdapter interface {
 	ingest.Adapter
-	ProcessFile(newTransaction cursoragent.NewImportTransaction, path string, offset int64, importedAt string) (ingest.ProcessResult, error)
+	ProcessFile(newTransaction cursoragent.NewImportTransaction, path string, offset int64) (ingest.ProcessResult, error)
 }
 
 func (t importTx) LastCursorBodyNumber(sessionID string) (int, error) {
@@ -22,11 +22,11 @@ func (t importTx) LastCursorBodyNumber(sessionID string) (int, error) {
 	return number, err
 }
 
-func importCursorFiles(db *DB, inputID int64, rootDir string, adapter cursorFileAdapter, importedAt string) (*ImportResult, error) {
+func importCursorFiles(writer importWriter, inputID int64, rootDir string, adapter cursorFileAdapter) (*ImportResult, error) {
 	files, scanErrs := adapter.ScanFiles(rootDir)
 	transcripts, pathErrs := collectCursorTranscripts(files)
 	result := &ImportResult{FilesScanned: len(files), Errors: append(scanErrs, pathErrs...)}
-	conflicts, err := transcripts.checkConflicts(db.execer(), inputID, false)
+	conflicts, err := transcripts.checkConflicts(writer.db.execer(), inputID, false)
 	if err != nil {
 		result.FilesFailed = len(files)
 		result.Errors = append(result.Errors, err)
@@ -35,7 +35,7 @@ func importCursorFiles(db *DB, inputID int64, rootDir string, adapter cursorFile
 	result.FilesFailed = len(transcripts.blocked)
 	result.Errors = append(result.Errors, conflicts...)
 	files = slices.DeleteFunc(files, func(path string) bool { return transcripts.blocked[path] })
-	importFiles(db, inputID, adapter, files, importedAt, result)
+	importFiles(writer, inputID, adapter, files, result)
 	return result, nil
 }
 

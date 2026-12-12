@@ -80,8 +80,7 @@ func newImportFlagSet() (*flag.FlagSet, importFlags) {
 	return fs, f
 }
 
-// importConfiguredCmd opens the DB only after argument validation and confirmation.
-func importConfiguredCmd(args []string, openDB func(full bool) (*core.DB, error), cfg config, in io.Reader, out, errOut io.Writer, isTTY bool) (int, error) {
+func importConfiguredCmd(args []string, openDB func(*core.OperationLock, bool) (*core.ImportDB, error), cfg config, in io.Reader, out, errOut io.Writer, isTTY bool) (int, error) {
 	fs, f := newImportFlagSet()
 	setUsage(fs, "Import Claude Code, Codex, and Cursor Agent session logs from JSONL files", "somniloq import [--config NAME_OR_PATH] [--source "+importSourcePipeList()+"] [flags]", importHelpDetails)
 	if code, ok := parseFlags(fs, errOut, args); !ok {
@@ -130,7 +129,7 @@ func importConfiguredCmd(args []string, openDB func(full bool) (*core.DB, error)
 	}
 	defer lock.Close()
 
-	db, err := openDB(*f.full)
+	db, err := openDB(lock, *f.full)
 	if err != nil {
 		return 1, err
 	}

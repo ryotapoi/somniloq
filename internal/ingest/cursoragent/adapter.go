@@ -46,12 +46,12 @@ func (Adapter) ScanFiles(rootDir string) ([]string, []error) {
 	})
 }
 
-func (Adapter) ProcessFile(newTransaction NewImportTransaction, path string, offset int64, importedAt string) (ingest.ProcessResult, error) {
+func (Adapter) ProcessFile(newTransaction NewImportTransaction, path string, offset int64) (ingest.ProcessResult, error) {
 	sessionID, err := SessionIDFromPath(path)
 	if err != nil {
 		return ingest.ProcessResult{}, err
 	}
-	h := &fileHandler{sessionID: sessionID, importedAt: importedAt}
+	h := &fileHandler{sessionID: sessionID}
 	return ingest.ProcessJSONL(func() (ingest.ImportTransaction, error) {
 		tx, err := newTransaction()
 		if err != nil {
@@ -66,7 +66,7 @@ func (Adapter) ProcessFile(newTransaction NewImportTransaction, path string, off
 			h.bodyNumber = lastNumber
 		}
 		return tx, nil
-	}, ingest.SourceCursorAgent, h, path, offset, importedAt)
+	}, ingest.SourceCursorAgent, h, path, offset)
 }
 
 func SessionIDFromPath(path string) (string, error) {
@@ -95,7 +95,6 @@ func transcriptSessionID(path string) (string, bool) {
 type fileHandler struct {
 	path            string
 	sessionID       string
-	importedAt      string
 	lineNumber      int
 	bodyNumber      int
 	sessionUpserted bool
@@ -135,7 +134,7 @@ func (h *fileHandler) HandleLine(tx ingest.ImportTransaction, line []byte) (inge
 		return ingest.LineResult{Outcome: ingest.LineIgnored}, nil
 	}
 	if !h.sessionUpserted {
-		if err := tx.UpsertSession(normalized.Session, h.importedAt); err != nil {
+		if err := tx.UpsertSession(normalized.Session); err != nil {
 			return ingest.LineResult{}, fmt.Errorf("upsert session: %w", err)
 		}
 		h.sessionUpserted = true

@@ -21,7 +21,7 @@ func TestImport_CursorAgentSkipsFileAfterReadingConcurrentAppend(t *testing.T) {
 	path := writeCursorFullFixture(t, root, "session", "first")
 	input := Input{Source: SourceCursorAgent, Root: root}
 	opts := ImportOptions{Inputs: []Input{input}, Source: ImportSource(SourceCursorAgent.CLIName())}
-	seed, err := Import(db, opts)
+	seed, err := testImport(db, opts)
 	must(t, err)
 	if seed.FilesImported != 1 || len(seed.Errors) != 0 {
 		t.Fatalf("seed import = %+v, want one imported file", seed)
@@ -40,7 +40,7 @@ func TestImport_CursorAgentSkipsFileAfterReadingConcurrentAppend(t *testing.T) {
 	adapter := pausedImportAdapter{cursorFileAdapter: cursoragent.NewAdapter(), phase: "before", wait: func() {
 		appendLine(`{"role":"user","message":{"content":[{"type":"text","text":"third"}]}}`)
 	}}
-	result, err := importCursorInput(db, inputID, root, adapter, "2026-03-28T15:01:00Z", false)
+	result, err := importCursorInput(importWriter{db: db, importedAt: "2026-03-28T15:01:00Z"}, inputID, root, adapter, false)
 	must(t, err)
 	if result.FilesImported != 1 || len(result.Errors) != 0 {
 		t.Fatalf("append import = %+v, want one imported file", result)
@@ -57,7 +57,7 @@ func TestImport_CursorAgentSkipsFileAfterReadingConcurrentAppend(t *testing.T) {
 	if state == nil || state.FileSize != info.Size() || state.LastOffset != info.Size() {
 		t.Errorf("cursor = %+v, want size and offset %d", state, info.Size())
 	}
-	next, err := Import(db, opts)
+	next, err := testImport(db, opts)
 	must(t, err)
 	if next.FilesSkipped != 1 || next.FilesImported != 0 || len(next.Errors) != 0 {
 		t.Errorf("unchanged import = %+v, want one skipped file and zero imported", next)
@@ -71,7 +71,7 @@ func TestImport_CursorAgentResumesAfterTemporaryTruncation(t *testing.T) {
 	opts := ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())}
 	prefix, err := os.ReadFile(path)
 	must(t, err)
-	_, err = Import(db, opts)
+	_, err = testImport(db, opts)
 	must(t, err)
 	inputID := testOnlyInput(t, db)
 	contents := string(prefix) + `{"role":"assistant","message":{"content":[{"type":"text","text":"second"}]}}` + "\n"
@@ -79,7 +79,7 @@ func TestImport_CursorAgentResumesAfterTemporaryTruncation(t *testing.T) {
 	adapter := pausedImportAdapter{cursorFileAdapter: cursoragent.NewAdapter(), phase: "before", wait: func() {
 		must(t, os.Truncate(path, int64(len(prefix)-1)))
 	}}
-	result, err := importCursorInput(db, inputID, root, adapter, "2026-03-28T15:01:00Z", false)
+	result, err := importCursorInput(importWriter{db: db, importedAt: "2026-03-28T15:01:00Z"}, inputID, root, adapter, false)
 	must(t, err)
 	if result.FilesImported != 1 || len(result.Errors) != 0 {
 		t.Fatalf("import during truncation = %+v, want one imported file without errors", result)
@@ -91,7 +91,7 @@ func TestImport_CursorAgentResumesAfterTemporaryTruncation(t *testing.T) {
 	}
 
 	must(t, os.WriteFile(path, []byte(contents), 0o600))
-	result, err = Import(db, opts)
+	result, err = testImport(db, opts)
 	must(t, err)
 	if result.FilesImported != 1 || len(result.Errors) != 0 {
 		t.Fatalf("import after restoration = %+v, want one imported file without errors", result)
@@ -124,10 +124,10 @@ func TestImport_CursorAgentAppendUpdatesImportedSinceCandidates(t *testing.T) {
 		importTimes = importTimes[1:]
 		return next
 	}
-	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())}); err != nil {
+	if _, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())}); err != nil {
 		t.Fatalf("initial Import: %v", err)
 	}
-	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())}); err != nil {
+	if _, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())}); err != nil {
 		t.Fatalf("unchanged Import: %v", err)
 	}
 	groups, err := db.SearchGroups(SearchCandidates{ImportedSince: "2026-03-28T15:00:01.000Z"}, SessionFilter{}, nil, false, "active")
@@ -137,7 +137,7 @@ func TestImport_CursorAgentAppendUpdatesImportedSinceCandidates(t *testing.T) {
 	if err := os.WriteFile(path, append(initial, []byte(`{"role":"assistant","message":{"content":[{"type":"text","text":"second"}]}}`+"\n")...), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())}); err != nil {
+	if _, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())}); err != nil {
 		t.Fatalf("append Import: %v", err)
 	}
 
@@ -148,7 +148,7 @@ func TestImport_CursorAgentAppendUpdatesImportedSinceCandidates(t *testing.T) {
 	if err := os.WriteFile(path, initial, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())}); err != nil {
+	if _, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())}); err != nil {
 		t.Fatalf("same-body reprocess Import: %v", err)
 	}
 	groups, err = db.SearchGroups(SearchCandidates{ImportedSince: "2026-03-28T15:02:00.000Z"}, SessionFilter{}, nil, false, "active")
@@ -231,7 +231,7 @@ func TestImport_CursorAgentFixtureAndIncrementalContracts(t *testing.T) {
 		}
 	}
 
-	result, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())})
+	result, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())})
 	if err != nil {
 		t.Fatalf("Import failed: %v", err)
 	}
@@ -245,7 +245,7 @@ func TestImport_CursorAgentFixtureAndIncrementalContracts(t *testing.T) {
 	}
 	assertSaved("initial", want)
 
-	again, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())})
+	again, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())})
 	if err != nil || again.FilesSkipped != 1 {
 		t.Fatalf("unchanged re-import = %+v, %v; want one skipped file", again, err)
 	}
@@ -254,7 +254,7 @@ func TestImport_CursorAgentFixtureAndIncrementalContracts(t *testing.T) {
 	if err := os.WriteFile(path, append(fixture, []byte(appendLine)...), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	appended, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())})
+	appended, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())})
 	if err != nil {
 		t.Fatalf("incremental Import failed: %v", err)
 	}
@@ -264,7 +264,7 @@ func TestImport_CursorAgentFixtureAndIncrementalContracts(t *testing.T) {
 	want = append(want, savedMessage{uuid: messageID(12), source: string(SourceCursorAgent), sessionID: "session-sample", role: "assistant", content: "new reply", number: 4})
 	assertSaved("append", want)
 
-	full, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName()), Full: true})
+	full, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName()), Full: true})
 	if err != nil {
 		t.Fatalf("full Import failed: %v", err)
 	}
@@ -281,7 +281,7 @@ func TestImport_CursorAgentFixtureAndIncrementalContracts(t *testing.T) {
 	if err := os.WriteFile(path, fixture[:bytes.IndexByte(fixture, '\n')+1], 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())}); err != nil {
+	if _, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())}); err != nil {
 		t.Fatalf("shrunken Import failed: %v", err)
 	}
 	assertSaved("shrink/reprocess", want)
@@ -313,7 +313,7 @@ func TestImport_CursorAgentTurnEnded(t *testing.T) {
 			opts := ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())}
 			runImport := func(wantImported, wantSkipped int) {
 				t.Helper()
-				result, err := Import(db, opts)
+				result, err := testImport(db, opts)
 				must(t, err)
 				if result.FilesImported != wantImported || result.FilesSkipped != wantSkipped || len(result.Errors) != 0 || result.UnparsedLines != 0 || len(result.UnparsedDiagnostics) != 0 {
 					t.Fatalf("import = %+v, want %d imported, %d skipped, no errors or diagnostics", result, wantImported, wantSkipped)

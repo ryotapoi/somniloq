@@ -15,7 +15,8 @@ const cursorFixtureSessionID = "session-sample"
 
 func newCursorCrossCommandDB(t *testing.T, addAmbiguousSource bool) (*core.DB, string) {
 	t.Helper()
-	db, err := core.OpenDB(":memory:")
+	dbPath := filepath.Join(t.TempDir(), "history.db")
+	db, err := core.OpenDB(dbPath)
 	if err != nil {
 		t.Fatalf("OpenDB: %v", err)
 	}
@@ -33,7 +34,7 @@ func newCursorCrossCommandDB(t *testing.T, addAmbiguousSource bool) (*core.DB, s
 	if err := os.WriteFile(path, fixture, 0o644); err != nil {
 		t.Fatalf("WriteFile fixture: %v", err)
 	}
-	if _, err := core.Import(db, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceCursorAgent, Root: root}}, Source: core.ImportSource(core.SourceCursorAgent.CLIName())}); err != nil {
+	if _, err := importTestLogs(dbPath, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceCursorAgent, Root: root}}, Source: core.ImportSource(core.SourceCursorAgent.CLIName())}); err != nil {
 		t.Fatalf("Import cursor fixture: %v", err)
 	}
 

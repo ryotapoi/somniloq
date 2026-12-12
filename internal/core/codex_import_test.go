@@ -72,14 +72,14 @@ func TestCodexImport_ReportsDiagnosticOnUnterminatedPrefixLine(t *testing.T) {
 	if err := os.WriteFile(path, []byte(first), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Source: ImportSource(SourceCodex.CLIName())}); err != nil {
+	if _, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Source: ImportSource(SourceCodex.CLIName())}); err != nil {
 		t.Fatalf("initial Import failed: %v", err)
 	}
 	if err := os.WriteFile(path, []byte(first+"{broken json\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
-	res, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Source: ImportSource(SourceCodex.CLIName())})
+	res, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Source: ImportSource(SourceCodex.CLIName())})
 	if err != nil {
 		t.Fatalf("incremental Import failed: %v", err)
 	}
@@ -108,7 +108,7 @@ func TestCodexImport_IncrementalPreservesMetadataAndPhysicalLines(t *testing.T) 
 	if err := os.WriteFile(path, []byte(first), 0o644); err != nil {
 		t.Fatalf("WriteFile failed: %v", err)
 	}
-	if _, err := importCodexGroups(db, testInput(t, db, SourceCodex), root, codex.NewAdapter(ResolveRepoPath), "2026-03-28T15:00:00Z", false); err != nil {
+	if _, err := importCodexGroups(importWriter{db: db, importedAt: "2026-03-28T15:00:00Z"}, testInput(t, db, SourceCodex), root, codex.NewAdapter(ResolveRepoPath), false); err != nil {
 		t.Fatalf("first import failed: %v", err)
 	}
 
@@ -117,7 +117,7 @@ func TestCodexImport_IncrementalPreservesMetadataAndPhysicalLines(t *testing.T) 
 	if err := os.WriteFile(path, []byte(second), 0o644); err != nil {
 		t.Fatalf("WriteFile failed: %v", err)
 	}
-	result, err := importCodexGroups(db, testInput(t, db, SourceCodex), root, codex.NewAdapter(ResolveRepoPath), "2026-03-28T15:00:00Z", false)
+	result, err := importCodexGroups(importWriter{db: db, importedAt: "2026-03-28T15:00:00Z"}, testInput(t, db, SourceCodex), root, codex.NewAdapter(ResolveRepoPath), false)
 	if err != nil {
 		t.Fatalf("second import failed: %v", err)
 	}

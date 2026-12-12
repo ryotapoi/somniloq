@@ -34,10 +34,10 @@ func TestRootBodyNumbersContinueAcrossAppend(t *testing.T) {
 			must(t, os.MkdirAll(filepath.Dir(path), 0o755))
 			must(t, os.WriteFile(path, []byte(tc.first), 0o644))
 			options := ImportOptions{Inputs: []Input{{Source: tc.source, Root: root}}}
-			_, err := Import(db, options)
+			_, err := testImport(db, options)
 			must(t, err)
 			must(t, os.WriteFile(path, []byte(tc.first+tc.appendLine), 0o644))
-			_, err = Import(db, options)
+			_, err = testImport(db, options)
 			must(t, err)
 			inputID, err := db.EnsureInput(Input{Source: tc.source, Root: root})
 			must(t, err)

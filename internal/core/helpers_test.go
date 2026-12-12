@@ -42,6 +42,12 @@ func testDB(t *testing.T) *DB {
 	return db
 }
 
+var timeNow = currentImportTime
+
+func testImport(db *DB, opts ImportOptions) (*ImportResult, error) {
+	return importDatabase(db, opts, timeNow)
+}
+
 func testInput(t *testing.T, db *DB, source Source) int64 {
 	t.Helper()
 	id, err := db.EnsureInput(Input{Source: source, Root: "/test-input/" + string(source)})

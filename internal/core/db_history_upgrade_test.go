@@ -23,7 +23,7 @@ func TestHistoryUpgradeTransactions(t *testing.T) {
 		_, err = raw.Exec(string(oldSchema))
 		must(t, err)
 		must(t, raw.Close())
-		db, err := OpenDBForImport(path)
+		db, err := openDatabase(path, upgradeDatabase)
 		must(t, err)
 		defer db.Close()
 		var revision int
@@ -56,7 +56,7 @@ func TestHistoryUpgradeTransactions(t *testing.T) {
 			if tc.collision {
 				must(t, os.WriteFile(backupPath, []byte("existing"), 0o600))
 			}
-			db, err := OpenDBForImport(path)
+			db, err := openDatabase(path, upgradeDatabase)
 			if db != nil {
 				db.Close()
 			}
@@ -96,7 +96,7 @@ func TestHistoryUpgradeTransactions(t *testing.T) {
 		must(t, raw.Close())
 
 		t.Chdir(root)
-		db, err := OpenDBForImport("link/../only/session.db")
+		db, err := openDatabase("link/../only/session.db", upgradeDatabase)
 		must(t, err)
 		defer db.Close()
 		var content string
@@ -122,7 +122,7 @@ func TestHistoryUpgradeTransactions(t *testing.T) {
 		defer raw.Close()
 		_, err = raw.Exec(string(oldSchema) + `PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;` + saved)
 		must(t, err)
-		db, err := OpenDBForImport(path)
+		db, err := openDatabase(path, upgradeDatabase)
 		must(t, err)
 		defer db.Close()
 		backupPath := path + ".pre-v0.15.0"

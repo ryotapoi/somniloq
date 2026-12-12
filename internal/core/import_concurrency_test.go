@@ -33,7 +33,7 @@ func (a pausedImportAdapter) ScanFiles(root string) ([]string, []error) {
 	return a.cursorFileAdapter.ScanFiles(root)
 }
 
-func (a pausedImportAdapter) ProcessFile(newTx cursoragent.NewImportTransaction, path string, offset int64, at string) (ingest.ProcessResult, error) {
+func (a pausedImportAdapter) ProcessFile(newTx cursoragent.NewImportTransaction, path string, offset int64) (ingest.ProcessResult, error) {
 	if a.phase == "before" {
 		a.wait() // core has selected the old offset, but has not begun saving.
 	}
@@ -47,7 +47,7 @@ func (a pausedImportAdapter) ProcessFile(newTx cursoragent.NewImportTransaction,
 			return tx, err
 		}
 	}
-	return a.cursorFileAdapter.ProcessFile(newTx, path, offset, at)
+	return a.cursorFileAdapter.ProcessFile(newTx, path, offset)
 }
 
 type concurrentImportOutcome struct {
@@ -66,14 +66,14 @@ func TestConcurrentImportProcess(t *testing.T) {
 	must(t, err)
 	defer db.Close()
 	importRunners = map[Source]importRunner{
-		SourceCursorAgent: func(db *DB, inputID int64, root, importedAt string, full bool) (*ImportResult, error) {
+		SourceCursorAgent: func(writer importWriter, inputID int64, root string, full bool) (*ImportResult, error) {
 			adapter := pausedImportAdapter{cursorFileAdapter: cursoragent.NewAdapter(), phase: phase, wait: func() {
 				fmt.Println("ready")
 				var signal [1]byte
 				_, err := io.ReadFull(os.Stdin, signal[:])
 				must(t, err)
 			}}
-			return importCursorInput(db, inputID, root, adapter, importedAt, full)
+			return importCursorInput(writer, inputID, root, adapter, full)
 		},
 	}
 	input := Input{Source: SourceCursorAgent, Root: os.Getenv("SOMNILOQ_IMPORT_TEST_ROOT")}
@@ -83,7 +83,7 @@ func TestConcurrentImportProcess(t *testing.T) {
 		must(t, err)
 		must(t, db.DeleteInputs([]int64{id}))
 	}
-	r, err := Import(db, ImportOptions{Inputs: []Input{input}, Source: ImportSource(SourceCursorAgent.CLIName())})
+	r, err := testImport(db, ImportOptions{Inputs: []Input{input}, Source: ImportSource(SourceCursorAgent.CLIName())})
 	must(t, err)
 	outcome := concurrentImportOutcome{Imported: r.FilesImported, Skipped: r.FilesSkipped, Failed: r.FilesFailed}
 	for _, err := range r.Errors {
@@ -166,7 +166,7 @@ func TestImportConcurrentDeletion(t *testing.T) {
 				must(t, err)
 			}
 			opts := ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}, Source: ImportSource(SourceCursorAgent.CLIName())}
-			r, err := Import(db, opts)
+			r, err := testImport(db, opts)
 			must(t, err)
 			if r.FilesImported != 1 || len(r.Errors) != 0 {
 				t.Fatalf("seed import: %+v", r)
@@ -201,7 +201,7 @@ func TestImportConcurrentDeletion(t *testing.T) {
 				}
 			}
 			assertBodies()
-			r, err = Import(db, opts)
+			r, err = testImport(db, opts)
 			must(t, err)
 			t.Logf("next incremental skips the rebuilt cursor: %+v", r)
 			assertBodies()

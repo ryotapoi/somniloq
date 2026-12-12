@@ -12,7 +12,22 @@ import (
 	"github.com/ryotapoi/somniloq/internal/ingest/claudecode"
 )
 
-func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecode.Adapter, importedAt string, full bool) (returned *ImportResult, returnedErr error) {
+type claudeImportSnapshot struct {
+	files         []claudecode.FileSnapshot
+	parentUpdates map[string]string
+	expected      map[string]*ImportState
+	changed       map[string]bool
+	owners        map[string]*claudeOwnerSnapshot
+	full          bool
+}
+
+func (s claudeImportSnapshot) fileChanged(state ImportState) bool {
+	old := s.expected[state.JSONLPath]
+	return s.full || old == nil || old.ContentHash != state.ContentHash
+}
+
+func importClaudeSnapshots(writer importWriter, inputID int64, root string, adapter claudecode.Adapter, full bool) (returned *ImportResult, returnedErr error) {
+	db := writer.db
 	logs, scanErrors := adapter.ScanFiles(root)
 	result := &ImportResult{FilesScanned: len(logs), Errors: scanErrors}
 	defer func() {
@@ -32,7 +47,7 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 			expected[log.Path] = old
 		}
 	}
-	files, parentUpdates, readErrors, diagnostics := adapter.BuildSnapshots(logs, importedAt, expected)
+	files, parentUpdates, readErrors, diagnostics := adapter.BuildSnapshots(logs, expected)
 	result.Errors = append(result.Errors, readErrors...)
 	result.addUnparsedDiagnostics(diagnostics)
 	result.FilesFailed = len(readErrors)
@@ -42,14 +57,11 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 		result.FilesFailed = len(logs)
 		return result, nil
 	}
-	fileChanged := func(state ImportState) bool {
-		old := expected[state.JSONLPath]
-		return full || old == nil || old.ContentHash != state.ContentHash
-	}
 	changed := map[string]bool{}
 	owners := map[string]*claudeOwnerSnapshot{}
+	snapshot := claudeImportSnapshot{files: files, parentUpdates: parentUpdates, expected: expected, changed: changed, owners: owners, full: full}
 	for _, f := range files {
-		changedFile := fileChanged(f.State)
+		changedFile := snapshot.fileChanged(f.State)
 		for identity := range f.Owners {
 			if changedFile {
 				changed[identity] = true
@@ -122,7 +134,7 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 			}
 		}
 		for _, f := range files {
-			if fileChanged(f.State) {
+			if snapshot.fileChanged(f.State) {
 				continue
 			}
 			for identity := range f.Owners {
@@ -134,39 +146,42 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 			}
 		}
 	}
-	tx, err := db.Begin()
+	return writeClaudeSnapshot(writer, inputID, snapshot, result)
+}
+
+func writeClaudeSnapshot(writer importWriter, inputID int64, snapshot claudeImportSnapshot, result *ImportResult) (*ImportResult, error) {
+	t, err := writer.begin(inputID)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
-	t := importTx{tx: tx, inputID: inputID}
-	if full {
-		err = deleteInputData(tx, inputID)
+	defer t.Rollback()
+	if snapshot.full {
+		err = deleteInputData(t.tx, inputID)
 	} else {
 		var savedParents map[string]string
-		savedParents, err = savedClaudeParents(tx, inputID)
+		savedParents, err = savedClaudeParents(t.tx, inputID)
 		if err == nil {
-			result.addUnparsedDiagnostics(claudecode.RejectNewParentCycles(parentUpdates, savedParents))
+			result.addUnparsedDiagnostics(claudecode.RejectNewParentCycles(snapshot.parentUpdates, savedParents))
 			// Replace only changed owners; unchanged original text keeps imported_at.
-			for identity := range changed {
-				if _, observed := parentUpdates[identity]; !observed && savedParents[identity] != "" {
-					parentUpdates[identity] = savedParents[identity]
+			for identity := range snapshot.changed {
+				if _, observed := snapshot.parentUpdates[identity]; !observed && savedParents[identity] != "" {
+					snapshot.parentUpdates[identity] = savedParents[identity]
 				}
-				if err = deleteClaudeOwnerForReplacement(tx, inputID, identity, owners[identity].retainedUUIDs); err != nil {
+				if err = deleteClaudeOwnerForReplacement(t.tx, inputID, identity, snapshot.owners[identity].retainedUUIDs); err != nil {
 					break
 				}
 			}
 		}
 	}
-	for _, f := range files {
+	for _, f := range snapshot.files {
 		if err != nil {
 			break
 		}
 		for _, r := range f.Records {
-			if !changed[r.Session.Identity] {
+			if !snapshot.changed[r.Session.Identity] {
 				continue
 			}
-			if err = ingest.PersistMessage(t, &r, importedAt); err != nil {
+			if err = ingest.PersistMessage(t, &r); err != nil {
 				break
 			}
 		}
@@ -174,9 +189,8 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 			break
 		}
 		for identity, title := range f.Titles {
-			if changed[identity] {
-				_, err = tx.Exec(`UPDATE sessions SET custom_title=? WHERE input_id=? AND identity=?`, title, inputID, identity)
-				if err != nil {
+			if snapshot.changed[identity] {
+				if err = t.setClaudeTitle(identity, title); err != nil {
 					break
 				}
 			}
@@ -185,9 +199,8 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 			break
 		}
 		for identity, name := range f.AgentNames {
-			if changed[identity] {
-				_, err = tx.Exec(`UPDATE sessions SET agent_name=? WHERE input_id=? AND identity=?`, name, inputID, identity)
-				if err != nil {
+			if snapshot.changed[identity] {
+				if err = t.setClaudeAgentName(identity, name); err != nil {
 					break
 				}
 			}
@@ -195,21 +208,21 @@ func importClaudeSnapshots(db *DB, inputID int64, root string, adapter claudecod
 		if err != nil {
 			break
 		}
-		if len(f.Owners) > 0 && fileChanged(f.State) {
+		if len(f.Owners) > 0 && snapshot.fileChanged(f.State) {
 			err = t.UpsertImportState(f.State)
 		} else if len(f.Owners) == 0 && f.Failures.Count == 0 {
-			_, err = tx.Exec(`DELETE FROM import_state WHERE input_id=? AND jsonl_path=?`, inputID, f.State.JSONLPath)
+			_, err = t.tx.Exec(`DELETE FROM import_state WHERE input_id=? AND jsonl_path=?`, inputID, f.State.JSONLPath)
 		}
 	}
 	if err == nil {
-		for identity, parent := range parentUpdates {
-			if _, err = tx.Exec(`UPDATE sessions SET parent_identity=?, imported_at=CASE WHEN parent_identity<>? THEN ? ELSE imported_at END WHERE input_id=? AND identity=?`, parent, parent, importedAt, inputID, identity); err != nil {
+		for identity, parent := range snapshot.parentUpdates {
+			if err = t.setClaudeParent(identity, parent); err != nil {
 				break
 			}
 		}
 	}
 	if err == nil {
-		err = tx.Commit()
+		err = t.Commit()
 	}
 	if err != nil {
 		result.Errors = append(result.Errors, err)

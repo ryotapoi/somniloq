@@ -18,7 +18,7 @@ func TestEveryValueFlagRejectsEmptyValue(t *testing.T) {
 		run        runner
 	}{
 		{"import", []string{"--yes"}, func(args []string, out, errOut *bytes.Buffer) (int, error) {
-			return importConfiguredCmd(args, staticImportDB(newShowFilterDB(t)), config{DB: filepath.Join(t.TempDir(), "sessions.db"), Inputs: []core.Input{{Source: core.SourceCodex, Root: t.TempDir()}}}, strings.NewReader(""), out, errOut, false)
+			return importConfiguredCmd(args, openImportDB, config{DB: filepath.Join(t.TempDir(), "sessions.db"), Inputs: []core.Input{{Source: core.SourceCodex, Root: t.TempDir()}}}, strings.NewReader(""), out, errOut, false)
 		}},
 		{"show", []string{fixtureREF(core.SourceCodex, "a")}, func(args []string, out, errOut *bytes.Buffer) (int, error) {
 			return showCmd(args, staticDB(newShowFilterDB(t)), config{}, out, errOut)

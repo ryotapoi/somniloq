@@ -14,6 +14,22 @@ import (
 	"github.com/ryotapoi/somniloq/internal/ingest"
 )
 
+func buildTestGroups(t *testing.T, adapter Adapter, root string, paths []string, expected map[string]*ingest.ImportState) ([]Group, []error) {
+	t.Helper()
+	index, errs := adapter.BuildImportIndex(paths)
+	if len(errs) != 0 {
+		return nil, errs
+	}
+	pass := adapter.ForImportPass()
+	var groups []Group
+	for _, owner := range index {
+		loaded, _, readErrs := pass.BuildGroups(root, owner, expected)
+		groups = append(groups, loaded...)
+		errs = append(errs, readErrs...)
+	}
+	return groups, errs
+}
+
 func TestHashBeforeAppendDoesNotBecomeParsedCursor(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "rollout.jsonl")
@@ -35,7 +51,7 @@ func TestHashBeforeAppendDoesNotBecomeParsedCursor(t *testing.T) {
 	if err := os.WriteFile(path, after, 0600); err != nil {
 		t.Fatal(err)
 	}
-	groups, errs := NewAdapter(func(string) string { return "" }).BuildGroups(root, []string{path}, "now", nil)
+	groups, errs := buildTestGroups(t, NewAdapter(func(string) string { return "" }), root, []string{path}, nil)
 	if len(errs) != 0 || len(groups) != 1 || len(groups[0].States) != 1 || len(groups[0].Messages) != 2 {
 		t.Fatalf("groups=%+v errors=%v", groups, errs)
 	}
@@ -66,7 +82,7 @@ func TestAppendDuringRolloutReadKeepsCursorAndBodyTogether(t *testing.T) {
 
 	build := func(adapter Adapter, old *ingest.ImportState) Group {
 		t.Helper()
-		groups, errs := adapter.BuildGroups(root, []string{path}, "now", map[string]*ingest.ImportState{path: old})
+		groups, errs := buildTestGroups(t, adapter, root, []string{path}, map[string]*ingest.ImportState{path: old})
 		if len(errs) != 0 || len(groups) != 1 || len(groups[0].States) != 1 || groups[0].Err != nil {
 			t.Fatalf("groups=%+v errors=%v", groups, errs)
 		}
@@ -160,7 +176,7 @@ func TestCodexPayloadDedupKeepsFirstMessageAndNumbers(t *testing.T) {
 		t.Fatal(err)
 	}
 	adapter := NewAdapter(func(s string) string { return s })
-	groups, errs := adapter.BuildGroups(filepath.Dir(path), []string{path}, "", nil)
+	groups, errs := buildTestGroups(t, adapter, filepath.Dir(path), []string{path}, nil)
 	if len(errs) != 0 || len(groups) != 1 || groups[0].Err != nil {
 		t.Fatalf("groups=%+v errors=%v", groups, errs)
 	}
@@ -193,7 +209,7 @@ func TestImportIndexGroupsLateOwners(t *testing.T) {
 		paths = append(paths, path)
 	}
 	groups, errs := NewAdapter(func(s string) string { return s }).BuildImportIndex(paths)
-	if len(errs) != 0 || len(groups) != 3 || groups[0].Session.SessionID != "shared" || len(groups[0].Reports) != 2 || groups[1].Session.SessionID != "" || groups[2].Session.SessionID != "" {
+	if len(errs) != 0 || len(groups) != 3 || groups[0].ID() != "shared" || len(groups[0].Paths()) != 2 || groups[1].ID() != "" || groups[2].ID() != "" {
 		t.Fatalf("groups=%+v errors=%v", groups, errs)
 	}
 }
@@ -229,7 +245,7 @@ func TestCodexFixtureOracle(t *testing.T) {
 		}
 		t.Run(c.Path, func(t *testing.T) {
 			path := filepath.Join(root, c.Path)
-			groups, errs := NewAdapter(func(cwd string) string { return cwd }).BuildGroups(filepath.Dir(path), []string{path}, "2026-10-02T00:00:00Z", nil)
+			groups, errs := buildTestGroups(t, NewAdapter(func(cwd string) string { return cwd }), filepath.Dir(path), []string{path}, nil)
 			if len(errs) != 0 || len(groups) != 1 || groups[0].Err != nil {
 				t.Fatalf("groups=%+v errors=%v", groups, errs)
 			}
@@ -285,7 +301,7 @@ func TestCodexPreservesOwnerMetadataBlocksAndInvalidRawTimestamp(t *testing.T) {
 	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
-	groups, errs := NewAdapter(func(cwd string) string { return cwd }).BuildGroups(filepath.Dir(path), []string{path}, "", nil)
+	groups, errs := buildTestGroups(t, NewAdapter(func(cwd string) string { return cwd }), filepath.Dir(path), []string{path}, nil)
 	if len(errs) > 0 || len(groups) != 1 {
 		t.Fatalf("%+v %v", groups, errs)
 	}

@@ -212,8 +212,8 @@ func TestImportTxInsertMessageRejectsInvalidMembership(t *testing.T) {
 	tx, err := db.Begin()
 	must(t, err)
 	defer tx.Rollback()
-	writer := importTx{tx: tx, inputID: inputID}
-	must(t, writer.UpsertSession(SessionMeta{Source: SourceClaudeCode, SessionID: "s1"}, "2026-03-28T15:00:00Z"))
+	writer := importTx{tx: tx, inputID: inputID, importedAt: "2026-03-28T15:00:00Z"}
+	must(t, writer.UpsertSession(SessionMeta{Source: SourceClaudeCode, SessionID: "s1"}))
 
 	err = writer.InsertMessage(NormalizedMessage{
 		Source:     SourceClaudeCode,

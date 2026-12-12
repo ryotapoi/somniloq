@@ -29,6 +29,39 @@ func TestOperationLockSharesCanonicalAliases(t *testing.T) {
 	}
 }
 
+func TestImportDBRequiresActiveOperationLock(t *testing.T) {
+	var unacquired OperationLock
+	if _, err := unacquired.OpenImportDB(false); !errors.Is(err, errOperationLockClosed) {
+		t.Fatalf("opening without a lock: %v", err)
+	}
+	var unbound ImportDB
+	if _, err := Import(&unbound, ImportOptions{}); !errors.Is(err, errOperationLockClosed) {
+		t.Fatalf("importing without a lock: %v", err)
+	}
+
+	path := filepath.Join(testTempDir(t), "history.db")
+	lock, err := LockOperation(path)
+	must(t, err)
+	defer lock.Close()
+	copied := *lock
+	db, err := copied.OpenImportDB(false)
+	must(t, err)
+	defer db.Close()
+	if _, err = Import(db, ImportOptions{}); err != nil {
+		t.Fatalf("importing with an active lock: %v", err)
+	}
+	must(t, lock.Close())
+	next, err := LockOperation(path)
+	must(t, err)
+	defer next.Close()
+	if _, err := copied.OpenImportDB(true); !errors.Is(err, errOperationLockClosed) {
+		t.Fatalf("opening with a released lock: %v", err)
+	}
+	if _, err := Import(db, ImportOptions{}); !errors.Is(err, errOperationLockClosed) {
+		t.Fatalf("importing with a released lock: %v", err)
+	}
+}
+
 func TestClaudeFullOperationLockPreservesLaterAppend(t *testing.T) {
 	dir, err := CanonicalPath(t.TempDir(), "")
 	must(t, err)
@@ -57,7 +90,7 @@ func TestClaudeFullOperationLockPreservesLaterAppend(t *testing.T) {
 	defer resume.Do(func() { close(release) })
 	done := make(chan error, 1)
 	go func() {
-		result, err := importClaudeSnapshots(db, id, root, claudecode.NewAdapter(func(string) string { close(ready); <-release; return "" }), "2026-01-01T00:00:02Z", true)
+		result, err := importClaudeSnapshots(importWriter{db: db, importedAt: "2026-01-01T00:00:02Z"}, id, root, claudecode.NewAdapter(func(string) string { close(ready); <-release; return "" }), true)
 		if err == nil && (result.FilesImported != 1 || len(result.Errors) > 0) {
 			err = fmt.Errorf("full import: %+v", result)
 		}
@@ -78,7 +111,7 @@ func TestClaudeFullOperationLockPreservesLaterAppend(t *testing.T) {
 	lock, err = LockOperation(destination)
 	must(t, err)
 	defer lock.Close()
-	result, err := Import(db, ImportOptions{Inputs: []Input{input}})
+	result, err := testImport(db, ImportOptions{Inputs: []Input{input}})
 	must(t, err)
 	if result.FilesImported != 1 || len(result.Errors) > 0 {
 		t.Fatalf("later import: %+v", result)
@@ -176,7 +209,7 @@ func TestClaudeOperationLockPreservesLaterSiblingConflict(t *testing.T) {
 			}()
 			go func() {
 				// Resolution runs after ScanFiles; the new sibling cannot enter this snapshot.
-				result, err := importClaudeSnapshots(db, id, root, claudecode.NewAdapter(func(string) string { close(ready); <-release; return "" }), "2026-01-01T00:00:02Z", full)
+				result, err := importClaudeSnapshots(importWriter{db: db, importedAt: "2026-01-01T00:00:02Z"}, id, root, claudecode.NewAdapter(func(string) string { close(ready); <-release; return "" }), full)
 				if err == nil && (result.FilesScanned != 3 || len(result.Errors) > 0 || len(result.UnparsedDiagnostics) > 0) {
 					err = fmt.Errorf("snapshot import: %+v", result)
 				}
@@ -261,7 +294,7 @@ func TestCodexFullOperationLockPreservesLaterRollout(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		// Repository resolution occurs during body loading, after the full file list and owner index.
-		result, err := importCodexGroups(db, id, root, codex.NewAdapter(func(string) string { close(ready); <-release; return "" }), "2026-01-01T00:00:02Z", true)
+		result, err := importCodexGroups(importWriter{db: db, importedAt: "2026-01-01T00:00:02Z"}, id, root, codex.NewAdapter(func(string) string { close(ready); <-release; return "" }), true)
 		if err == nil && (result.FilesScanned != 1 || result.FilesImported != 1 || len(result.Errors) > 0) {
 			err = fmt.Errorf("full import: %+v", result)
 		}
@@ -289,7 +322,7 @@ func TestCodexFullOperationLockPreservesLaterRollout(t *testing.T) {
 	lock, err = LockOperation(destination)
 	must(t, err)
 	defer lock.Close()
-	result, err := Import(db, ImportOptions{Inputs: []Input{input}, Source: ImportSource(SourceCodex.CLIName())})
+	result, err := testImport(db, ImportOptions{Inputs: []Input{input}, Source: ImportSource(SourceCodex.CLIName())})
 	must(t, err)
 	if result.FilesImported != 1 || result.FilesSkipped != 1 || len(result.Errors) > 0 {
 		t.Fatalf("later import: %+v", result)

@@ -24,7 +24,7 @@ func TestImport_InputIsolationAndSelectedFull(t *testing.T) {
 	t.Cleanup(func() { timeNow = original })
 	calls := 0
 	timeNow = func() string { calls++; return "2026-10-01T00:00:00Z" }
-	result, err := Import(db, ImportOptions{Inputs: inputs})
+	result, err := testImport(db, ImportOptions{Inputs: inputs})
 	must(t, err)
 	if result.FilesImported != 2 || calls != 1 {
 		t.Fatalf("result/clock = %+v/%d", result, calls)
@@ -71,7 +71,7 @@ func TestImport_InputIsolationAndSelectedFull(t *testing.T) {
 	stateBefore, err := db.GetImportState(ids[1], paths[1])
 	must(t, err)
 	write(0, "replacement")
-	result, err = Import(db, ImportOptions{Inputs: inputs, InputPaths: []string{roots[0]}, Full: true})
+	result, err = testImport(db, ImportOptions{Inputs: inputs, InputPaths: []string{roots[0]}, Full: true})
 	must(t, err)
 	if result.FilesImported != 1 {
 		t.Fatalf("result=%+v", result)
@@ -93,7 +93,7 @@ func TestImport_InputIsolationAndSelectedFull(t *testing.T) {
 			t.Fatalf("messages=%+v", messages)
 		}
 	}
-	result, err = Import(db, ImportOptions{Inputs: inputs, InputPaths: []string{filepath.Join(roots[0], "unselected")}, Full: true})
+	result, err = testImport(db, ImportOptions{Inputs: inputs, InputPaths: []string{filepath.Join(roots[0], "unselected")}, Full: true})
 	must(t, err)
 	if result.FilesScanned != 0 {
 		t.Fatalf("unselected result=%+v", result)
@@ -105,7 +105,7 @@ func TestImport_InputIsolationAndSelectedFull(t *testing.T) {
 	}
 	alias := filepath.Join(testTempDir(t), "alias")
 	must(t, os.Symlink(roots[0], alias))
-	result, err = Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: roots[0], Name: "renamed"}, {Source: SourceClaudeCode, Root: alias}}})
+	result, err = testImport(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: roots[0], Name: "renamed"}, {Source: SourceClaudeCode, Root: alias}}})
 	must(t, err)
 	if result.FilesSkipped != 1 || result.FilesScanned != 1 {
 		t.Fatalf("duplicate root result=%+v", result)

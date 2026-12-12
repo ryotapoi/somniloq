@@ -54,6 +54,16 @@ func staticDB(db *core.DB) func() (*core.DB, error) {
 	return func() (*core.DB, error) { return db, nil }
 }
 
-func staticImportDB(db *core.DB) func(bool) (*core.DB, error) {
-	return func(bool) (*core.DB, error) { return db, nil }
+func importTestLogs(path string, opts core.ImportOptions) (*core.ImportResult, error) {
+	lock, err := core.LockOperation(path)
+	if err != nil {
+		return nil, err
+	}
+	defer lock.Close()
+	db, err := lock.OpenImportDB(opts.Full)
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	return core.Import(db, opts)
 }

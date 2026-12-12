@@ -26,7 +26,7 @@ func copyCodexFixture(t *testing.T, root, name string) {
 }
 func runCodexImport(t *testing.T, db *DB, root string, full bool) *ImportResult {
 	t.Helper()
-	r, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Full: full})
+	r, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Full: full})
 	if err != nil || len(r.Errors) > 0 {
 		t.Fatalf("import=%+v err=%v", r, err)
 	}
@@ -168,7 +168,7 @@ func TestCodexImportsSiblingWhileBodylessRolloutHasUnfinishedTail(t *testing.T) 
 
 	must(t, os.WriteFile(body, []byte(meta+line("First")+line("Second")+line("Third")+line("Fourth")), 0600))
 	must(t, os.WriteFile(pending, []byte(meta+image+"{broken}\n"+unfinished), 0600))
-	result, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}})
+	result, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}})
 	must(t, err)
 	if result.FilesFailed != 2 || result.UnparsedLines != 2 || len(result.Errors) != 1 {
 		t.Fatalf("malformed rollout result=%+v", result)
@@ -200,7 +200,7 @@ func TestCodexMetadataFromBodylessRolloutWithUnfinishedTail(t *testing.T) {
 				pending := filepath.Join(root, "a.jsonl")
 				must(t, os.WriteFile(pending, []byte(meta("parent-a", "/preferred")+image+`{"type":`), 0600))
 				must(t, os.WriteFile(filepath.Join(root, "b.jsonl"), []byte(meta(parent, "/later")+text), 0600))
-				result, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Full: full})
+				result, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Full: full})
 				must(t, err)
 				session, err := db.GetSession(id, SourceCodex, "owner")
 				must(t, err)
@@ -321,7 +321,7 @@ func TestCodexImportDiagnosticOrderAndLimit(t *testing.T) {
 			db := testDB(t)
 			_, err := db.db.Exec(fmt.Sprintf(`CREATE TRIGGER fail_second BEFORE INSERT ON %s WHEN %s BEGIN SELECT RAISE(ABORT,'injected write failure'); END`, write.table, write.predicate))
 			must(t, err)
-			r, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Full: true})
+			r, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Full: true})
 			must(t, err)
 			if r.FilesImported != 0 || r.FilesFailed != 4 || r.UnparsedLines != 7 || len(r.Errors) != 1 ||
 				!strings.Contains(r.Errors[0].Error(), "injected write failure") {
@@ -415,7 +415,7 @@ func TestCodexCanonicalGroupRebuildAndConflictRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, full := range []bool{false, true} {
-		r, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Full: full})
+		r, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Full: full})
 		if err != nil || r.FilesFailed != 2 || len(r.Errors) != 1 {
 			t.Fatalf("conflict=%+v %v", r, err)
 		}
@@ -516,7 +516,7 @@ func TestCodexGroupStorageFailureRollsBackAllCursors(t *testing.T) {
 	f.Write(data)
 	f.Close()
 	for _, full := range []bool{false, true} {
-		r, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Full: full})
+		r, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}, Full: full})
 		if err != nil || len(r.Errors) != 1 || r.FilesFailed != 2 {
 			t.Fatalf("failure=%+v %v", r, err)
 		}
@@ -606,7 +606,7 @@ func TestCodexImportKeepsSavedOwnersWhenReadIsIncomplete(t *testing.T) {
 				}
 				return ""
 			}
-			r, err := importCodexGroups(db, id, root, codex.NewAdapter(resolver), "2026-01-01T00:00:00Z", phase == "later_full")
+			r, err := importCodexGroups(importWriter{db: db, importedAt: "2026-01-01T00:00:00Z"}, id, root, codex.NewAdapter(resolver), phase == "later_full")
 			must(t, err)
 			if len(r.Errors) == 0 || r.FilesFailed == 0 {
 				t.Fatalf("result=%+v", r)
@@ -645,7 +645,7 @@ func TestCodexImportSkipsUnchangedGroupBeforeRepositoryResolution(t *testing.T) 
 	calls := 0
 	adapter := codex.NewAdapter(func(string) string { calls++; return "/same" })
 	for pass := 1; pass <= 2; pass++ {
-		r, err := importCodexGroups(db, id, root, adapter, "2026-01-01T00:00:00Z", false)
+		r, err := importCodexGroups(importWriter{db: db, importedAt: "2026-01-01T00:00:00Z"}, id, root, adapter, false)
 		must(t, err)
 		if len(r.Errors) != 0 || calls != 1 || (pass == 2 && r.FilesSkipped != 2) {
 			t.Fatalf("pass=%d result=%+v resolver calls=%d", pass, r, calls)
@@ -669,10 +669,10 @@ func TestCodexImportDoesNotEarlySkipWhenSavedRolloutIsMissing(t *testing.T) {
 	must(t, err)
 	must(t, os.Remove(missing))
 	calls := 0
-	result, err := importCodexGroups(db, id, root, codex.NewAdapter(func(string) string {
+	result, err := importCodexGroups(importWriter{db: db, importedAt: "later"}, id, root, codex.NewAdapter(func(string) string {
 		calls++
 		return ""
-	}), "later", false)
+	}), false)
 	must(t, err)
 	if len(result.Errors) != 0 || calls != 1 {
 		t.Fatalf("result=%+v resolver calls=%d", result, calls)
@@ -997,7 +997,7 @@ func TestCodexMissingRolloutHistorySurvivesAppendUntilFull(t *testing.T) {
 			must(t, f.Close())
 			_, err = db.db.Exec(`CREATE TRIGGER fail_missing BEFORE INSERT ON messages WHEN NEW.payload_id='c4' BEGIN SELECT RAISE(ABORT,'injected write failure'); END`)
 			must(t, err)
-			result, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}})
+			result, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}})
 			must(t, err)
 			if len(result.Errors) != 1 || result.FilesFailed != 1 {
 				t.Fatalf("failure=%+v", result)

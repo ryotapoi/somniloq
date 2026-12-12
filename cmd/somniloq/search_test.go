@@ -201,12 +201,13 @@ func TestSearchInputPathIsRelativeToConfigDirectory(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "rollout-s.jsonl"), []byte(rollout), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	db, err := core.OpenDB(":memory:")
+	dbPath := filepath.Join(t.TempDir(), "history.db")
+	db, err := core.OpenDB(dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	if r, err := core.Import(db, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceCodex, Root: root}}}); err != nil || len(r.Errors) > 0 {
+	if r, err := importTestLogs(dbPath, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceCodex, Root: root}}}); err != nil || len(r.Errors) > 0 {
 		t.Fatalf("import %v %+v", err, r)
 	}
 	var out, errOut bytes.Buffer

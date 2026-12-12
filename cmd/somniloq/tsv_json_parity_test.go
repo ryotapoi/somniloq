@@ -67,7 +67,7 @@ func TestTSVColumnsMatchJSONFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := core.Import(db, core.ImportOptions{Inputs: []core.Input{
+	r, err := importTestLogs(path, core.ImportOptions{Inputs: []core.Input{
 		{Source: core.SourceCodex, Root: filepath.Join(base, "codex/input-a")},
 		{Source: core.SourceClaudeCode, Root: filepath.Join(base, "claude-code/input-a")},
 		{Source: core.SourceCursorAgent, Root: filepath.Join(base, "cursor-agent/input-a")},

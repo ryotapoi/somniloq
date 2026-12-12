@@ -15,8 +15,9 @@ import (
 
 // Ordinary Codex imports retain raw parent evidence even when cyclic so the
 // relation resolver can diagnose it without discarding valid owner bodies.
-func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter, importedAt string, full bool) (*ImportResult, error) {
-	adapter = adapter.ForImportPass()
+func importCodexGroups(writer importWriter, inputID int64, root string, adapter codex.Adapter, full bool) (*ImportResult, error) {
+	db := writer.db
+	pass := adapter.ForImportPass()
 	files, scanErrs := adapter.ScanFiles(root)
 	result := &ImportResult{FilesScanned: len(files), Errors: scanErrs}
 	expected := make(map[string]*ImportState, len(files))
@@ -39,7 +40,8 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 		return result, nil
 	}
 	if full {
-		return replaceCodexInput(db, inputID, root, adapter, groups, result, importedAt)
+		snapshot := prepareCodexInput(root, pass, groups)
+		return replaceCodexInput(writer, inputID, root, snapshot, result)
 	}
 	// A saved rollout missing from the scan has no owner in import_state.
 	// Retain its saved evidence, but do not claim any owner is
@@ -53,7 +55,7 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 	defer diagnostics.publish(result)
 	hashBuffer := make([]byte, 32*1024)
 	for _, index := range groups {
-		paths := codexGroupPaths(index)
+		paths := index.Paths()
 		unchanged := !missingSavedPath && len(paths) > 0
 		var hashErr error
 		for _, path := range paths {
@@ -74,7 +76,7 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 			}
 		}
 		if hashErr != nil {
-			result.Errors = append(result.Errors, fmt.Errorf("%s: %w", index.Session.SessionID, hashErr))
+			result.Errors = append(result.Errors, fmt.Errorf("%s: %w", index.ID(), hashErr))
 			result.FilesFailed += len(paths)
 			continue
 		}
@@ -82,17 +84,14 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 			result.FilesSkipped += len(paths)
 			continue
 		}
-		loaded, readErrs := adapter.BuildGroups(root, paths, importedAt, expected)
-		if len(readErrs) > 0 || !sameCodexImportIndex(index, loaded) {
+		loaded, _, readErrs := pass.BuildGroups(root, index, expected)
+		if len(readErrs) > 0 {
 			result.Errors = append(result.Errors, readErrs...)
-			if len(readErrs) == 0 {
-				result.Errors = append(result.Errors, fmt.Errorf("%s: rollout ownership changed during import", index.Session.SessionID))
-			}
 			result.FilesFailed += len(paths)
 			continue
 		}
 		if codexReplacementParseFailure(loaded, expected) != nil {
-			result.Errors = append(result.Errors, fmt.Errorf("%s: cannot replace owner with an unparsed rollout", index.Session.SessionID))
+			result.Errors = append(result.Errors, fmt.Errorf("%s: cannot replace owner with an unparsed rollout", index.ID()))
 			result.FilesFailed += len(paths)
 			for _, g := range loaded {
 				diagnostics.addParseFailures(g.Reports)
@@ -146,35 +145,11 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 				}
 				continue
 			}
-			tx, err := db.Begin()
-			if err != nil {
+			err, beginErr := writeCodexOwner(writer, inputID, root, &g)
+			if beginErr != nil {
 				result.FilesFailed += g.Files
-				return result, fmt.Errorf("%s: begin: %w", g.Session.SessionID, err)
+				return result, fmt.Errorf("%s: begin: %w", g.Session.SessionID, beginErr)
 			}
-			t := importTx{tx: tx, inputID: inputID, allowCyclicParents: true}
-			retained, err := retainMissingCodexRecords(t, root, &g)
-			if err == nil {
-				err = t.ReplaceSession(ingest.SourceCodex, g.Session.SessionID)
-			}
-			if err == nil && (len(g.States) > 0 || retained) {
-				err = persistCodexGroup(t, g, importedAt)
-			}
-			for _, s := range g.States {
-				if err != nil {
-					break
-				}
-				err = t.UpsertImportState(s)
-			}
-			for _, path := range g.EmptyPaths {
-				if err != nil {
-					break
-				}
-				_, err = tx.Exec("DELETE FROM import_state WHERE input_id=? AND jsonl_path=?", inputID, path)
-			}
-			if err == nil {
-				err = tx.Commit()
-			}
-			tx.Rollback()
 			if err != nil {
 				result.Errors = append(result.Errors, fmt.Errorf("%s: %w", g.Session.SessionID, err))
 				result.FilesFailed += g.Files
@@ -186,6 +161,38 @@ func importCodexGroups(db *DB, inputID int64, root string, adapter codex.Adapter
 		}
 	}
 	return result, nil
+}
+
+func writeCodexOwner(writer importWriter, inputID int64, root string, g *codex.Group) (writeErr, beginErr error) {
+	t, err := writer.begin(inputID)
+	if err != nil {
+		return nil, err
+	}
+	defer t.Rollback()
+	t.allowCyclicParents = true
+	retained, err := retainMissingCodexRecords(t, root, g)
+	if err != nil {
+		return err, nil
+	}
+	if err = t.ReplaceSession(ingest.SourceCodex, g.Session.SessionID); err != nil {
+		return err, nil
+	}
+	if len(g.States) > 0 || retained {
+		if err = persistCodexGroup(t, *g); err != nil {
+			return err, nil
+		}
+	}
+	for _, state := range g.States {
+		if err = t.UpsertImportState(state); err != nil {
+			return err, nil
+		}
+	}
+	for _, path := range g.EmptyPaths {
+		if _, err = t.tx.Exec("DELETE FROM import_state WHERE input_id=? AND jsonl_path=?", inputID, path); err != nil {
+			return err, nil
+		}
+	}
+	return t.Commit(), nil
 }
 
 func codexReplacementParseFailure(groups []codex.Group, expected map[string]*ImportState) error {
@@ -237,29 +244,45 @@ func codexImportHasMissingSavedPath(db *DB, inputID int64, scanned map[string]*I
 	return missing, nil
 }
 
-// replaceCodexInput validates and writes one owner at a time inside one
-// transaction, keeping full-import conflicts and write failures non-destructive.
-func replaceCodexInput(db *DB, inputID int64, root string, adapter codex.Adapter, groups []codex.Group, result *ImportResult, importedAt string) (*ImportResult, error) {
-	tx, err := db.Begin()
+type codexInputSnapshot struct {
+	owners   []codex.PreparedOwner
+	readErrs []error
+}
+
+func prepareCodexInput(root string, pass codex.ImportPass, index []codex.OwnerPaths) codexInputSnapshot {
+	snapshot := codexInputSnapshot{owners: make([]codex.PreparedOwner, 0, len(index))}
+	for _, owner := range index {
+		groups, prepared, readErrs := pass.BuildGroups(root, owner, nil)
+		if len(readErrs) > 0 {
+			snapshot.readErrs = readErrs
+			break
+		}
+		snapshot.owners = append(snapshot.owners, prepared)
+		if slices.ContainsFunc(groups, func(group codex.Group) bool { return group.Err != nil }) {
+			break
+		}
+	}
+	return snapshot
+}
+
+func replaceCodexInput(writer importWriter, inputID int64, root string, snapshot codexInputSnapshot, result *ImportResult) (*ImportResult, error) {
+	t, err := writer.begin(inputID)
 	if err != nil {
 		result.FilesFailed = result.FilesScanned
 		return result, err
 	}
-	defer tx.Rollback()
-	if err := deleteInputData(tx, inputID); err != nil {
+	defer t.Rollback()
+	if err := deleteInputData(t.tx, inputID); err != nil {
 		result.FilesFailed = result.FilesScanned
 		return result, err
 	}
-	t := importTx{tx: tx, inputID: inputID, allowCyclicParents: true}
+	t.allowCyclicParents = true
 	var diagnostics codexImportDiagnostics
 rebuild:
-	for _, index := range groups {
-		loaded, readErrs := adapter.BuildGroups(root, codexGroupPaths(index), importedAt, nil)
-		if len(readErrs) > 0 || !sameCodexImportIndex(index, loaded) {
+	for _, prepared := range snapshot.owners {
+		loaded, readErrs := prepared.Replay(root)
+		if len(readErrs) > 0 {
 			result.Errors = append(result.Errors, readErrs...)
-			if len(readErrs) == 0 {
-				result.Errors = append(result.Errors, fmt.Errorf("%s: rollout ownership changed during import", index.Session.SessionID))
-			}
 			break
 		}
 		for _, g := range loaded {
@@ -272,7 +295,7 @@ rebuild:
 			if len(g.States) == 0 {
 				continue
 			}
-			if err = persistCodexGroup(t, g, importedAt); err != nil {
+			if err = persistCodexGroup(t, g); err != nil {
 				break rebuild
 			}
 			for _, s := range g.States {
@@ -283,7 +306,10 @@ rebuild:
 		}
 	}
 	if err == nil && len(result.Errors) == 0 {
-		err = tx.Commit()
+		result.Errors = append(result.Errors, snapshot.readErrs...)
+		if len(result.Errors) == 0 {
+			err = t.Commit()
+		}
 	}
 	if err != nil {
 		diagnostics.publishParseFailures(result)
@@ -298,38 +324,8 @@ rebuild:
 	return result, nil
 }
 
-func codexGroupPaths(g codex.Group) []string {
-	paths := make([]string, len(g.Reports))
-	for i, report := range g.Reports {
-		paths[i] = report.Path
-	}
-	return paths
-}
-
-func sameCodexImportIndex(index codex.Group, loaded []codex.Group) bool {
-	paths := codexGroupPaths(index)
-	seen := make(map[string]bool, len(paths))
-	for _, g := range loaded {
-		if g.Session.SessionID != index.Session.SessionID {
-			return false
-		}
-		for _, report := range g.Reports {
-			seen[report.Path] = true
-		}
-	}
-	if len(seen) != len(paths) {
-		return false
-	}
-	for _, path := range paths {
-		if !seen[path] {
-			return false
-		}
-	}
-	return true
-}
-
-func persistCodexGroup(t importTx, g codex.Group, importedAt string) error {
-	if err := t.UpsertSession(g.Session, importedAt); err != nil {
+func persistCodexGroup(t importTx, g codex.Group) error {
+	if err := t.UpsertSession(g.Session); err != nil {
 		return err
 	}
 	for _, m := range g.Messages {
@@ -338,7 +334,7 @@ func persistCodexGroup(t importTx, g codex.Group, importedAt string) error {
 			meta.StartedAt = m.Timestamp
 			meta.EndedAt = m.Timestamp
 		}
-		if err := ingest.PersistMessage(t, &ingest.NormalizedRecord{Session: meta, Message: m}, importedAt); err != nil {
+		if err := ingest.PersistMessage(t, &ingest.NormalizedRecord{Session: meta, Message: m}); err != nil {
 			return err
 		}
 	}

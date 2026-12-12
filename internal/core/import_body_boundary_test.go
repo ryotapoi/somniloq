@@ -42,7 +42,7 @@ func TestCodexImportStoresOnlyUserAndAssistantMessages(t *testing.T) {
 	}
 	must(t, os.WriteFile(filepath.Join(dir, "rollout-boundary.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644))
 	db := testDB(t)
-	r, err := Import(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}})
+	r, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCodex, Root: root}}})
 	must(t, err)
 	if len(r.Errors) > 0 || r.UnparsedLines != 0 {
 		t.Fatalf("import: %+v", r)

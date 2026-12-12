@@ -19,7 +19,7 @@ func TestOpenDB_OpensReleasedRevision2Database(t *testing.T) {
 	must(t, err)
 	must(t, raw.Close())
 
-	db, err := OpenDBForImport(path)
+	db, err := openDatabase(path, upgradeDatabase)
 	if err != nil {
 		t.Fatalf("a database created by a released binary must open; change the schema by adding a revision and its upgrade: %v", err)
 	}

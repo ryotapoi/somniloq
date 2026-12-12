@@ -18,7 +18,7 @@ func importClaudeTest(t *testing.T, db *DB, roots ...string) *ImportResult {
 	for _, root := range roots {
 		opts.Inputs = append(opts.Inputs, Input{Source: SourceClaudeCode, Root: root})
 	}
-	r, err := Import(db, opts)
+	r, err := testImport(db, opts)
 	must(t, err)
 	if len(r.Errors) > 0 {
 		t.Fatalf("import: %+v", r)
@@ -374,7 +374,7 @@ func TestClaudeChangedIDPreservesHistoryUntilFull(t *testing.T) {
 	if len(newMessages) != 1 || newMessages[0].Content != "new history" || newMessages[0].OriginPath != "p/conversation.jsonl" {
 		t.Fatalf("new messages=%+v", newMessages)
 	}
-	r, err := Import(db, ImportOptions{Full: true, Inputs: []Input{{Source: SourceClaudeCode, Root: root}}})
+	r, err := testImport(db, ImportOptions{Full: true, Inputs: []Input{{Source: SourceClaudeCode, Root: root}}})
 	must(t, err)
 	if len(r.Errors) > 0 {
 		t.Fatalf("full=%+v", r)
@@ -500,7 +500,7 @@ func TestClaudeArrivalAppendIsolationAndFull(t *testing.T) {
 		t.Fatalf("conflict=%+v", s)
 	}
 	opts := ImportOptions{Full: true, Inputs: []Input{{Source: SourceClaudeCode, Root: root}}}
-	r, err = Import(db, opts)
+	r, err = testImport(db, opts)
 	must(t, err)
 	if len(r.Errors) > 0 {
 		t.Fatalf("full=%+v", r)
@@ -524,7 +524,7 @@ func TestClaudeArrivalAppendIsolationAndFull(t *testing.T) {
 	_, err = db.db.Exec(`CREATE TRIGGER fail_claude BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT,'injected failure'); END`)
 	must(t, err)
 	writeClaude(t, root, "p/r/subagents/agent-child.jsonl", child+`{"type":"assistant","uuid":"new","sessionId":"r","agentId":"child","message":{"role":"assistant","content":"new"}}`+"\n")
-	r, err = Import(db, ImportOptions{Inputs: opts.Inputs})
+	r, err = testImport(db, ImportOptions{Inputs: opts.Inputs})
 	must(t, err)
 	if len(r.Errors) == 0 {
 		t.Fatal("expected failure")
@@ -539,7 +539,7 @@ func TestClaudeArrivalAppendIsolationAndFull(t *testing.T) {
 	_, err = db.db.Exec(`DROP TRIGGER fail_claude; CREATE TRIGGER fail_title BEFORE UPDATE OF custom_title ON sessions BEGIN SELECT RAISE(ABORT,'injected title failure'); END`)
 	must(t, err)
 	writeClaude(t, root, "p/r/subagents/agent-child.jsonl", child+`{"type":"custom-title","sessionId":"r","customTitle":"new title"}`+"\n"+`{"type":"agent-name","sessionId":"r","agentName":"new name"}`+"\n")
-	r, err = Import(db, ImportOptions{Inputs: opts.Inputs})
+	r, err = testImport(db, ImportOptions{Inputs: opts.Inputs})
 	must(t, err)
 	if len(r.Errors) == 0 {
 		t.Fatal("expected title failure")
@@ -591,7 +591,7 @@ func TestClaudeIncompleteSnapshotRetainsOwnerAndCursors(t *testing.T) {
 	appended := `{"type":"assistant","uuid":"new","sessionId":"r","message":{"role":"assistant","content":"new"}}` + "\n"
 	writeClaude(t, root, "p1/r.jsonl", first+appended)
 	for _, full := range []bool{false, true} {
-		r, err := Import(db, ImportOptions{Full: full, Inputs: []Input{{Source: SourceClaudeCode, Root: root}}})
+		r, err := testImport(db, ImportOptions{Full: full, Inputs: []Input{{Source: SourceClaudeCode, Root: root}}})
 		must(t, err)
 		if len(r.Errors) != 1 || r.FilesScanned != len(paths) || r.FilesImported != 0 {
 			t.Fatalf("full=%t result=%+v", full, r)
@@ -621,7 +621,7 @@ func TestClaudeIncompleteSnapshotRetainsOwnerAndCursors(t *testing.T) {
 	if len(after) != 3 || after[0].UUID != "first" || after[0].Number != 1 || after[1].UUID != "new" || after[1].Number != 2 || after[2].UUID != "second" || after[2].Number != 3 {
 		t.Fatalf("recovered originals=%+v", after)
 	}
-	result, err := Import(db, ImportOptions{Full: true, Inputs: []Input{{Source: SourceClaudeCode, Root: root}}})
+	result, err := testImport(db, ImportOptions{Full: true, Inputs: []Input{{Source: SourceClaudeCode, Root: root}}})
 	must(t, err)
 	if len(result.Errors) > 0 {
 		t.Fatalf("full=%+v", result)
@@ -673,7 +673,7 @@ func TestClaudeAppendRetainsMissingFileMessages(t *testing.T) {
 	must(t, err)
 	_, err = db.db.Exec(`CREATE TRIGGER fail_append BEFORE INSERT ON messages WHEN NEW.uuid='appended' BEGIN SELECT RAISE(ABORT,'injected failure'); END`)
 	must(t, err)
-	failed, err := Import(db, ImportOptions{Inputs: inputs})
+	failed, err := testImport(db, ImportOptions{Inputs: inputs})
 	must(t, err)
 	stateAfterFailure, err := db.GetImportState(session.InputID, filepath.Join(root, firstPath))
 	must(t, err)
@@ -714,7 +714,7 @@ func TestClaudeAppendRetainsMissingFileMessages(t *testing.T) {
 		t.Fatalf("blank append cursor was not saved: %+v", r)
 	}
 
-	result, err := Import(db, ImportOptions{Full: true, Inputs: inputs})
+	result, err := testImport(db, ImportOptions{Full: true, Inputs: inputs})
 	must(t, err)
 	if len(result.Errors) > 0 {
 		t.Fatalf("full=%+v", result)
@@ -769,7 +769,7 @@ func TestClaudeRestoreSameBytesConvergesWithFullImport(t *testing.T) {
 	}
 	restoredAt := now
 	fresh := testDB(t)
-	result, err := Import(fresh, ImportOptions{Full: true, Inputs: inputs})
+	result, err := testImport(fresh, ImportOptions{Full: true, Inputs: inputs})
 	must(t, err)
 	if len(result.Errors) != 0 {
 		t.Fatalf("full import=%+v", result)

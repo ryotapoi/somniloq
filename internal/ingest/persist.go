@@ -5,8 +5,8 @@ import (
 	"strings"
 )
 
-func PersistMessage(tx ImportTransaction, record *NormalizedRecord, importedAt string) error {
-	if err := tx.UpsertSession(record.Session, importedAt); err != nil {
+func PersistMessage(tx ImportTransaction, record *NormalizedRecord) error {
+	if err := tx.UpsertSession(record.Session); err != nil {
 		return fmt.Errorf("upsert session: %w", err)
 	}
 	if strings.TrimSpace(record.Message.Content) == "" {

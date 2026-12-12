@@ -73,13 +73,13 @@ type FileHandler interface {
 // advances import_state, and commits. If no body record has ever been written
 // for the file, it commits nothing and keeps the old offset so the next import
 // re-reads the meta-only prefix once a body record finally appears.
-func ProcessJSONL(newTransaction NewImportTransaction, source Source, handler FileHandler, path string, offset int64, importedAt string) (ProcessResult, error) {
-	return processJSONL(newTransaction, source, handler, path, offset, importedAt, func(path string) (readSeekCloser, error) {
+func ProcessJSONL(newTransaction NewImportTransaction, source Source, handler FileHandler, path string, offset int64) (ProcessResult, error) {
+	return processJSONL(newTransaction, source, handler, path, offset, func(path string) (readSeekCloser, error) {
 		return os.Open(path)
 	})
 }
 
-func processJSONL(newTransaction NewImportTransaction, source Source, handler FileHandler, path string, offset int64, importedAt string, openFile func(string) (readSeekCloser, error)) (ProcessResult, error) {
+func processJSONL(newTransaction NewImportTransaction, source Source, handler FileHandler, path string, offset int64, openFile func(string) (readSeekCloser, error)) (ProcessResult, error) {
 	var result ProcessResult
 
 	if err := handler.Begin(path, offset); err != nil {
@@ -148,7 +148,6 @@ func processJSONL(newTransaction NewImportTransaction, source Source, handler Fi
 		Source:     source,
 		FileSize:   readEnd,
 		LastOffset: readEnd - unparsedTailBytes,
-		ImportedAt: importedAt,
 	}); err != nil {
 		return result, fmt.Errorf("upsert import state: %w", err)
 	}

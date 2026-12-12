@@ -70,9 +70,9 @@ func TestCursorInvalidSessionIDs(t *testing.T) {
 
 			var result *ImportResult
 			if realFiles {
-				result, err = Import(db, opts)
+				result, err = testImport(db, opts)
 			} else {
-				result, err = importCursorFiles(db, inputID, root, adapter, timeNow())
+				result, err = importCursorFiles(importWriter{db: db, importedAt: timeNow()}, inputID, root, adapter)
 			}
 			must(t, err)
 			assertInvalidPaths(result)
@@ -92,9 +92,9 @@ func TestCursorInvalidSessionIDs(t *testing.T) {
 			writeCursorFullFixture(t, root, validID, "full import would replace this body")
 			opts.Full = true
 			if realFiles {
-				result, err = Import(db, opts)
+				result, err = testImport(db, opts)
 			} else {
-				result, err = replaceCursorInput(db, inputID, root, adapter, timeNow())
+				result, err = replaceCursorInput(importWriter{db: db, importedAt: timeNow()}, inputID, root, adapter)
 			}
 			must(t, err)
 			assertInvalidPaths(result)
@@ -119,7 +119,7 @@ func TestCursorTranscriptPathConflicts(t *testing.T) {
 			opts := ImportOptions{Inputs: []Input{input}}
 			oldPath := writeCursorTranscript(t, root, "old", "shared", "old body")
 			if scenario != "new DB" {
-				r, err := Import(db, opts)
+				r, err := testImport(db, opts)
 				must(t, err)
 				if r.FilesImported != 1 || len(r.Errors) != 0 {
 					t.Fatalf("initial import: %+v", r)
@@ -153,7 +153,7 @@ func TestCursorTranscriptPathConflicts(t *testing.T) {
 				}
 			}
 			opts.Full = true
-			r, err := Import(db, opts)
+			r, err := testImport(db, opts)
 			must(t, err)
 			assertConflict(r)
 			if r.FilesImported != 0 || r.FilesFailed != r.FilesScanned {
@@ -164,7 +164,7 @@ func TestCursorTranscriptPathConflicts(t *testing.T) {
 			}
 
 			opts.Full = false
-			r, err = Import(db, opts)
+			r, err = testImport(db, opts)
 			must(t, err)
 			assertConflict(r)
 			if r.FilesImported != 1 || r.FilesFailed != r.FilesScanned-1 {
@@ -192,13 +192,13 @@ func TestCursorTranscriptPathConflicts(t *testing.T) {
 
 			if scenario == "legacy mixed paths" {
 				must(t, os.Remove(newPath))
-				r, err = Import(db, opts)
+				r, err = testImport(db, opts)
 				must(t, err)
 				if r.FilesFailed != 1 || len(r.Errors) != 1 {
 					t.Fatalf("differential import missed the saved conflict: %+v", r)
 				}
 				opts.Full = true
-				r, err = Import(db, opts)
+				r, err = testImport(db, opts)
 				must(t, err)
 				if r.FilesImported != 2 || len(r.Errors) != 0 {
 					t.Fatalf("full recovery: %+v", r)

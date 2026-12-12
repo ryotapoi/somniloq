@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/mattn/go-isatty"
@@ -220,7 +219,7 @@ var configuredCommands = map[string]configuredCommand{
 			return fs
 		},
 		run: func(args []string, ctx commandContext) (int, error) {
-			return importConfiguredCmd(args, func(full bool) (*core.DB, error) { return openDB(ctx.config.DB, full) }, ctx.config, ctx.in, ctx.out, ctx.errOut, ctx.isTTY)
+			return importConfiguredCmd(args, openImportDB, ctx.config, ctx.in, ctx.out, ctx.errOut, ctx.isTTY)
 		},
 	},
 	"show": {
@@ -271,15 +270,8 @@ func flagConsumesValue(f *flag.Flag) bool {
 	return !ok || !boolFlag.IsBoolFlag()
 }
 
-func openDB(dbPath string, full bool) (*core.DB, error) {
-	if err := os.MkdirAll(filepath.Dir(dbPath), 0o700); err != nil {
-		return nil, fmt.Errorf("create db directory: %w", err)
-	}
-	open := core.OpenDBForImport
-	if full {
-		open = core.OpenDB
-	}
-	db, err := open(dbPath)
+func openImportDB(lock *core.OperationLock, full bool) (*core.ImportDB, error) {
+	db, err := lock.OpenImportDB(full)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}

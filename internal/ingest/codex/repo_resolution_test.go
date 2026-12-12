@@ -35,7 +35,7 @@ func TestGroupRepoResolutionLifetime(t *testing.T) {
 	})
 	for _, want := range []string{"/cwd", "/new-repository"} {
 		result = want
-		groups, errs := adapter.BuildGroups(root, paths, "", nil)
+		groups, errs := buildTestGroups(t, adapter, root, paths, nil)
 		if len(errs) != 0 || len(groups) != 3 {
 			t.Fatalf("groups=%+v errors=%v", groups, errs)
 		}
@@ -54,7 +54,7 @@ func TestGroupRepoResolutionLifetime(t *testing.T) {
 	}
 }
 
-func TestUnadoptedMetadataValidationWithoutRepoResolution(t *testing.T) {
+func TestUnadoptedMetadataStillRequiresValidation(t *testing.T) {
 	for _, suffix := range []string{
 		`{"id":"parent","cwd":"/parent"}`,
 		`{"id":"parent","cwd":"/parent","source":{"subagent":{"thread_spawn":{"parent_thread_id":123}}}}`,
@@ -62,16 +62,15 @@ func TestUnadoptedMetadataValidationWithoutRepoResolution(t *testing.T) {
 		`{"id":"parent","cwd":123}`,
 	} {
 		t.Run(suffix, func(t *testing.T) {
-			calls := 0
-			h := fileHandler{resolveRepoPath: func(cwd string) string { calls++; return cwd }, meta: &ingest.SessionMeta{SessionID: "child", ParentSessionID: "parent"}}
+			h := fileHandler{meta: &ingest.SessionMeta{SessionID: "child", ParentSessionID: "parent"}}
 			rec := &RawRecord{Type: "session_meta", Payload: []byte(suffix)}
 			err := h.applySessionMeta(rec)
 			wantErr := suffix != `{"id":"parent","cwd":"/parent"}`
 			if (err != nil) != wantErr {
 				t.Fatalf("error=%v want error=%t", err, wantErr)
 			}
-			if calls != 0 || h.meta.SessionID != "child" {
-				t.Fatalf("calls=%d owner=%q", calls, h.meta.SessionID)
+			if h.meta.SessionID != "child" {
+				t.Fatalf("owner=%q, want child", h.meta.SessionID)
 			}
 		})
 	}

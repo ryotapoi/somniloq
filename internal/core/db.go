@@ -56,9 +56,6 @@ func OpenDB(path string) (*DB, error) { return openDatabase(path, writeDatabase)
 
 func OpenDBRead(path string) (*DB, error) { return openDatabase(path, readDatabase) }
 
-// OpenDBForImport opens a DB for differential import under the operation lock.
-func OpenDBForImport(path string) (*DB, error) { return openDatabase(path, upgradeDatabase) }
-
 func openDatabase(path string, mode databaseMode) (*DB, error) {
 	readOnly := mode == readDatabase
 	dsn := path

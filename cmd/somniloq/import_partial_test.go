@@ -45,9 +45,7 @@ func TestImportConfiguredCmdEscapesControlCharactersInDiagnostics(t *testing.T) 
 		Inputs: []core.Input{{Source: core.SourceCodex, Root: root}},
 	}
 	var stdout, stderr bytes.Buffer
-	code, err := importConfiguredCmd([]string{"--source", "codex"}, func(full bool) (*core.DB, error) {
-		return openDB(cfg.DB, full)
-	}, cfg, strings.NewReader(""), &stdout, &stderr, false)
+	code, err := importConfiguredCmd([]string{"--source", "codex"}, openImportDB, cfg, strings.NewReader(""), &stdout, &stderr, false)
 	if code != 1 || err != nil {
 		t.Fatalf("exit = %d, err = %v, want exit 1 and no error", code, err)
 	}
@@ -108,7 +106,6 @@ func testCodexOwnerRolloutRecovery(t *testing.T, metadata, originalA, brokenA st
 		t.Fatal(err)
 	}
 	cfg := config{DB: filepath.Join(dir, "import.db"), Inputs: []core.Input{{Source: core.SourceCodex, Root: root}}}
-	open := func(bool) (*core.DB, error) { return openDB(cfg.DB, false) }
 	write := func(name, data string) {
 		t.Helper()
 		if err := os.WriteFile(filepath.Join(root, name), []byte(data), 0600); err != nil {
@@ -118,7 +115,7 @@ func testCodexOwnerRolloutRecovery(t *testing.T, metadata, originalA, brokenA st
 	runImport := func(wantCode int) (string, string) {
 		t.Helper()
 		var stdout, stderr bytes.Buffer
-		code, err := importConfiguredCmd([]string{"--source", "codex"}, open, cfg, strings.NewReader(""), &stdout, &stderr, false)
+		code, err := importConfiguredCmd([]string{"--source", "codex"}, openImportDB, cfg, strings.NewReader(""), &stdout, &stderr, false)
 		if code != wantCode || err != nil {
 			t.Errorf("import exit=%d, err=%v, want exit=%d; stdout=%q, stderr=%q", code, err, wantCode, stdout.String(), stderr.String())
 		}
@@ -126,7 +123,7 @@ func testCodexOwnerRolloutRecovery(t *testing.T, metadata, originalA, brokenA st
 	}
 	assertBody := func(want ...string) {
 		t.Helper()
-		db, err := open(false)
+		db, err := core.OpenDB(cfg.DB)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -192,33 +189,35 @@ func TestImportConfiguredCmdRetainsSummaryAndEarlierDiagnosticOnFatalError(t *te
 			t.Fatal(err)
 		}
 	}
-	var db *core.DB
+	var db *core.ImportDB
 	fn := fmt.Sprintf("close_import_%d", time.Now().UnixNano())
 	if err := sqlite.RegisterScalarFunction(fn, 0, func(*sqlite.FunctionContext, []driver.Value) (driver.Value, error) { return int64(0), db.Close() }); err != nil {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "import.db")
-	var err error
-	db, err = core.OpenDB(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	setup, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer setup.Close()
-	for _, query := range []string{
-		"CREATE TRIGGER reject_group BEFORE INSERT ON sessions WHEN NEW.session_id='b' BEGIN SELECT RAISE(ABORT, 'initial failure'); END",
-		"CREATE TRIGGER close_writer AFTER INSERT ON sessions WHEN NEW.session_id='c' BEGIN SELECT " + fn + "(); END",
-	} {
-		if _, err := setup.Exec(query); err != nil {
+	open := func(lock *core.OperationLock, full bool) (*core.ImportDB, error) {
+		var err error
+		db, err = openImportDB(lock, full)
+		if err != nil {
+			return nil, err
+		}
+		setup, err := sql.Open("sqlite", path)
+		if err != nil {
 			t.Fatal(err)
 		}
+		defer setup.Close()
+		for _, query := range []string{
+			"CREATE TRIGGER reject_group BEFORE INSERT ON sessions WHEN NEW.session_id='b' BEGIN SELECT RAISE(ABORT, 'initial failure'); END",
+			"CREATE TRIGGER close_writer AFTER INSERT ON sessions WHEN NEW.session_id='c' BEGIN SELECT " + fn + "(); END",
+		} {
+			if _, err := setup.Exec(query); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return db, nil
 	}
 	var out, errOut bytes.Buffer
-	code, err := importConfiguredCmd(nil, staticImportDB(db), config{DB: filepath.Join(t.TempDir(), "test.db"), Inputs: []core.Input{{Source: core.SourceCodex, Root: root}}}, strings.NewReader(""), &out, &errOut, false)
+	code, err := importConfiguredCmd(nil, open, config{DB: path, Inputs: []core.Input{{Source: core.SourceCodex, Root: root}}}, strings.NewReader(""), &out, &errOut, false)
 	if code != 1 || err == nil || !strings.Contains(err.Error(), "d: begin: sql: database is closed") {
 		t.Fatalf("exit=%d err=%v", code, err)
 	}
@@ -242,13 +241,8 @@ not json
 	if err := os.WriteFile(filepath.Join(root, "a.jsonl"), []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
-	db, err := core.OpenDB(filepath.Join(t.TempDir(), "import.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
 	var errOut bytes.Buffer
-	code, err := importConfiguredCmd(nil, staticImportDB(db), config{DB: filepath.Join(t.TempDir(), "test.db"), Inputs: []core.Input{{Source: core.SourceCodex, Root: root}}}, strings.NewReader(""), failWriter{}, &errOut, false)
+	code, err := importConfiguredCmd(nil, openImportDB, config{DB: filepath.Join(t.TempDir(), "test.db"), Inputs: []core.Input{{Source: core.SourceCodex, Root: root}}}, strings.NewReader(""), failWriter{}, &errOut, false)
 	if code != 1 || !errors.Is(err, errFailWriter) {
 		t.Fatalf("exit=%d err=%v", code, err)
 	}

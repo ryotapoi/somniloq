@@ -49,7 +49,7 @@ func TestImport_RetriesUnfinishedFinalLine(t *testing.T) {
 				}
 				run := func() *ImportResult {
 					t.Helper()
-					result, err := Import(db, opts)
+					result, err := testImport(db, opts)
 					if err != nil || result.FilesFailed != 0 || len(result.Errors) != 0 {
 						t.Fatalf("Import = %+v, %v", result, err)
 					}
