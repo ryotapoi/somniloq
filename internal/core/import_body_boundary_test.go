@@ -61,7 +61,7 @@ func TestClaudeImportStoresOnlyConversationText(t *testing.T) {
 		`{"type":"file-history-snapshot","messageId":"m0","snapshot":{"messageId":"m0","trackedFileBackups":{},"timestamp":"2026-10-01T00:00:00Z"},"isSnapshotUpdate":false}`,
 		`{"type":"user","uuid":"u1","sessionId":"boundary","timestamp":"2026-10-01T00:00:01Z","cwd":"/fixtures/project","message":{"role":"user","content":"question"}}`,
 		`{"type":"system","subtype":"informational","uuid":"s1","sessionId":"boundary","timestamp":"2026-10-01T00:00:02Z","cwd":"/fixtures/project","content":"system note","level":"info"}`,
-		`{"type":"assistant","uuid":"a1","parentUuid":"u1","sessionId":"boundary","timestamp":"2026-10-01T00:00:03Z","cwd":"/fixtures/project","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hidden thinking","signature":"sig"},{"type":"text","text":"answer"}]}}`,
+		`{"type":"assistant","uuid":"a1","parentUuid":"u1","sessionId":"boundary","timestamp":"2026-10-01T00:00:03Z","cwd":"/fixtures/project","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hidden thinking","signature":"sig"},{"type":"input_text","text":"Codex input"},{"type":"text","text":"answer"},{"type":"output_text","text":"Codex output"}]}}`,
 	}
 	must(t, os.WriteFile(filepath.Join(dir, "boundary.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644))
 	db := testDB(t)

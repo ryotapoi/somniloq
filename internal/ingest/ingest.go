@@ -83,9 +83,6 @@ type NormalizedRecord struct {
 	Message NormalizedMessage
 }
 
-// ImportTransaction is the source-neutral persistence surface adapters need
-// while processing one file. internal/core owns the SQLite implementation
-// behind this interface.
 type ImportTransaction interface {
 	UpsertSession(meta SessionMeta) error
 	InsertMessage(msg NormalizedMessage) error

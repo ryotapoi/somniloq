@@ -22,9 +22,6 @@ func (a Adapter) ScanFiles(rootDir string) ([]string, []error) {
 	})
 }
 
-// fileHandler holds per-file state while building an owner group. Line numbers
-// count every physical line (blank ones included) because message UUIDs are
-// derived from file path + line number.
 type fileHandler struct {
 	path         string
 	meta         *ingest.SessionMeta
@@ -57,10 +54,6 @@ func (h *fileHandler) HandleLine(line []byte, failures *ingest.SnapshotFailures)
 	if err != nil {
 		return h.unparsed(failures, err)
 	}
-	// A message arriving before session_meta is Ignored, not Unparsed: the line
-	// parses fine, we just cannot attribute it to a session yet. Counting it as
-	// unparsed would put a non-zero number on structurally valid rollouts and
-	// drown out the real signal.
 	if !isConversationMessage(payload) || h.meta == nil {
 		return nil, false
 	}

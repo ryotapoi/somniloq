@@ -44,7 +44,7 @@
 
   決定（Opus の推奨、2026-12-13）: テストだけが使う書き込みの method は `export_test.go` に移す。別パッケージの CLI テストは、既存の fixture helper か公開の import API へ移す。消す案は、core の 86 件と CLI の 24 件の fixture 移行が先に要るため、この Task では採らない。
 
-- [ ] 共有 runner と adapter の分担を検査にする
+- [x] 共有 runner と adapter の分担を検査にする
 
   設計の 4.1 の段 5（案 6）。1 Task = 1 commit のため、source の性質表と分けた（Opus の推奨、2026-12-13）。
 

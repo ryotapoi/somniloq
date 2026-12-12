@@ -6,7 +6,7 @@ status: current
 
 ## 決定
 
-`cmd/somniloq` が CLI、`internal/core` が DB と検索、`internal/ingest` の source 別 adapter が JSONL の走査・解釈を担う。依存方向は cmd → core → ingest とし、ingest は core の SQL に依存しない。共通の物理行処理、未解析行の診断、末尾の再開は共有 runner に置く。保存 transaction は source 中立な interface を基本とし、Claude 固有の書き込みだけを隣接した拡張 interface に置く（[ADR 0008](0008-import-transaction-source-neutral.md)）。
+`cmd/somniloq` が CLI、`internal/core` が DB と検索、`internal/ingest` の source 別 adapter が JSONL の走査・解釈を担う。依存方向は cmd → core → ingest とし、ingest は core の SQL に依存しない。共通の物理行処理、未解析行の診断、末尾の再開は共有 runner に置く。保存 transaction は source 中立な interface を基本とし、source 固有の操作はその source の package に置く拡張 interface に足す。
 
 本人と関係は source の明示的な証拠だけで決める。Codex は最初の有効 metadata で本人を固定し、明示された継承境界だけで親文脈を除く。Claude Code の直接親には、同一物理親ファイルの同じ会話に属する Agent/Task call と対応する result、および result が示す子 agent ID の一致を要求する。Cursor Agent の未知日時・repository・親を slug、mtime、本文 tag、取り込み時刻で補わない。canonical な本人原文列、関係、差分 cursor の再構築は一つの transaction で確定し、失敗時に旧本文を保持する。
 

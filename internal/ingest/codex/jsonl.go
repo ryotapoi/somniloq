@@ -37,8 +37,6 @@ type ResponseItemPayload struct {
 	Content json.RawMessage `json:"content"`
 }
 
-// ContentBlock intentionally remains separate from claudecode.ContentBlock.
-// Codex accepts input_text, output_text, and text in extractTextBlocks.
 type ContentBlock struct {
 	Type string `json:"type"`
 	Text string `json:"text"`

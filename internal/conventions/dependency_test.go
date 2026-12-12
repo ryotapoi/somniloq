@@ -18,23 +18,26 @@ func TestDependencyViolations(t *testing.T) {
 	diagnostics := lintViolations(t, dir, ".golangci.yml", "./...")
 	const module = "github.com/ryotapoi/somniloq/"
 	want := map[string]string{
-		"cmd/direct/main.go:database/sql":                                     "core owns database access",
-		"cmd/direct/main.go:database/sql/driver":                              "core owns database access",
-		"cmd/direct/main.go:" + module + "internal/ingest":                    "Call a core API to import logs",
-		"cmd/direct/main.go:" + module + "internal/ingest/deep/child":         "Call a core API to import logs",
-		"cmd/direct/main.go:modernc.org/sqlite":                               "core owns database access",
-		"cmd/direct/main.go:modernc.org/sqlite/lib":                           "core owns database access",
-		"internal/ingest/adapter/adapter.go:" + module + "internal/core/deep": "Return records for core to persist",
-		"internal/ingest/adapter/adapter_test.go:" + module + "internal/core": "Return records for core to persist",
-		"internal/ingest/adapter/adapter_test.go:database/sql/driver":         "Keep SQL and transactions in core",
-		"internal/ingest/adapter/adapter_test.go:modernc.org/sqlite":          "Keep SQL and transactions in core",
-		"internal/ingest/sql/sql.go:database/sql":                             "Keep SQL and transactions in core",
-		"internal/ingest/sqlite/sqlite.go:modernc.org/sqlite/lib":             "Keep SQL and transactions in core",
+		"depguard:cmd/direct/main.go:database/sql":                                     "core owns database access",
+		"depguard:cmd/direct/main.go:database/sql/driver":                              "core owns database access",
+		"depguard:cmd/direct/main.go:" + module + "internal/ingest":                    "Call a core API to import logs",
+		"depguard:cmd/direct/main.go:" + module + "internal/ingest/deep/child":         "Call a core API to import logs",
+		"depguard:cmd/direct/main.go:modernc.org/sqlite":                               "core owns database access",
+		"depguard:cmd/direct/main.go:modernc.org/sqlite/lib":                           "core owns database access",
+		"depguard:internal/ingest/adapter/adapter.go:" + module + "internal/core/deep": "Return records for core to persist",
+		"depguard:internal/ingest/adapter/adapter_test.go:" + module + "internal/core": "Return records for core to persist",
+		"depguard:internal/ingest/adapter/adapter_test.go:database/sql/driver":         "Keep SQL and transactions in core",
+		"depguard:internal/ingest/adapter/adapter_test.go:modernc.org/sqlite":          "Keep SQL and transactions in core",
+		"depguard:internal/ingest/sql/sql.go:database/sql":                             "Keep SQL and transactions in core",
+		"depguard:internal/ingest/sqlite/sqlite.go:modernc.org/sqlite/lib":             "Keep SQL and transactions in core",
 	}
 	for _, operation := range []string{"WriteFile", "Create", "CreateTemp", "OpenFile", "Remove", "RemoveAll", "Rename", "Mkdir", "MkdirAll", "MkdirTemp", "Link"} {
-		want["internal/ingest/ingest.go:os."+operation] = "Keep file writes in cmd or core"
+		want["forbidigo:internal/ingest/ingest.go:system."+operation] = "Keep file writes in cmd or core"
 	}
-	want["internal/ingest/adapter/adapter.go:os.WriteFile"] = "Keep file writes in cmd or core"
+	want["forbidigo:internal/ingest/adapter/adapter.go:system.WriteFile"] = "Keep file writes in cmd or core"
+	want["forbidigo:internal/ingest/claudecode/line_reader.go:buffer.NewReader"] = "Use ingest.ForEachLine"
+	want["forbidigo:internal/ingest/codex/line_reader.go:bufio.NewReaderSize"] = "Use ingest.ForEachLine"
+	want["forbidigo:internal/ingest/cursoragent/line_reader.go:bufio.NewScanner"] = "Use ingest.ForEachLine"
 	for _, issue := range diagnostics {
 		name := filepath.ToSlash(issue.Pos.Filename)
 		words := strings.Fields(issue.Text)
@@ -43,15 +46,10 @@ func TestDependencyViolations(t *testing.T) {
 		case issue.FromLinter == "depguard" && len(words) >= 2:
 			violated = strings.Trim(words[1], "'")
 		case issue.FromLinter == "forbidigo" && len(words) >= 3:
-			_, operation, _ := strings.Cut(strings.Trim(words[2], "`"), ".")
-			violated = "os." + operation
+			violated = strings.Trim(words[2], "`")
 		}
-		key := name + ":" + violated
-		expectedLinter := "depguard"
-		if strings.HasPrefix(violated, "os.") {
-			expectedLinter = "forbidigo"
-		}
-		if reason, ok := want[key]; !ok || !strings.Contains(issue.Text, reason) || issue.FromLinter != expectedLinter {
+		key := issue.FromLinter + ":" + name + ":" + violated
+		if reason, ok := want[key]; !ok || !strings.Contains(issue.Text, reason) {
 			t.Errorf("unexpected diagnostic: %+v", issue)
 		}
 		delete(want, key)

@@ -100,7 +100,8 @@ func TestCodexImport_IncrementalPreservesMetadataAndPhysicalLines(t *testing.T) 
 	}
 	path := filepath.Join(nested, "rollout-incremental.jsonl")
 
-	first := `{"timestamp":"2026-05-01T00:00:00.000Z","type":"session_meta","payload":{"id":"codex-incremental","timestamp":"2026-05-01T00:00:00.000Z","cwd":"/nonexistent/codex-incremental","cli_version":"0.128.0","git":{"branch":"main"}}}
+	first := `{"timestamp":"2026-04-30T23:59:59.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"before metadata"}]}}
+{"timestamp":"2026-05-01T00:00:00.000Z","type":"session_meta","payload":{"id":"codex-incremental","timestamp":"2026-05-01T00:00:00.000Z","cwd":"/nonexistent/codex-incremental","cli_version":"0.128.0","git":{"branch":"main"}}}
 
 {"timestamp":"2026-05-01T00:00:01.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"first"}]}}
 {"type":"session_meta","payload":[]}
@@ -108,8 +109,12 @@ func TestCodexImport_IncrementalPreservesMetadataAndPhysicalLines(t *testing.T) 
 	if err := os.WriteFile(path, []byte(first), 0o644); err != nil {
 		t.Fatalf("WriteFile failed: %v", err)
 	}
-	if _, err := importCodexGroups(importWriter{db: db, importedAt: "2026-03-28T15:00:00Z"}, testInput(t, db, SourceCodex), root, codex.NewAdapter(ResolveRepoPath), false); err != nil {
+	initial, err := importCodexGroups(importWriter{db: db, importedAt: "2026-03-28T15:00:00Z"}, testInput(t, db, SourceCodex), root, codex.NewAdapter(ResolveRepoPath), false)
+	if err != nil {
 		t.Fatalf("first import failed: %v", err)
+	}
+	if initial.UnparsedLines != 1 {
+		t.Errorf("first import unparsed lines = %d, want 1 for the malformed metadata", initial.UnparsedLines)
 	}
 
 	second := first + `{"timestamp":"2026-05-01T00:00:02.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"second"}]}}
@@ -144,7 +149,7 @@ func TestCodexImport_IncrementalPreservesMetadataAndPhysicalLines(t *testing.T) 
 	if err := rows.Err(); err != nil {
 		t.Fatalf("Rows failed: %v", err)
 	}
-	want := []string{codexMessageUUID(path, 3), codexMessageUUID(path, 5)}
+	want := []string{codexMessageUUID(path, 4), codexMessageUUID(path, 6)}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("uuids:\ngot  %q\nwant %q", got, want)
 	}

@@ -50,6 +50,9 @@ linters:
         - pattern: '^os\.(WriteFile|Create.*|OpenFile|Remove.*|Rename|Mkdir.*|Link)$'
           pkg: '^os$'
           msg: ingest reads source logs. Keep file writes in cmd or core.
+        - pattern: '^bufio\.(NewReader|NewReaderSize|NewScanner)$'
+          pkg: '^bufio$'
+          msg: Shared ingest owns physical line reading. Use ingest.ForEachLine.
     nolintlint:
       require-explanation: true
       require-specific: true
@@ -62,3 +65,7 @@ linters:
       - linters:
           - forbidigo
         path: '_test\.go$'
+      - linters:
+          - forbidigo
+        text: 'Use ingest\.ForEachLine'
+        path-except: '^internal/ingest/(claudecode|codex|cursoragent)/.*\.go$'

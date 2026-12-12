@@ -1,8 +1,6 @@
 package codex
 
 import (
-	"bufio"
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -113,31 +111,27 @@ func readImportOwner(path string) (string, error) {
 		return "", err
 	}
 	defer f.Close()
-	r := bufio.NewReader(f)
+	return importOwner(f)
+}
+
+func importOwner(r io.Reader) (string, error) {
 	var id string
-	for {
-		line, readErr := r.ReadBytes('\n')
-		if readErr != nil && readErr != io.EOF {
-			return "", readErr
+	_, err := ingest.ForEachLine(r, -1, func(line []byte) error {
+		rec, err := ParseRecord(line)
+		if err != nil || rec.Type != "session_meta" {
+			return nil
 		}
-		if id == "" && len(bytes.TrimSpace(line)) > 0 {
-			if rec, err := ParseRecord(line); err == nil && rec.Type == "session_meta" {
-				if meta, _, err := parseSessionMeta(rec); err == nil {
-					id = meta.SessionID
-				}
-			}
+		meta, _, err := parseSessionMeta(rec)
+		if err != nil {
+			return nil
 		}
-		if id != "" {
-			_, err := io.Copy(io.Discard, r)
-			return id, err
-		}
-		if readErr != nil {
-			if readErr == io.EOF {
-				return "", nil
-			}
-			return "", readErr
-		}
+		id = meta.SessionID
+		return ingest.ErrDrainRemainingLines
+	})
+	if err != nil {
+		return "", err
 	}
+	return id, nil
 }
 
 func (p ImportPass) BuildGroups(root string, owner OwnerPaths, expected map[string]*ingest.ImportState) ([]Group, PreparedOwner, []error) {

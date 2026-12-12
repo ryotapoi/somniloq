@@ -60,8 +60,7 @@ type FileHandler interface {
 	// Begin restores per-file state from the already-imported prefix before
 	// any line is handled. Sources without resume state return nil.
 	Begin(path string, offset int64) error
-	// HandleLine receives each raw line including blank ones (some sources
-	// derive line numbers from them) and reports how the line was consumed.
+	// HandleLine receives each raw line, including blank ones, and reports how it was consumed.
 	// Diagnostic is used only when the outcome is LineUnparsed. On a non-nil
 	// error the result carries no meaning: the runner aborts the file and rolls
 	// back, discarding the entire result.
@@ -111,8 +110,6 @@ func processJSONL(newTransaction NewImportTransaction, source Source, handler Fi
 	consumed, err := ForEachLine(f, -1, func(line []byte) error {
 		lineResult, herr := handler.HandleLine(tx, line)
 		if herr != nil {
-			// Per the FileHandler contract the result carries no meaning
-			// alongside an error; discard it before it can touch any state.
 			return herr
 		}
 		switch lineResult.Outcome {
@@ -158,6 +155,9 @@ func processJSONL(newTransaction NewImportTransaction, source Source, handler Fi
 	return result, nil
 }
 
+// ErrDrainRemainingLines tells ForEachLine to read to EOF without any further callbacks.
+var ErrDrainRemainingLines = errors.New("drain remaining lines")
+
 func ForEachLine(r io.Reader, limit int64, fn func(line []byte) error) (int64, error) {
 	reader := bufio.NewReaderSize(r, readBufferSize)
 	var consumed int64
@@ -165,7 +165,15 @@ func ForEachLine(r io.Reader, limit int64, fn func(line []byte) error) (int64, e
 		line, err := reader.ReadBytes('\n')
 		if len(line) > 0 {
 			consumed += int64(len(line))
-			if ferr := fn(line); ferr != nil {
+			switch ferr := fn(line); ferr {
+			case nil:
+			case ErrDrainRemainingLines:
+				if err == nil {
+					// Reader.WriteTo can bypass a pending error when delegating to its source or destination.
+					drained, err := io.Copy(io.Discard, struct{ io.Reader }{reader})
+					return consumed + drained, err
+				}
+			default:
 				return consumed, ferr
 			}
 		}

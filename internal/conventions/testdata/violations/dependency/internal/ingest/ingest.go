@@ -1,6 +1,11 @@
 package ingest
 
-import system "os"
+import (
+	"bufio"
+	system "os"
+)
+
+var ReadLines = bufio.NewReader
 
 var Write = system.WriteFile
 var Create = system.Create

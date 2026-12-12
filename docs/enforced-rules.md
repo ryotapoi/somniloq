@@ -23,11 +23,14 @@
 | 新規 DB の `user_version` と schema を記録する | `internal/core/testdata/db-schema.golden` と `TestDBSchemaGolden` |
 | 全 source の REF 形式を `IdentityREF` の出力で固定する | `internal/core/testdata/ref-format.golden` と `TestREFFormatGolden` |
 | 値を取るフラグは空値を「指定なし」として扱わず拒否する | `cmd/somniloq/empty_flag_value_test.go` |
-| 本文に保存するのは Codex の `message`（user / assistant）と Claude Code の会話の text block だけ | `internal/core/import_body_boundary_test.go` |
+| Codex は有効な `session_meta` の前の message を本文にも診断件数にも含めず、空行を含めた物理行で本文を識別する | `TestCodexImport_IncrementalPreservesMetadataAndPhysicalLines` |
+| Codex は `message`（user / assistant）を本文に保存し、Claude Code は会話の `text` block を保存する | `TestCodexImportStoresOnlyUserAndAssistantMessages`、`TestClaudeImportStoresOnlyConversationText` |
 | 設定ファイルの読み取り失敗は終了 1、設定の誤りと欠落は終了 2 | `cmd/somniloq/config_toml_test.go` の `TestConfigReadFailureExitsOneAndInvalidConfigExitsTwo` |
 | source の CLI 名と内部名は `ingest.Sources` と `CLIName` / `ParseCLIName` から導き、一覧を手で写さない。source を足すと設定、import、search、help、`config init`、schema がそれを受け付ける | `cmd/somniloq/source_names_test.go`、`internal/core/db_schema_test.go` の `TestSchemaAcceptsEverySource` |
 | 依存は cmd → core → ingest。本番の cmd は ingest や SQL を直接使わず、ingest はテストも含め core や SQL に依存しない | `.golangci.yml` の depguard と `TestDependencyViolations` |
 | ingest の本番コードはログを読み、ファイルの書き込みは cmd または core に置く | `.golangci.yml` の型情報を使う forbidigo と `TestDependencyViolations` |
+| Claude Code・Codex・Cursor Agent の本番 adapter は共有 ingest で物理行を読む | `.golangci.yml` の型情報を使う forbidigo と `TestDependencyViolations` |
+| 共通の `ingest.ImportTransaction` の method 集合を固定し、source 固有の操作はその source の package の拡張 interface に置く | `internal/conventions/testdata/import-transaction-methods.golden`、`TestImportTransactionMethodsGolden` と違反 fixture |
 | 製品 module の依存情報を import と揃え、cgo 無効で CLI をビルドする | `scripts/verify.sh` の `go mod tidy -diff` と `CGO_ENABLED=0 go build` |
 | 現行の案内と Go のコメント・文字列は、置き換え済みまたは削除済みの ADR を参照しない | `internal/conventions/adr_test.go` の `TestNoReferencesToSupersededDecisions` と違反 fixture |
 | `search`・`show` の TSV の各列は、同じ名前の JSON field と同じ値を持つ | `cmd/somniloq/tsv_json_parity_test.go` |

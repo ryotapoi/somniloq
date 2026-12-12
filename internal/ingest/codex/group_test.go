@@ -4,12 +4,15 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/ryotapoi/somniloq/internal/ingest"
 )
@@ -195,8 +198,9 @@ func TestCodexPayloadDedupKeepsFirstMessageAndNumbers(t *testing.T) {
 func TestImportIndexGroupsLateOwners(t *testing.T) {
 	root := t.TempDir()
 	contents := map[string]string{
-		"a.jsonl": "{broken}\n" + `{"type":"session_meta","payload":{"id":"shared"}}` + "\n",
-		"b.jsonl": `{"type":"session_meta","payload":{"id":"shared"}}` + "\n",
+		"a.jsonl": "{broken}\n" + `{"type":"session_meta","payload":{}}` + "\n" +
+			`{"type":"session_meta","payload":{"id":"shared"}}` + "\n" + `{"type":"session_meta","payload":{"id":"later"}}` + "\n",
+		"b.jsonl": `{"type":"session_meta","payload":{"id":"shared"}}`,
 		"c.jsonl": "{broken}\n",
 		"d.jsonl": "",
 	}
@@ -211,6 +215,37 @@ func TestImportIndexGroupsLateOwners(t *testing.T) {
 	groups, errs := NewAdapter(func(s string) string { return s }).BuildImportIndex(paths)
 	if len(errs) != 0 || len(groups) != 3 || groups[0].ID() != "shared" || len(groups[0].Paths()) != 2 || groups[1].ID() != "" || groups[2].ID() != "" {
 		t.Fatalf("groups=%+v errors=%v", groups, errs)
+	}
+	if groups, errs := NewAdapter(func(s string) string { return s }).BuildImportIndex([]string{root}); len(groups) != 0 || len(errs) != 1 {
+		t.Fatalf("indexed unreadable log: groups=%+v errors=%v", groups, errs)
+	}
+}
+
+type readWithError struct {
+	*strings.Reader
+	err error
+}
+
+func (r readWithError) Read(p []byte) (int, error) {
+	n, _ := r.Reader.Read(p)
+	return n, r.err
+}
+
+func TestImportOwnerReturnsReadErrors(t *testing.T) {
+	const meta = `{"type":"session_meta","payload":{"id":"owner"}}`
+	readErr := errors.New("rollout read failed")
+	readers := map[string]io.Reader{
+		"before owner":       iotest.ErrReader(readErr),
+		"unterminated owner": readWithError{strings.NewReader(meta), readErr},
+		"buffered tail":      readWithError{strings.NewReader(meta + "\n{partial"), readErr},
+		"after owner":        io.MultiReader(strings.NewReader(meta+"\n"), iotest.ErrReader(readErr)),
+	}
+	for name, reader := range readers {
+		t.Run(name, func(t *testing.T) {
+			if owner, err := importOwner(reader); owner != "" || !errors.Is(err, readErr) {
+				t.Fatalf("owner=%q error=%v, want no owner and %v", owner, err, readErr)
+			}
+		})
 	}
 }
 
