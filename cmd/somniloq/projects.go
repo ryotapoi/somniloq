@@ -78,7 +78,7 @@ func projectsCmd(args []string, openDB func() (*core.DB, error), cfg config, out
 	if *flags.format == "json" {
 		entries := make([]projectJSON, len(displayRows))
 		for i, r := range displayRows {
-			entries[i] = projectJSON{Project: r.Project, SessionCount: r.SessionCount}
+			entries[i] = projectJSON(r)
 		}
 		if err := writeJSON(out, entries); err != nil {
 			return 1, err

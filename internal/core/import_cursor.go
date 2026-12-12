@@ -93,26 +93,26 @@ func (c cursorTranscripts) checkConflicts(e execer, inputID int64, full bool) ([
 		WHERE input_id=? AND source=? AND membership='body'
 		ORDER BY session_id, origin_path`, inputID, SourceCursorAgent)
 	if err != nil {
-		return nil, fmt.Errorf("Cursor Agent input %d: read saved transcript paths: %w", inputID, err)
+		return nil, fmt.Errorf("Cursor Agent input %d: read saved transcript paths: %w", inputID, err) //nolint:staticcheck // Preserve the source name as shown in import diagnostics.
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var sessionID, path string
 		if err := rows.Scan(&sessionID, &path); err != nil {
-			return nil, fmt.Errorf("Cursor Agent input %d: read saved transcript path: %w", inputID, err)
+			return nil, fmt.Errorf("Cursor Agent input %d: read saved transcript path: %w", inputID, err) //nolint:staticcheck // Preserve the source name as shown in import diagnostics.
 		}
 		paths := c.pathsFor(sessionID)
 		paths.saved = append(paths.saved, path)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("Cursor Agent input %d: read saved transcript paths: %w", inputID, err)
+		return nil, fmt.Errorf("Cursor Agent input %d: read saved transcript paths: %w", inputID, err) //nolint:staticcheck // Preserve the source name as shown in import diagnostics.
 	}
 
 	var conflicts []error
 	for _, sessionID := range slices.Sorted(maps.Keys(c.bySession)) {
 		paths := c.bySession[sessionID]
 		if paths.conflict(full) {
-			conflicts = append(conflicts, fmt.Errorf("Cursor Agent session %q has conflicting transcript paths (current: %q, saved: %q)", sessionID, paths.current, paths.saved))
+			conflicts = append(conflicts, fmt.Errorf("Cursor Agent session %q has conflicting transcript paths (current: %q, saved: %q)", sessionID, paths.current, paths.saved)) //nolint:staticcheck // Preserve the source name as shown in import diagnostics.
 			for _, path := range paths.current {
 				c.blocked[path] = true
 			}

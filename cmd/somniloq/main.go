@@ -94,7 +94,7 @@ func runCommand(args []string, in io.Reader, out, errOut io.Writer, isTTY bool) 
 	cfg := config{}
 	if !isHelpRequest(command, commandArgs) {
 		if *cfgValue == "" {
-			return 2, fmt.Errorf("missing --config. Run somniloq config init, then use --config default.")
+			return 2, fmt.Errorf("missing --config. Run somniloq config init, then use --config default.") //nolint:staticcheck // The CLI displays this error as complete sentences.
 		}
 		cfg, err = loadConfig(*cfgValue)
 		if err != nil {

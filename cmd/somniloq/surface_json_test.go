@@ -91,7 +91,7 @@ func collectJSONFields(t *testing.T, fields map[string]types.Type, path string, 
 			underlying = pointer.Elem().Underlying()
 		}
 		embedded, embedsStruct := underlying.(*types.Struct)
-		if !field.Exported() && !(field.Embedded() && embedsStruct) {
+		if !field.Exported() && (!field.Embedded() || !embedsStruct) {
 			continue
 		}
 		tag := reflect.StructTag(shape.Tag(i)).Get("json")

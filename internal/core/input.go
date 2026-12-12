@@ -147,7 +147,7 @@ func parseREF(ref string) (key string, source Source, sessionID string, err erro
 		return invalid()
 	}
 	var identity []string
-	if json.Unmarshal(data, &identity) != nil || (len(identity) != 1 && !(source == SourceClaudeCode && len(identity) == 2)) || identity[0] == "" || (len(identity) == 2 && identity[1] == "") {
+	if json.Unmarshal(data, &identity) != nil || (len(identity) != 1 && (source != SourceClaudeCode || len(identity) != 2)) || identity[0] == "" || (len(identity) == 2 && identity[1] == "") {
 		return invalid()
 	}
 	if IdentityREF(parts[1], source, ingest.Identity(identity...)) != ref {

@@ -48,6 +48,9 @@ func TestHumanReview(t *testing.T) {
 
 	git("init", "-q")
 	write("go.mod", "module example.com/old\n")
+	write(".golangci.yml", "version: '2'\n")
+	write("tools/go.mod", "module example.com/old/tools\n")
+	write("tools/old", "tool metadata\n")
 	write("examples/skills/old.md", "skill\n")
 	write("docs/enforced-rules.md", "| Rule | `pkg/old_test.go`, `pkg/shared_test.go` |\n")
 	write("pkg/old_test.go", "package pkg\nvar old = 1\n")
@@ -57,6 +60,11 @@ func TestHumanReview(t *testing.T) {
 	write("pkg/skips_test.go", "package pkg\n\nfunc TestSkip(t any) {\nt.Skip(\"old\")\nt.Skipper()\n}\n"+
 		"var raw = `\nt.Skip(\"raw old\")\n`\nvar quoted = \"t.Skip()\"\n// t.Skip(\"comment\")\n")
 	write("pkg/deleted file_test.go", "package pkg\n\nfunc TestDeleted(t any) {\nt.SkipNow()\n}\n")
+	write("pkg/suppressions.go", "package pkg\n\n//nolint:staticcheck // Old reason.\nvar changed = 1\n"+
+		"var removed = 1 //nolint:staticcheck // Removed exception.\n"+
+		"var directiveRaw = `\n//nolint:staticcheck // Old raw string.\n`\n"+
+		"var directiveQuoted = \"//nolint:staticcheck // Old string.\"\n"+
+		"/*\n//nolint:staticcheck // In a block comment.\n*/\n")
 	write("old/platform_linux.go", "package old\n")
 	git("add", ".")
 	git("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "baseline")
@@ -74,6 +82,10 @@ func TestHumanReview(t *testing.T) {
 	}
 
 	write("go.mod", "module example.com/current\n")
+	write(".golangci.yml", "version: '2'\nlinters: {}\n")
+	write("tools/go.mod", "module example.com/current/tools\n")
+	write("tools/go.sum", "tool checksums\n")
+	remove("tools/old")
 	write("fixtures/output.golden", "output\n")
 	remove("examples/skills/old.md")
 	write("examples/skills/new.md", "skill\n")
@@ -84,6 +96,11 @@ func TestHumanReview(t *testing.T) {
 	write("pkg/unlisted_test.go", "package pkg\nvar unlisted = 2\n")
 	write("pkg/skips_test.go", "package pkg\n\nfunc TestSkip(t any) {\nt.Skipf(\"new\")\nt.SkipNow()\nt.SkipDifferent()\n}\n"+
 		"var raw = `\nt.SkipNow()\n`\nvar quoted = \"t.SkipNow()\"\n// t.SkipNow()\n")
+	write("pkg/suppressions.go", "package pkg\n\n//nolint:staticcheck // New reason.\nvar changed = 1\n"+
+		"var removed = 1\nvar added = 1 //nolint:staticcheck // Added exception.\n"+
+		"var directiveRaw = `\n//nolint:staticcheck // New raw string.\n`\n"+
+		"var directiveQuoted = \"//nolint:staticcheck // New string.\"\n"+
+		"/*\n//nolint:staticcheck // Still in a block comment.\n*/\n")
 	remove("pkg/deleted file_test.go")
 	remove("old/platform_linux.go")
 	write("new/platform_darwin_arm64_test.go", "package new\n")
@@ -92,7 +109,7 @@ func TestHumanReview(t *testing.T) {
 	write(".agents/skills/review/SKILL.md", "agent skill\n")
 	write("scripts/check.sh", "check\n")
 	write("specs/check.tla", "spec\n")
-	git("add", ".agents", ".github", "examples/skills/new.md", "fixtures", "new", "scripts", "specs", "testdata")
+	git("add", ".agents", ".github", "examples/skills/new.md", "fixtures", "new", "scripts", "specs", "testdata", "tools/go.sum")
 	write("untracked/ignored.go", "package untracked\n")
 
 	const want = `Surfaces
@@ -107,12 +124,16 @@ M	go.mod
 Checks
 A	.agents/skills/review/SKILL.md
 A	.github/workflows/ci.yml
+M	.golangci.yml
 M	docs/enforced-rules.md
 M	pkg/current_test.go
 M	pkg/old_test.go
 M	pkg/shared_test.go
 A	scripts/check.sh
 A	specs/check.tla
+M	tools/go.mod
+A	tools/go.sum
+D	tools/old
 Exceptions
 pkg/deleted file_test.go
 -t.SkipNow()
@@ -120,6 +141,11 @@ pkg/skips_test.go
 -t.Skip("old")
 +t.Skipf("new")
 +t.SkipNow()
+pkg/suppressions.go
+-//nolint:staticcheck // Old reason.
++//nolint:staticcheck // New reason.
+-var removed = 1 //nolint:staticcheck // Removed exception.
++var added = 1 //nolint:staticcheck // Added exception.
 `
 	out, err := exec.Command(scriptPath, "previous").CombinedOutput()
 	if err != nil || string(out) != want {

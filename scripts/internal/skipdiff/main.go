@@ -22,12 +22,24 @@ func (s *source) appendLine(line string) {
 	s.lines++
 }
 
-func (s *source) skipLines() map[int]bool {
+func (s *source) exceptionLines() map[int]bool {
 	lines := make(map[int]bool)
 	positions := token.NewFileSet()
-	file, _ := parser.ParseFile(positions, "", s.text.String(), parser.SkipObjectResolution)
+	file, _ := parser.ParseFile(positions, "", s.text.String(), parser.ParseComments|parser.SkipObjectResolution)
 	if file == nil {
 		return lines
+	}
+	for _, group := range file.Comments {
+		for _, comment := range group.List {
+			text, ok := strings.CutPrefix(comment.Text, "//")
+			if !ok {
+				continue
+			}
+			body := strings.TrimLeft(text, "/ ")
+			if body == "nolint" || strings.HasPrefix(body, "nolint:") || strings.HasPrefix(body, "nolint ") {
+				lines[positions.PositionFor(comment.Pos(), false).Line] = true
+			}
+		}
 	}
 	ast.Inspect(file, func(node ast.Node) bool {
 		call, ok := node.(*ast.CallExpr)
@@ -62,18 +74,18 @@ type fileDiff struct {
 	changes       []changedLine
 }
 
-func (diff *fileDiff) writeSkips(out io.Writer) {
+func (diff *fileDiff) writeExceptions(out io.Writer) {
 	if len(diff.changes) == 0 {
 		return
 	}
-	oldSkips, newSkips := diff.before.skipLines(), diff.after.skipLines()
+	oldExceptions, newExceptions := diff.before.exceptionLines(), diff.after.exceptionLines()
 	printedPath := false
 	for _, change := range diff.changes {
-		skipLines := newSkips
+		exceptionLines := newExceptions
 		if change.text[0] == '-' {
-			skipLines = oldSkips
+			exceptionLines = oldExceptions
 		}
-		if !skipLines[change.number] {
+		if !exceptionLines[change.number] {
 			continue
 		}
 		if !printedPath {
@@ -92,7 +104,7 @@ func diffPath(header string) string {
 	return path[2:]
 }
 
-func reportSkips(patch io.Reader, out io.Writer) error {
+func reportExceptions(patch io.Reader, out io.Writer) error {
 	reader := bufio.NewReader(patch)
 	var diff fileDiff
 	inHunk := false
@@ -104,7 +116,7 @@ func reportSkips(patch io.Reader, out io.Writer) error {
 		line = strings.TrimSuffix(line, "\n")
 		switch {
 		case strings.HasPrefix(line, "diff --git "):
-			diff.writeSkips(out)
+			diff.writeExceptions(out)
 			diff = fileDiff{}
 			inHunk = false
 		case strings.HasPrefix(line, "@@ "):
@@ -126,7 +138,7 @@ func reportSkips(patch io.Reader, out io.Writer) error {
 			diff.changes = append(diff.changes, changedLine{line, diff.after.lines})
 		}
 		if err == io.EOF {
-			diff.writeSkips(out)
+			diff.writeExceptions(out)
 			return nil
 		}
 	}
@@ -134,7 +146,7 @@ func reportSkips(patch io.Reader, out io.Writer) error {
 
 func main() {
 	out := bufio.NewWriter(os.Stdout)
-	err := reportSkips(os.Stdin, out)
+	err := reportExceptions(os.Stdin, out)
 	if err == nil {
 		err = out.Flush()
 	}

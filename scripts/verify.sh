@@ -18,6 +18,9 @@ fi
 step go vet ./...
 go vet ./...
 
+step lint
+go tool -modfile=tools/go.mod golangci-lint run
+
 step go build -o bin/somniloq ./cmd/somniloq
 go build -o bin/somniloq ./cmd/somniloq
 

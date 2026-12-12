@@ -105,7 +105,7 @@ surfaces=$(
     changes 'OS file' "$old_os_files" "$new_os_files"
 )
 
-check_paths=(scripts/ .github/workflows/ docs/enforced-rules.md specs/ .agents/skills/)
+check_paths=(scripts/ .github/workflows/ docs/enforced-rules.md specs/ .agents/skills/ .golangci.yml tools/)
 referenced_tests=$(rule_test_paths)
 while IFS= read -r path; do
     check_paths+=("$path")
