@@ -53,7 +53,7 @@
   - `go test ./... -update` が全 package で通り、書き直しても差分が出ない。
   - flag を 1 つ足す、設定の key を 1 つ足す、schema に列を 1 つ足す。それぞれの仮の変更で、対応する golden のテストが落ちる。
 
-- [ ] JSON 出力の field と TSV の列順を golden で固定する
+- [x] JSON 出力の field と TSV の列順を golden で固定する
 
   目的は 1 件目と同じ。上のタスクの golden の helper と `-update` の flag を使うので、その後に着手する。見本は `~/Sources/ryotapoi/mdhop` の commit a3c7cd0 の `cmd/mdhop/surface_json_test.go` と `cmd/mdhop/surface_json_types_test.go`。
 

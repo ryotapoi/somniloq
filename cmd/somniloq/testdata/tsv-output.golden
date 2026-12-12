@@ -1,0 +1,3 @@
+search (detail)	ref	messageNumber	occurrenceNumber	role	timestamp	startByte	endByte	patternIndexes	matchText	lineText
+search (list)	ref	input	source	project	title	startedAt	lastAt	importedAt	members	matchedMembers	memberCount
+show	ref	messageNumber	role	timestamp	text	blocks	parentRef	rootRef

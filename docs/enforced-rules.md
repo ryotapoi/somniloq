@@ -8,6 +8,8 @@
 | schema を変えるときは revision を上げ、配布済み DB からの移行を足す | `internal/core/db_schema_test.go` の `TestOpenDB_OpensReleasedRevision2Database` |
 | CLI のフラグ名、値の有無、既定値を FlagSet から生成する | `cmd/somniloq/testdata/cli-flags.golden` と `TestCLIFlagsGolden` |
 | TOML の key と型、既定の `config init` の出力先とファイル内容を記録する | `cmd/somniloq/testdata/config.golden` と `TestConfigGolden` |
+| JSON の field 名と型、null 可否を記録し、出力元を登録する | `cmd/somniloq/testdata/json-output.golden` と `TestJSONOutputGolden` |
+| TSV のヘッダーの列順を記録し、出力元を登録する | `cmd/somniloq/testdata/tsv-output.golden` と `TestTSVOutputGolden` |
 | 新規 DB の `user_version` と schema を記録する | `internal/core/testdata/db-schema.golden` と `TestDBSchemaGolden` |
 | 全 source の REF 形式を `IdentityREF` の出力で固定する | `internal/core/testdata/ref-format.golden` と `TestREFFormatGolden` |
 | 値を取るフラグは空値を「指定なし」として扱わず拒否する | `cmd/somniloq/empty_flag_value_test.go` |

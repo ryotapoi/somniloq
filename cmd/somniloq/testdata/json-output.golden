@@ -1,0 +1,88 @@
+projects $ array
+projects $ null
+projects $[] object
+projects $[]["project"] string
+projects $[]["sessionCount"] number
+search (detail) $ object
+search (detail) $["count"] number
+search (detail) $["hasMore"] boolean
+search (detail) $["items"] array
+search (detail) $["items"] null
+search (detail) $["items"][] object
+search (detail) $["items"][]["endByte"] number
+search (detail) $["items"][]["lineText"] string
+search (detail) $["items"][]["matchText"] string
+search (detail) $["items"][]["messageNumber"] number
+search (detail) $["items"][]["occurrenceNumber"] number
+search (detail) $["items"][]["patternIndexes"] array
+search (detail) $["items"][]["patternIndexes"] null
+search (detail) $["items"][]["patternIndexes"][] number
+search (detail) $["items"][]["ref"] string
+search (detail) $["items"][]["role"] string
+search (detail) $["items"][]["startByte"] number
+search (detail) $["items"][]["timestamp"] null
+search (detail) $["items"][]["timestamp"] string
+search (detail) $["limit"] null
+search (detail) $["limit"] number
+search (detail) $["nextOffset"] null
+search (detail) $["nextOffset"] number
+search (detail) $["offset"] number
+search (detail) $["total"] number
+search (list) $ object
+search (list) $["count"] number
+search (list) $["hasMore"] boolean
+search (list) $["items"] array
+search (list) $["items"] null
+search (list) $["items"][] object
+search (list) $["items"][]["importedAt"] null
+search (list) $["items"][]["importedAt"] string
+search (list) $["items"][]["input"] null
+search (list) $["items"][]["input"] string
+search (list) $["items"][]["lastAt"] null
+search (list) $["items"][]["lastAt"] string
+search (list) $["items"][]["matchedMembers"] array
+search (list) $["items"][]["matchedMembers"] null
+search (list) $["items"][]["matchedMembers"][] string
+search (list) $["items"][]["memberCount"] number
+search (list) $["items"][]["members"] array
+search (list) $["items"][]["members"] null
+search (list) $["items"][]["members"][] string
+search (list) $["items"][]["project"] null
+search (list) $["items"][]["project"] string
+search (list) $["items"][]["ref"] string
+search (list) $["items"][]["source"] string
+search (list) $["items"][]["startedAt"] null
+search (list) $["items"][]["startedAt"] string
+search (list) $["items"][]["title"] null
+search (list) $["items"][]["title"] string
+search (list) $["limit"] null
+search (list) $["limit"] number
+search (list) $["nextOffset"] null
+search (list) $["nextOffset"] number
+search (list) $["offset"] number
+search (list) $["total"] number
+show $ object
+show $["count"] number
+show $["hasMore"] boolean
+show $["items"] array
+show $["items"] null
+show $["items"][] object
+show $["items"][]["blocks"] array
+show $["items"][]["blocks"] null
+show $["items"][]["blocks"][] string
+show $["items"][]["messageNumber"] number
+show $["items"][]["parentRef"] null
+show $["items"][]["parentRef"] string
+show $["items"][]["ref"] string
+show $["items"][]["role"] string
+show $["items"][]["rootRef"] null
+show $["items"][]["rootRef"] string
+show $["items"][]["text"] string
+show $["items"][]["timestamp"] null
+show $["items"][]["timestamp"] string
+show $["limit"] null
+show $["limit"] number
+show $["nextOffset"] null
+show $["nextOffset"] number
+show $["offset"] number
+show $["total"] number
