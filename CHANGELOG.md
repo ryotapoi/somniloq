@@ -2,6 +2,12 @@
 
 English · [日本語](CHANGELOG.ja.md)
 
+## v0.16.2 — 2026-12-13
+
+### Changed
+
+- The released binary behaves as in v0.16.1. This version changes only how the repository is checked and documented: `scripts/verify.sh` now runs a pinned golangci-lint, source-reading checks use type information, Go comment lines are capped per file, and 21 superseded decision records are removed.
+
 ## v0.16.1 — 2026-12-12
 
 ### Fixed
