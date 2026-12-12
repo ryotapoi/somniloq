@@ -18,8 +18,15 @@ var defaultConfigInputs = []tomlInput{
 	{Name: "Cursor", Source: core.SourceCursorAgent.CLIName(), Root: "~/.cursor/projects"},
 }
 
-func configInitCmd(args []string, out, errOut io.Writer) (int, error) {
+func newConfigInitFlagSet() (*flag.FlagSet, *string, *string) {
 	fs := flag.NewFlagSet("config init", flag.ContinueOnError)
+	output := fs.String("output", "", "configuration destination")
+	db := fs.String("db", "", "database path")
+	return fs, output, db
+}
+
+func configInitCmd(args []string, out, errOut io.Writer) (int, error) {
+	fs, output, db := newConfigInitFlagSet()
 	fs.SetOutput(errOut)
 	fs.Usage = func() {
 		fmt.Fprintln(errOut, `Create a TOML configuration only when both the config and database paths are absent.
@@ -34,8 +41,6 @@ Only the configuration is created; the database is not opened.
 Flags:`)
 		fs.PrintDefaults()
 	}
-	output := fs.String("output", "", "configuration destination")
-	db := fs.String("db", "", "database path")
 	// flag accepts options before positional arguments; init also accepts NAME first.
 	var flags, names []string
 	for i := 0; i < len(args); i++ {

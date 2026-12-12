@@ -1,0 +1,30 @@
+tomlConfig
+dayBoundary *string
+db string
+inputs []main.tomlInput
+projectAliases map[string][]string
+
+tomlInput
+name string
+root string
+source string
+
+config init: .somniloq/config/default.toml
+db = '~/.somniloq/default.db'
+dayBoundary = '00:00'
+
+[projectAliases]
+[[inputs]]
+name = 'Claude'
+source = 'claude-code'
+root = '~/.claude/projects'
+
+[[inputs]]
+name = 'Codex'
+source = 'codex'
+root = '~/.codex/sessions'
+
+[[inputs]]
+name = 'Cursor'
+source = 'cursor-agent'
+root = '~/.cursor/projects'

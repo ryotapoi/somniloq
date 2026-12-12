@@ -41,6 +41,13 @@ type missingReadDBError struct{ error }
 
 func (e *missingReadDBError) Unwrap() error { return e.error }
 
+func newRootFlagSet() (*flag.FlagSet, *string, *bool) {
+	fs := flag.NewFlagSet("somniloq", flag.ContinueOnError)
+	cfgValue := fs.String("config", "default", "TOML configuration name or path")
+	version := fs.Bool("version", false, "print version and exit")
+	return fs, cfgValue, version
+}
+
 func runCommand(args []string, in io.Reader, out, errOut io.Writer, isTTY bool) (code int, cmdErr error) {
 	defer func() {
 		var schemaError *core.SchemaError
@@ -49,9 +56,7 @@ func runCommand(args []string, in io.Reader, out, errOut io.Writer, isTTY bool) 
 			code = 2
 		}
 	}()
-	fs := flag.NewFlagSet("somniloq", flag.ContinueOnError)
-	cfgValue := fs.String("config", "default", "TOML configuration name or path")
-	version := fs.Bool("version", false, "print version and exit")
+	fs, cfgValue, version := newRootFlagSet()
 	fs.SetOutput(errOut)
 	fs.Usage = func() { fmt.Fprint(errOut, topLevelUsage); fs.PrintDefaults() }
 	if err := fs.Parse(args); err != nil {
@@ -200,20 +205,28 @@ func splitFlagArg(arg string) (name string, hasValue bool, ok bool) {
 	return name, hasValue, true
 }
 
-func configCommandFlagSet(command string) *flag.FlagSet {
-	switch command {
-	case "import":
+var configCommandFlagSets = map[string]func() *flag.FlagSet{
+	"import": func() *flag.FlagSet {
 		fs, _ := newImportFlagSet()
 		return fs
-	case "show":
+	},
+	"show": func() *flag.FlagSet {
 		fs, _ := newShowFlagSet()
 		return fs
-	case "search":
+	},
+	"search": func() *flag.FlagSet {
 		fs, _ := newSearchFlagSet()
 		return fs
-	case "projects":
+	},
+	"projects": func() *flag.FlagSet {
 		fs, _ := newProjectsFlagSet()
 		return fs
+	},
+}
+
+func configCommandFlagSet(command string) *flag.FlagSet {
+	if newFlagSet := configCommandFlagSets[command]; newFlagSet != nil {
+		return newFlagSet()
 	}
 	return nil
 }

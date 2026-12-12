@@ -31,7 +31,7 @@
   - `scripts/human-review.sh v0.16.0` が、v0.16.0 以降に変わった面・検査・skip を該当する節に出す。存在しない tag を渡すと非 0 で終わる。
   - Exceptions の見出しは、変更のあったファイルの path を 1 つだけ出す。見本（mdhop a3c7cd0）の awk は `diff --git` の行を `substr($0, 12)` で切っているので、`a/x b/x` のように 2 回出る。そうではなく、`+++ b/` の行から path を取る。ファイルを消した差分は `+++ /dev/null` になるので、そのときは `--- a/` の行から path を取り、消したファイルにあった skip も path の見出しの下に出す。完了条件の実行例で、見出しが path 1 つになっていることを確かめる。
 
-- [ ] golden の土台を置き、flag・設定ファイル・DB の schema・REF を golden で固定する
+- [x] golden の土台を置き、flag・設定ファイル・DB の schema・REF を golden で固定する
 
   目的は上のタスクと同じ。外から見える面を、版を切るときに差分として読める形で固定する。見本は `~/Sources/ryotapoi/mdhop` の commit a3c7cd0 の `internal/testutil/golden.go`、`*/golden_flag_test.go`、`cmd/mdhop/surface_flags_test.go`、`internal/core/index_schema_pin_test.go`。
 

@@ -6,6 +6,10 @@
 |---|---|
 | 完了前と CI で同じ共通 gate を通す | `scripts/verify.sh`。CI は同じ script だけを実行する |
 | schema を変えるときは revision を上げ、配布済み DB からの移行を足す | `internal/core/db_schema_test.go` の `TestOpenDB_OpensReleasedRevision2Database` |
+| CLI のフラグ名、値の有無、既定値を FlagSet から生成する | `cmd/somniloq/testdata/cli-flags.golden` と `TestCLIFlagsGolden` |
+| TOML の key と型、既定の `config init` の出力先とファイル内容を記録する | `cmd/somniloq/testdata/config.golden` と `TestConfigGolden` |
+| 新規 DB の `user_version` と schema を記録する | `internal/core/testdata/db-schema.golden` と `TestDBSchemaGolden` |
+| 全 source の REF 形式を `IdentityREF` の出力で固定する | `internal/core/testdata/ref-format.golden` と `TestREFFormatGolden` |
 | 値を取るフラグは空値を「指定なし」として扱わず拒否する | `cmd/somniloq/empty_flag_value_test.go` |
 | 本文に保存するのは Codex の `message`（user / assistant）と Claude Code の会話の text block だけ | `internal/core/import_body_boundary_test.go` |
 | 設定ファイルの読み取り失敗は終了 1、設定の誤りと欠落は終了 2 | `cmd/somniloq/config_toml_test.go` の `TestConfigReadFailureExitsOneAndInvalidConfigExitsTwo` |
