@@ -79,7 +79,6 @@ func TestConcurrentImportProcess(t *testing.T) {
 	input := Input{Source: SourceCursorAgent, Root: os.Getenv("SOMNILOQ_IMPORT_TEST_ROOT")}
 	if phase == "full" {
 		// Exercise the incremental cursor guard against an independent deletion.
-		// Production full imports now own deletion and rebuilding atomically.
 		id, err := db.EnsureInput(input)
 		must(t, err)
 		must(t, db.DeleteInputs([]int64{id}))

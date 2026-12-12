@@ -289,7 +289,6 @@ func TestClaudeChangedDuplicateOnlyFileRebuildsOwnerAndAdvancesCursor(t *testing
 	if session == nil {
 		t.Fatal("missing owner r")
 	}
-	// A database from before the fix has a gap from the cross-file duplicate.
 	_, err = db.db.Exec(`UPDATE messages SET number=3 WHERE input_id=? AND identity=? AND uuid='last'`, session.InputID, session.Identity)
 	must(t, err)
 

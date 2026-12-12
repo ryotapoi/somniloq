@@ -31,7 +31,7 @@ internal/core/db.go	13
 internal/core/db_invalid_timestamp_test.go	1
 internal/core/db_messages_summary.go	6
 internal/core/db_path_test.go	1
-internal/core/db_permissions_test.go	2
+internal/core/db_permissions_test.go	1
 internal/core/db_schema.go	1
 internal/core/db_schema_test.go	2
 internal/core/db_sessions_projects.go	30
@@ -41,12 +41,12 @@ internal/core/db_write_test.go	2
 internal/core/duration.go	9
 internal/core/import.go	18
 internal/core/import_claude.go	10
-internal/core/import_claude_test.go	7
+internal/core/import_claude_test.go	6
 internal/core/import_codex.go	11
 internal/core/import_codex_cycle_test.go	1
 internal/core/import_codex_group_test.go	1
 internal/core/import_commit_failure_test.go	5
-internal/core/import_concurrency_test.go	10
+internal/core/import_concurrency_test.go	9
 internal/core/import_cursor_full_test.go	3
 internal/core/import_partial_tail_test.go	4
 internal/core/import_test.go	14

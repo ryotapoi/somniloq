@@ -40,7 +40,6 @@ func TestOpenDB_FilePermissions(t *testing.T) {
 	must(t, db.Close())
 	assertDBFileMode(t, path, 0o600)
 
-	// Represent an existing database created with the old public mode.
 	must(t, os.Chmod(path, 0o644))
 	db, err = OpenDB(path)
 	must(t, err)
