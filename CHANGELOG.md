@@ -2,6 +2,16 @@
 
 English · [日本語](CHANGELOG.ja.md)
 
+## v0.16.1 — 2026-12-12
+
+### Fixed
+
+- `search --project ""` is rejected like the other flags that require a value. It previously dropped the project filter and searched every project.
+
+### Changed
+
+- The README now documents `projects --short`, `show --tail`, and `search --project` and `--day-boundary`.
+
 ## v0.16.0 — 2026-12-09
 
 ### Fixed

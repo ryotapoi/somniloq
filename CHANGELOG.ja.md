@@ -2,6 +2,16 @@
 
 [English](CHANGELOG.md) · 日本語
 
+## v0.16.1 — 2026-12-12
+
+### 修正
+
+- `search --project ""` を、値を必要とする他の flag と同じく拒否するようにした。以前は project の絞り込みが外れ、すべての project を検索していた。
+
+### 変更
+
+- README に `projects --short`、`show --tail`、`search --project` と `--day-boundary` の説明を足した。
+
 ## v0.16.0 — 2026-12-09
 
 ### 修正
