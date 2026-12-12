@@ -20,7 +20,6 @@ type readSeekCloser interface {
 // one import run. It is intentionally fixed rather than user-configurable.
 const MaxUnparsedDiagnostics = 5
 
-// LineOutcome describes how a FileHandler consumed one line.
 type LineOutcome int
 
 const (
@@ -43,7 +42,6 @@ type LineResult struct {
 	Diagnostic error
 }
 
-// ProcessResult reports the outcome of processing one file.
 type ProcessResult struct {
 	// UnparsedLines counts lines dropped as LineUnparsed during this pass.
 	UnparsedLines int

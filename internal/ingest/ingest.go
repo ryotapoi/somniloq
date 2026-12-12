@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-// Source identifies the origin of normalized session log records.
 type Source string
 
 const (
@@ -32,7 +31,6 @@ func ParseCLIName(name string) (Source, bool) {
 	return "", false
 }
 
-// ImportState records the incremental import cursor for one JSONL file.
 type ImportState struct {
 	JSONLPath   string
 	Source      Source

@@ -11,7 +11,6 @@ func buildSessionFilter(since, until string, boundary dayBoundary) (core.Session
 	return buildSessionFilterAt(time.Now().UTC(), since, until, boundary)
 }
 
-// buildSessionFilterAt resolves the time flags using the supplied current time.
 func buildSessionFilterAt(now time.Time, since, until string, boundary dayBoundary) (core.SessionFilter, error) {
 	var filter core.SessionFilter
 	if since != "" {

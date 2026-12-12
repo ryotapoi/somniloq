@@ -100,7 +100,6 @@ type searchBody struct {
 	number                        int
 }
 
-// OccurrenceSearch contains the saved bodies selected for a detailed search.
 type OccurrenceSearch struct {
 	bodies []searchBody
 }

@@ -69,7 +69,6 @@ func (Adapter) ProcessFile(newTransaction NewImportTransaction, path string, off
 	}, ingest.SourceCursorAgent, h, path, offset, importedAt)
 }
 
-// SessionIDFromPath extracts the session ID from an accepted transcript path.
 func SessionIDFromPath(path string) (string, error) {
 	sessionID, ok := transcriptSessionID(path)
 	if !ok {

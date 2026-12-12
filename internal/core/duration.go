@@ -8,7 +8,6 @@ import (
 	"time"
 )
 
-// ParseRFC3339Argument parses an RFC3339 datetime supplied as a command argument.
 func ParseRFC3339Argument(value string) (time.Time, error) {
 	t, err := time.Parse(time.RFC3339Nano, value)
 	if err != nil {

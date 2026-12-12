@@ -117,7 +117,6 @@ func RootREF(inputKey string, source Source, sessionID string) string {
 	return IdentityREF(inputKey, source, rootIdentity(sessionID))
 }
 
-// IdentityREF identifies a single source conversation in one input.
 func IdentityREF(inputKey string, source Source, identity string) string {
 	return "slq1:" + inputKey + ":" + string(source) + ":" + base64.RawURLEncoding.EncodeToString([]byte(identity))
 }

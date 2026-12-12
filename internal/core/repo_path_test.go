@@ -136,8 +136,6 @@ func TestResolveRepoPath_GitToplevel(t *testing.T) {
 	}
 }
 
-// TestResolveRepoPath_GitToplevel_PreservesTrailingSpace verifies that a
-// trailing space in a valid repository path survives Git output handling.
 func TestResolveRepoPath_GitToplevel_PreservesTrailingSpace(t *testing.T) {
 	unsetAllGitEnv(t)
 

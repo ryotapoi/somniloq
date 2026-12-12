@@ -51,7 +51,7 @@
 
   完了条件: 1.1 節の D3 のコメント（約 100 行）が消え、`comment-budget.golden` の上限が下がっている。
 
-- [ ] D4（慣習の doc comment）のコメントを消す
+- [x] D4（慣習の doc comment）のコメントを消す
 
   設計の 1.1 節。D1 と同じ理由で 1 commit。
 
