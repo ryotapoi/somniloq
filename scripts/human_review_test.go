@@ -1,0 +1,129 @@
+package scripts_test
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+)
+
+func TestHumanReview(t *testing.T) {
+	repo := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	write := func(path, text string) {
+		t.Helper()
+		path = filepath.Join(repo, path)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remove := func(path string) {
+		t.Helper()
+		if err := os.Remove(filepath.Join(repo, path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, path := range []string{"human-review.sh", "internal/skipdiff/main.go"} {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		write(filepath.Join("scripts", path), string(content))
+	}
+	scriptPath := filepath.Join(repo, "scripts", "human-review.sh")
+	if err := os.Chmod(scriptPath, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	git("init", "-q")
+	write("go.mod", "module example.com/old\n")
+	write("examples/skills/old.md", "skill\n")
+	write("docs/enforced-rules.md", "| Rule | `pkg/old_test.go`, `pkg/shared_test.go` |\n")
+	write("pkg/old_test.go", "package pkg\nvar old = 1\n")
+	write("pkg/shared_test.go", "package pkg\nvar shared = 1\n")
+	write("pkg/current_test.go", "package pkg\nvar current = 1\n")
+	write("pkg/unlisted_test.go", "package pkg\nvar unlisted = 1\n")
+	write("pkg/skips_test.go", "package pkg\n\nfunc TestSkip(t any) {\nt.Skip(\"old\")\nt.Skipper()\n}\n"+
+		"var raw = `\nt.Skip(\"raw old\")\n`\nvar quoted = \"t.Skip()\"\n// t.Skip(\"comment\")\n")
+	write("pkg/deleted file_test.go", "package pkg\n\nfunc TestDeleted(t any) {\nt.SkipNow()\n}\n")
+	write("old/platform_linux.go", "package old\n")
+	git("add", ".")
+	git("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "-qm", "baseline")
+	git("-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-qm", "previous version")
+	git("tag", "previous")
+	git("branch", "not-a-tag")
+
+	for _, args := range [][]string{nil, {"previous", "extra"}, {"missing"}, {"not-a-tag"}, {"previous~1"}} {
+		if out, err := exec.Command(scriptPath, args...).CombinedOutput(); err == nil {
+			t.Errorf("human-review %v unexpectedly succeeded:\n%s", args, out)
+		}
+	}
+	if out, err := exec.Command(scriptPath, "previous").CombinedOutput(); err != nil || len(out) != 0 {
+		t.Fatalf("unchanged report: %v\n%s", err, out)
+	}
+
+	write("go.mod", "module example.com/current\n")
+	write("fixtures/output.golden", "output\n")
+	remove("examples/skills/old.md")
+	write("examples/skills/new.md", "skill\n")
+	write("docs/enforced-rules.md", "| Rule | `pkg/shared_test.go`, `pkg/current_test.go` |\n| Other | `pkg/shared_test.go` |\n\n`pkg/unlisted_test.go`\n")
+	write("pkg/old_test.go", "package pkg\nvar old = 2\n")
+	write("pkg/shared_test.go", "package pkg\nvar shared = 2\n")
+	write("pkg/current_test.go", "package pkg\nvar current = 2\n")
+	write("pkg/unlisted_test.go", "package pkg\nvar unlisted = 2\n")
+	write("pkg/skips_test.go", "package pkg\n\nfunc TestSkip(t any) {\nt.Skipf(\"new\")\nt.SkipNow()\nt.SkipDifferent()\n}\n"+
+		"var raw = `\nt.SkipNow()\n`\nvar quoted = \"t.SkipNow()\"\n// t.SkipNow()\n")
+	remove("pkg/deleted file_test.go")
+	remove("old/platform_linux.go")
+	write("new/platform_darwin_arm64_test.go", "package new\n")
+	write("testdata/fixture.go", "package testdata\n")
+	write(".github/workflows/ci.yml", "workflow\n")
+	write(".agents/skills/review/SKILL.md", "agent skill\n")
+	write("scripts/check.sh", "check\n")
+	write("specs/check.tla", "spec\n")
+	git("add", ".agents", ".github", "examples/skills/new.md", "fixtures", "new", "scripts", "specs", "testdata")
+	write("untracked/ignored.go", "package untracked\n")
+
+	const want = `Surfaces
+A	examples/skills/new.md
+D	examples/skills/old.md
+A	fixtures/output.golden
+M	go.mod
+- package old
++ package new
+- OS file old/platform_linux.go
++ OS file new/platform_darwin_arm64_test.go
+Checks
+A	.agents/skills/review/SKILL.md
+A	.github/workflows/ci.yml
+M	docs/enforced-rules.md
+M	pkg/current_test.go
+M	pkg/old_test.go
+M	pkg/shared_test.go
+A	scripts/check.sh
+A	specs/check.tla
+Exceptions
+pkg/deleted file_test.go
+-t.SkipNow()
+pkg/skips_test.go
+-t.Skip("old")
++t.Skipf("new")
++t.SkipNow()
+`
+	out, err := exec.Command(scriptPath, "previous").CombinedOutput()
+	if err != nil || string(out) != want {
+		t.Fatalf("human-review previous: %v\ngot:\n%s\nwant:\n%s", err, out, want)
+	}
+	t.Logf("%s", out)
+}
