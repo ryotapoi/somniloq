@@ -18,9 +18,6 @@ type SessionResolution struct {
 	Diagnostics       []string
 }
 
-// ResolveSession resolves a full REF within its input and source namespace.
-// Descendants include Self in parent-first DFS order, with siblings sorted by REF.
-// Cursor sessions remain independent.
 func (d *DB) ResolveSession(ref string) (*SessionResolution, error) {
 	return d.NewSessionResolver().Resolve(ref, true)
 }

@@ -50,8 +50,6 @@ type MessageRow struct {
 	PayloadID  string
 }
 
-// GetMessages returns source body messages by canonical number, with rowid
-// as the order for sources that have no numbered stream.
 func (d *DB) GetMessages(inputID int64, source Source, sessionID string) ([]MessageRow, error) {
 	return d.GetIdentityMessages(inputID, source, rootIdentity(sessionID))
 }

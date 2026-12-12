@@ -54,7 +54,6 @@ const (
 
 func OpenDB(path string) (*DB, error) { return openDatabase(path, writeDatabase) }
 
-// OpenDBRead requires an existing supported DB and never initializes it.
 func OpenDBRead(path string) (*DB, error) { return openDatabase(path, readDatabase) }
 
 // OpenDBForImport opens a DB for differential import under the operation lock.

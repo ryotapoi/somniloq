@@ -218,7 +218,7 @@ func TestCursorFullReplacementAndSelection(t *testing.T) {
 	must(t, db.UpsertSession(claudeID, SessionMeta{Source: SourceClaudeCode, SessionID: "outside"}, "old"))
 	outside := cursorFullSnapshot(t, db, otherID)
 	outsideClaude := cursorFullSnapshot(t, db, claudeID)
-	writeCursorFullFixture(t, root, "a", "new a") // Same size must still be replaced.
+	writeCursorFullFixture(t, root, "a", "new a")
 	must(t, os.Remove(b))
 	must(t, os.Remove(d))
 	writeCursorFullFixture(t, root, "c", "new c")
@@ -272,7 +272,6 @@ func TestCursorFullReplacementAndSelection(t *testing.T) {
 	if len(messages) != 2 || messages[1].Content != "appended" || messages[1].Number != 2 || messages[1].OriginLine != 3 {
 		t.Fatalf("append identity/order: %+v", messages)
 	}
-	// An empty or absent root is a successful empty replacement.
 	must(t, os.RemoveAll(filepath.Join(root, "project")))
 	opts.Full = true
 	for i := 0; i < 2; i++ {

@@ -14,7 +14,6 @@ import (
 	"github.com/ryotapoi/somniloq/internal/ingest"
 )
 
-// Input identifies one source's canonical scan root. Name is display-only.
 type Input struct {
 	Source Source
 	Root   string

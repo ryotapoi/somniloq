@@ -21,7 +21,6 @@ func validateFormat(format string, supported ...string) error {
 }
 
 // JSON keeps stored raw timestamps and strings without TSV sanitizing.
-// Show/search emit envelopes; projects emits an array.
 
 type projectJSON struct {
 	Project      string `json:"project"`

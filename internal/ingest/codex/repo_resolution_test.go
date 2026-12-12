@@ -25,7 +25,7 @@ func TestGroupRepoResolutionLifetime(t *testing.T) {
 		paths = append(paths, path)
 	}
 	calls := 0
-	result := "/cwd" // A failed lookup's fallback is also reused within this pass.
+	result := "/cwd"
 	adapter := NewAdapter(func(cwd string) string {
 		calls++
 		if cwd == "/other" {
@@ -49,7 +49,6 @@ func TestGroupRepoResolutionLifetime(t *testing.T) {
 			}
 		}
 	}
-	// Git work must scale with distinct cwd, but must be retried next pass.
 	if calls != 4 {
 		t.Fatalf("resolution calls=%d, want one per distinct cwd per pass", calls)
 	}

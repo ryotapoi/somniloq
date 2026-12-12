@@ -10,7 +10,6 @@ import (
 	"strings"
 )
 
-// PatternMatcher preserves the caller's pattern order for occurrence indexes.
 type PatternMatcher struct{ patterns []*regexp.Regexp }
 
 func CompilePatterns(patterns []string, fixed bool) (*PatternMatcher, error) {
@@ -64,8 +63,6 @@ func newlineOffsets(text string) []int {
 	return offsets
 }
 
-// LF belongs to the preceding line; an exclusive end after LF does not include
-// the following line. A zero-width match after LF belongs to the following line.
 func matchLines(text string, newlines []int, start, end int) string {
 	first := 0
 	if before := sort.SearchInts(newlines, start) - 1; before >= 0 {

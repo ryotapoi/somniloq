@@ -165,8 +165,6 @@ func TestSearchCmd_ProjectAliasFilterPreservesRootValue(t *testing.T) {
 
 }
 
-// End-to-end: --project with an old name must list sessions stored under both
-// the old and the new repo path.
 func TestSearchList_ProjectAliasExpansion(t *testing.T) {
 	db, err := core.OpenDB(":memory:")
 	if err != nil {

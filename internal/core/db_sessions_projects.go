@@ -25,17 +25,12 @@ type SessionRow struct {
 	EndedAt         string
 	CustomTitle     string
 	MessageCount    int
-	// BodySize is the total content size in bytes (UTF-8, not runes) of the
-	// session's body messages, excluding output framing and metadata.
-	BodySize int
+	BodySize        int
 }
 
 type SessionFilter struct {
-	Since string // RFC3339 UTC string. Empty = no filter.
-	Until string // RFC3339 UTC string. Empty = no filter. Exclusive upper bound.
-	// Projects holds repo_path literal substrings; a row matches when ANY
-	// pattern matches (project aliases expand one --project value into the
-	// whole alias group). Empty = no filter.
+	Since    string
+	Until    string
 	Projects []string
 }
 
@@ -54,7 +49,6 @@ const sessionMetadataFrom = `
 // Metadata reads omit body aggregates; zero placeholders preserve the scanner.
 const sessionMetadataSelect = sessionMetadataColumns + `, 0, 0` + sessionMetadataFrom
 
-// OCTET_LENGTH counts UTF-8 bytes, and only body rows count toward size.
 const sessionRowSelect = sessionMetadataColumns + `,
  COUNT(m.uuid) FILTER (WHERE ` + ownerBodyCondition + `),
  COALESCE(SUM(OCTET_LENGTH(m.content)) FILTER (WHERE ` + ownerBodyCondition + `), 0)` + sessionMetadataFrom + `

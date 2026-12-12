@@ -299,8 +299,6 @@ func TestImportConfiguredCmd_CursorAgentRootWiring(t *testing.T) {
 	}
 }
 
-// Incomplete Claude snapshots preserve their input; errors remain non-fatal
-// to the command, appear on stderr, and produce exit code 1.
 func TestImportConfiguredCmd_ScanErrorExitsNonZero(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("permission checks do not apply to root")

@@ -940,7 +940,6 @@ func TestCodexMissingRolloutHistorySurvivesAppendUntilFull(t *testing.T) {
 			for _, name := range []string{"child-extra.jsonl", "child.jsonl"} {
 				copyCodexFixture(t, root, name)
 			}
-			// A boundary without an ordinal remains unresolved, never owner body.
 			path := filepath.Join(root, "child.jsonl")
 			data, err := os.ReadFile(path)
 			must(t, err)

@@ -235,8 +235,6 @@ func parseDayBoundary(value string) (dayBoundary, error) {
 	return dayBoundary{offset: time.Duration(hour)*time.Hour + time.Duration(minute)*time.Minute}, nil
 }
 
-// searchProjects preserves full paths from an exact alias expansion separately
-// from the ordinary basename substring conditions.
 func (c config) searchProjects(project string) core.SearchCandidates {
 	if project == "" {
 		return core.SearchCandidates{}

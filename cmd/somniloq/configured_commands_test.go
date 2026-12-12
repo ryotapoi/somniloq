@@ -81,7 +81,6 @@ func TestConfiguredCommandsKeepSameSessionAndMessageIDsSeparate(t *testing.T) {
 	if !seen[roots[0]] || !seen[roots[1]] {
 		t.Fatal(page)
 	}
-	// Selector roots use the configuration's real parent, even when it is not cwd.
 	if err := os.Remove(filepath.Join(roots[0], "project", "same-id.jsonl")); err != nil {
 		t.Fatal(err)
 	}

@@ -6,8 +6,6 @@ import (
 	"encoding/hex"
 )
 
-// SnapshotFailures counts every failed line while retaining only the first error
-// and the first five errors at or after the saved cursor.
 type SnapshotFailures struct {
 	Count       int
 	First       error
@@ -15,8 +13,6 @@ type SnapshotFailures struct {
 	start       int64
 }
 
-// NewSnapshotFailures fixes the diagnostic boundary before parsing. An edited
-// prefix reports all failures; an unterminated previous final line is retried.
 func NewSnapshotFailures(data []byte, old *ImportState) SnapshotFailures {
 	start := int64(0)
 	if old != nil && int64(len(data)) >= old.FileSize {

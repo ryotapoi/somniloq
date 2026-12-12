@@ -16,9 +16,6 @@ type ImportResult struct {
 	FilesImported int
 	FilesSkipped  int
 	FilesFailed   int
-	// UnparsedLines counts lines that could not be parsed or normalized and
-	// were dropped (broken JSON, malformed payloads). Record types a source
-	// deliberately ignores are not counted.
 	UnparsedLines int
 	// UnparsedDiagnostics holds up to five diagnostics across the import run.
 	// Each Codex input selects its first diagnostics by ascending path, then line number.

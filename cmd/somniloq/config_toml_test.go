@@ -491,7 +491,6 @@ func TestLoadConfigLiteralPathAndHomeExpansion(t *testing.T) {
 	if c.DB != filepath.Join(realHome, "missing", "history.db") || c.Inputs[0].Root != realHome || c.Inputs[1].Root != filepath.Join(realHome, "~other") || c.Inputs[2].Root != filepath.Join(realHome, "$CONFIG_ROOT") {
 		t.Fatalf("config = %+v", c)
 	}
-	// Relative config paths use cwd, while their contents use the config parent.
 	t.Chdir(home)
 	if _, err := loadConfig("./config.toml"); err != nil {
 		t.Fatal(err)

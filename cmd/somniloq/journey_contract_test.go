@@ -194,7 +194,6 @@ func TestConfiguredFixtureJourneys(t *testing.T) {
 			expected[selected] = append(expected[selected], map[string]any{"ref": selected, "messageNumber": float64(utterance.Number), "role": utterance.Role, "text": utterance.Text, "timestamp": stamp})
 		}
 	}
-	// expected.json's merged_order specifies the three-record child union.
 	expected[child] = []map[string]any{}
 	for i, text := range []string{"Child answer", "Second rollout answer", "Child follow-up"} {
 		expected[child] = append(expected[child], map[string]any{"ref": child, "messageNumber": float64(i + 1), "role": []string{"assistant", "assistant", "user"}[i], "text": text, "timestamp": "2026-10-01T00:01:00Z"})

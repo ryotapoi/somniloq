@@ -26,12 +26,6 @@ func ParseRFC3339Argument(value string) (time.Time, error) {
 	return t, nil
 }
 
-// ParseTimeRef parses a time reference that is either a relative duration
-// ("24h", "7d") or an absolute date/datetime ("2026-03-28", "2026-03-28T15:00",
-// "2026-03-28T15:00:00Z"). Dates and minute-precision datetimes are
-// interpreted in the given location; RFC3339 datetimes include their own
-// location. Returns the resolved time and whether only a date (no time
-// component) was provided.
 func ParseTimeRef(s string, now time.Time, loc *time.Location) (time.Time, bool, error) {
 	if strings.Contains(s, "-") {
 		if t, err := ParseRFC3339Argument(s); err == nil {
@@ -52,8 +46,6 @@ func ParseTimeRef(s string, now time.Time, loc *time.Location) (time.Time, bool,
 	return now.Add(-d), false, nil
 }
 
-// ParseDuration parses a duration string like "24h", "7d", "30m".
-// Supported units: m (minutes), h (hours), d (days).
 func ParseDuration(s string) (time.Duration, error) {
 	if len(s) < 2 {
 		return 0, fmt.Errorf("invalid duration: %q", s)

@@ -77,7 +77,6 @@ func TestImport_RetriesUnfinishedFinalLine(t *testing.T) {
 					t.Fatalf("unchanged partial import = %+v, want skipped", result)
 				}
 
-				// Complete the same physical line without a newline. It must be saved now.
 				write(prefix + second)
 				if result := run(); result.UnparsedLines != 0 {
 					t.Fatalf("completed line = %+v", result)
@@ -149,7 +148,6 @@ func TestImport_RetriesUnfinishedFinalLine(t *testing.T) {
 						t.Fatalf("restored metadata = %q, %q, %q", cwd, branch, version)
 					}
 				}
-				// A full replay derives the same identities from physical line numbers.
 				opts.Full = true
 				run()
 				if got := readMessages(); !reflect.DeepEqual(got, incremental) {

@@ -8,9 +8,6 @@ import (
 	"path/filepath"
 )
 
-// ScanFilesRecursive walks rootDir, visiting only descendant directories and
-// collecting only regular files allowed by allow. Descendant scan failures
-// are reported alongside files discovered from healthy siblings.
 func ScanFilesRecursive(rootDir string, allow func(path string, isDir bool) bool) ([]string, []error) {
 	var files []string
 	var errs []error

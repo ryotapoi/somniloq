@@ -173,8 +173,6 @@ func TestListSessions_ProjectFilter_SlashSpan(t *testing.T) {
 	}
 }
 
-// Multiple patterns come from project-alias expansion: a row matches when
-// ANY pattern matches (OR), not when all do.
 func TestListSessions_MultipleProjectsMatchAny(t *testing.T) {
 	db := testDB(t)
 
@@ -243,10 +241,8 @@ func TestListSessions_BodySizeCountsBytesIncludingOwnerSidechain(t *testing.T) {
 	db := testDB(t)
 
 	must(t, db.UpsertSession(testInput(t, db, SourceClaudeCode), SessionMeta{Source: SourceClaudeCode, SessionID: "s1", StartedAt: "2026-03-28T10:00:00Z"}, "2026-03-28T15:00:00Z"))
-	// "héllo" is 5 runes / 6 bytes: BodySize must count bytes, not runes.
 	must(t, db.InsertMessage(testInput(t, db, SourceClaudeCode), NormalizedMessage{Source: SourceClaudeCode, UUID: "m1", SessionID: "s1", Role: "user", Content: "héllo", Timestamp: "2026-03-28T10:00:00Z"}))
 	must(t, db.InsertMessage(testInput(t, db, SourceClaudeCode), NormalizedMessage{Source: SourceClaudeCode, UUID: "m2", SessionID: "s1", Role: "assistant", Content: "abcd", Timestamp: "2026-03-28T10:01:00Z"}))
-	// Owner sidechain content contributes to both show size and message count.
 	must(t, db.InsertMessage(testInput(t, db, SourceClaudeCode), NormalizedMessage{Source: SourceClaudeCode, UUID: "m3", SessionID: "s1", Role: "assistant", Content: "sidechain", Timestamp: "2026-03-28T10:02:00Z", IsSidechain: true}))
 
 	rows, err := db.ListSessions(SessionFilter{})

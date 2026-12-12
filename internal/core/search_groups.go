@@ -39,7 +39,7 @@ type SearchCandidates struct {
 	Inputs        []string
 	Sources       []Source
 	Projects      []string
-	ProjectPaths  []string // Literal saved repo_path alternatives to basename substrings.
+	ProjectPaths  []string
 	ImportedSince string
 }
 

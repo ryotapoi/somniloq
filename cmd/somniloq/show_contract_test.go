@@ -98,7 +98,6 @@ func TestShowOriginalFixtureContract(t *testing.T) {
 			}
 		})
 	}
-	// Multiple selectors retain the first expansion order, including overlapping descendants.
 	for _, ids := range [][]string{{`["root"]`, `["child"]`}, {`["child"]`, `["root"]`}} {
 		args := []string{"--format", "json", "--descendants"}
 		for _, id := range ids {
@@ -135,8 +134,6 @@ func TestShowOriginalFixtureContract(t *testing.T) {
 		}
 	}
 
-	// Claude root-only membership and overlapping expansion remain distinct,
-	// even when Codex and another input are selected in the same operation.
 	for _, descendants := range []bool{false, true} {
 		selected := []string{ref(core.SourceClaudeCode, `["cc-root","unresolved"]`), ref(core.SourceClaudeCode, `["cc-root","child"]`), ref(core.SourceCodex, `["child"]`), ref(core.SourceClaudeCode, `["cc-root","child"]`), ref(core.SourceClaudeCode, `["cc-root"]`)}
 		args := []string{"--format", "json"}

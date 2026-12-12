@@ -107,10 +107,6 @@ type RepoResolver func(cwd string) string
 
 // Adapter discovers one source's importable JSONL files.
 type Adapter interface {
-	// ScanFiles walks rootDir for importable JSONL files. Scan failures are
-	// non-fatal: unreadable directories are skipped and reported in errs
-	// alongside the files that could be discovered. A missing rootDir means
-	// the source is unused and yields no files and no errors.
 	ScanFiles(rootDir string) (files []string, errs []error)
 }
 

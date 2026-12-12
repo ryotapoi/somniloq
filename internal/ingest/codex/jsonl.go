@@ -128,8 +128,6 @@ func messageUUID(rolloutPath string, lineNumber int) string {
 	return "codex:" + hex.EncodeToString(sum[:])
 }
 
-// source is a union: ordinary roots use strings, while thread_spawn parent
-// evidence lives only in the explicitly nested object variant.
 func explicitParentThreadID(source json.RawMessage) (string, error) {
 	var fields map[string]json.RawMessage
 	for _, key := range []string{"subagent", "thread_spawn"} {

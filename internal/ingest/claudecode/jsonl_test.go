@@ -81,7 +81,6 @@ func TestNormalizeRecord_RequiredIDs(t *testing.T) {
 		}
 	}
 
-	// Nonempty IDs are preserved without format validation or trimming.
 	rec := &RawRecord{SessionID: " s1 ", UUID: " u1 ", Message: json.RawMessage(`{"role":"user","content":"hello"}`)}
 	normalized, _, err := NormalizeRecord(rec, "")
 	if err != nil {

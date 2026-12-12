@@ -7,9 +7,7 @@ import (
 	"strings"
 )
 
-// confirmYesNo writes prompt to out and reads one line from in. It returns true
-// only when the response (after trimming) equals "y" or "Y". EOF, empty input,
-// and any other text return false without an error.
+// confirmYesNo decides from the first input line so it can return before EOF.
 func confirmYesNo(in io.Reader, out io.Writer, prompt string) (bool, error) {
 	if _, err := fmt.Fprint(out, prompt); err != nil {
 		return false, err

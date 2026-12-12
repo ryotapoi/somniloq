@@ -103,7 +103,6 @@ func TestImport_InputIsolationAndSelectedFull(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("unselected full deleted sessions: %+v", rows)
 	}
-	// Renaming and repeating the same canonical root preserve identity and skip once.
 	alias := filepath.Join(testTempDir(t), "alias")
 	must(t, os.Symlink(roots[0], alias))
 	result, err = Import(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: roots[0], Name: "renamed"}, {Source: SourceClaudeCode, Root: alias}}})

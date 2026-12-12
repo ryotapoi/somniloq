@@ -300,7 +300,6 @@ func TestImport_FileShrink(t *testing.T) {
 		t.Errorf("shrunk file should be re-imported, got imported=%d", res.FilesImported)
 	}
 
-	// A shortened physical file replaces its previous canonical text.
 	var count int
 	if err := db.db.QueryRow("SELECT COUNT(*) FROM messages").Scan(&count); err != nil {
 		t.Fatalf("COUNT failed: %v", err)
@@ -488,9 +487,6 @@ func TestImport_IncompleteClaudeInputAllowsOtherInputs(t *testing.T) {
 }
 
 func TestImport_MetaBeforeBody_AcrossInvocations(t *testing.T) {
-	// First Import sees only meta records; the file's import_state must NOT
-	// advance, so a later Import that sees a body record can re-read the meta
-	// from offset 0 and apply the title/agent_name to the freshly created row.
 	db := testDB(t)
 	dir := testTempDir(t)
 
@@ -507,8 +503,6 @@ func TestImport_MetaBeforeBody_AcrossInvocations(t *testing.T) {
 		t.Fatalf("first Import failed: %v", err)
 	}
 
-	// import_state for a meta-only file must remain unset, so the next Import
-	// re-reads from offset 0 once the body is appended.
 	state, err := db.GetImportState(testOnlyInput(t, db), path)
 	if err != nil {
 		t.Fatalf("GetImportState failed: %v", err)
@@ -620,7 +614,6 @@ func testImportLinkedWorktreeProjects(t *testing.T, mainName, linkedName string)
 			}
 		}
 	}
-	// Discovery must use the log cwd even when the caller targets another repo.
 	t.Setenv("GIT_DIR", strings.TrimRight(string(foreignGitDir), "\r\n"))
 	t.Setenv("GIT_WORK_TREE", foreignWorktree)
 	t.Setenv("GIT_COMMON_DIR", filepath.Join(foreignRepo, ".git"))
@@ -644,7 +637,6 @@ func testImportLinkedWorktreeProjects(t *testing.T, mainName, linkedName string)
 			t.Errorf("%s repo_path = %q, want %q", session.SessionID, session.RepoPath, want)
 		}
 	}
-	// Old non-NULL identities survive unchanged differential import.
 	if _, err := db.db.Exec("UPDATE sessions SET repo_path=? WHERE session_id IN ('claude-1', 'codex-1')", foreignRepo); err != nil {
 		t.Fatal(err)
 	}
@@ -657,7 +649,6 @@ func testImportLinkedWorktreeProjects(t *testing.T, mainName, linkedName string)
 	if err != nil || len(old) != 2 {
 		t.Fatalf("old identities: %+v, %v", old, err)
 	}
-	// Existing full import rebuilds the saved identity from the surviving logs.
 	opts.Full = true
 	result, err = Import(db, opts)
 	if err != nil || result.FilesImported != 6 {

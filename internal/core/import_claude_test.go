@@ -465,7 +465,6 @@ func TestClaudeArrivalAppendIsolationAndFull(t *testing.T) {
 			t.Fatalf("isolation=%+v", m)
 		}
 	}
-	// An unchanged parent file still connects a later-arriving child.
 	writeClaude(t, root, "p/r.jsonl", claudeCall("a")+claudeResult("a", "child")+claudeCall("late")+claudeResult("late", "late"))
 	importClaudeTest(t, db, root, other)
 	writeClaude(t, root, "p/r/subagents/agent-late.jsonl", claudeBody("late", "late"))
@@ -475,11 +474,9 @@ func TestClaudeArrivalAppendIsolationAndFull(t *testing.T) {
 	if late == nil || late.ParentREF != claudeREF(root, "r") {
 		t.Fatalf("late child=%+v", late)
 	}
-	// A second physical parent supplies a competing complete chain.
 	conflict := claudeBody("sibling", "sibling")
 	call := claudeCall("b")
 	result := claudeResult("b", "child")
-	// Subagent records carry their own agentId, including tool-only records.
 	var records []map[string]any
 	for _, line := range []string{call, result} {
 		var r map[string]any
@@ -539,7 +536,6 @@ func TestClaudeArrivalAppendIsolationAndFull(t *testing.T) {
 	if !reflect.DeepEqual(old, state) || !reflect.DeepEqual(before, after) {
 		t.Fatalf("partial write state=%+v text=%+v", state, after)
 	}
-	// A later successful metadata update must not hide an earlier title failure.
 	_, err = db.db.Exec(`DROP TRIGGER fail_claude; CREATE TRIGGER fail_title BEFORE UPDATE OF custom_title ON sessions BEGIN SELECT RAISE(ABORT,'injected title failure'); END`)
 	must(t, err)
 	writeClaude(t, root, "p/r/subagents/agent-child.jsonl", child+`{"type":"custom-title","sessionId":"r","customTitle":"new title"}`+"\n"+`{"type":"agent-name","sessionId":"r","agentName":"new name"}`+"\n")
