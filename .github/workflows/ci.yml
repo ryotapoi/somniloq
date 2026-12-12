@@ -6,9 +6,17 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      base:
+        description: Commit SHA to compare with the checked-out revision
+        required: true
+        type: string
 
 permissions:
   contents: read
+
+env:
+  VERIFY_BASE: ${{ github.event_name == 'push' && github.event.before || github.event_name == 'pull_request' && github.event.pull_request.base.sha || inputs.base }}
 
 jobs:
   go:
@@ -17,6 +25,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v6
@@ -26,3 +36,35 @@ jobs:
 
       - name: Verify
         run: bash scripts/verify.sh
+
+  formal:
+    name: Formal verification
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Verify import concurrency
+        shell: bash
+        run: |
+          (
+            cd "$RUNNER_TEMP"
+            curl --fail --silent --show-error --location --output tla2tools.jar \
+              https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+            printf '%s  tla2tools.jar\n' 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88 |
+              sha256sum -c -
+            cat > tlc <<'SH'
+          #!/bin/sh
+          exec java -XX:+UseParallelGC -cp "$(dirname "$0")/tla2tools.jar" tlc2.TLC "$@"
+          SH
+            chmod +x tlc
+          )
+          TLC="$RUNNER_TEMP/tlc" bash scripts/verify-formal.sh

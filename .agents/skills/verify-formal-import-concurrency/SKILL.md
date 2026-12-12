@@ -18,26 +18,21 @@ description: 同じ操作 lock を使う Codex・Claude Code の差分 import �
 
 ## 対象のコード
 
-以下の対応を照合した Go の commit は、リポジトリのルートで次のコマンドから取得できる。件名の直後の改行まで含めて照合する。
-
-```sh
-git rev-parse --verify 'HEAD^{/^perf: stop Codex full import after the first failed owner
-}'
-```
+以下の対応は Go の commit `38a124283f6e7378318cfc54840c1c23e63b01cc` で照合した。前回の照合以降、設定と CLI の dispatch が source 一覧と runner を参照する形に変わった。Codex と Claude Code の runner、操作 lock、時刻採取、保存の順は同じ。検証対象の差分を選ぶ `VERIFY_BASE` は、各実行で指定する。
 
 差分 import の `Capture` で取得した前回の取り込み位置は、Codex では `Hash` と `Compare`、Claude Code では `Compare` の変更判定に使う。両 source の `--full` は `Capture` を省く。`Begin` 以降、DB 上の取り込み位置への操作は保存と削除に限る。対象のコードを変えるときは、対応と既知の差を見直してから検査し、照合した commit を記録する。
 
 | モデルの動作 | 照合先 |
 |---|---|
-| `Start` | `cmd/somniloq/import.go` の `importConfiguredCmd`、`internal/core/operation_lock*.go` の `LockOperation` と `lockOperationFile`、`internal/core/import.go` の `Import` と `timeNow` |
+| `Start` | `cmd/somniloq/config.go` の `loadConfig` と、その設定値を source に変換する `internal/core/types.go` の `ParseSourceCLIName`、`cmd/somniloq/main.go` の import dispatch と `openDB`、`cmd/somniloq/import.go` の `importConfiguredCmd`、`internal/core/operation_lock*.go` の `LockOperation` と `lockOperationFile`、`internal/core/import.go` の `Import`、`timeNow`、`importRunners`。入力の分離は `internal/core/input.go` の `InputKey` と `EnsureInput`。 |
 | `Report` | `importConfiguredCmd` が lock を保持したまま出力する取り込み結果と診断。返されたコマンドエラーを `cmd/somniloq/main.go` の `main` が表示するのは lock の解放後で、モデルの範囲外。 |
 | `Scan`、`Index`、`Read` | `internal/ingest/codex` の `ScanFiles`、`BuildImportIndex`、`BuildGroups` と `readRollout`、`internal/ingest/claudecode` の `ScanFiles` と `BuildSnapshots`。`Grow` は入力側の追加・追記を表す。 |
 | `Capture`、`FindMissing`、`Hash`、`Compare` | `internal/core/db_import_state.go` の `GetImportState`、`internal/core/import_codex.go` の `importCodexGroups` と `codexImportHasMissingSavedPath`、`internal/ingest/codex` の `HashFile`、`internal/core/import_claude.go` の `importClaudeSnapshots` と `claudeOwnerUnchanged` |
-| `Begin`、`Write`、`Commit`、`Rollback` | `internal/core/db.go` の `Begin`、`writeTx.Commit`、`writeTx.Rollback`。`importCodexGroups`、`replaceCodexInput`、`retainMissingCodexRecords`、`persistCodexGroup`、`importClaudeSnapshots` が `internal/core/db_write.go` の `ReplaceSession`、`upsertImportState`、`upsertSession` などを使って行う保存・削除を、commit 時にまとめて反映する。 |
+| `Begin`、`Write`、`Commit`、`Rollback` | `internal/core/db.go` の `Begin`、`writeTx.Commit`、`writeTx.Rollback`。`importCodexGroups`、`replaceCodexInput`、`retainMissingCodexRecords`、`persistCodexGroup`、`importClaudeSnapshots` が `internal/core/db_write.go` の `ReplaceSession`、`upsertImportState`、`upsertSession` などを使って行う保存・削除を、commit 時にまとめて反映する。Codex の `--full` は transaction 内で対象入力の旧データを削除した後、本文を読む。 |
 
 ## 実行
 
-リポジトリのルートで `specs/import-concurrency/check.sh` を引数なしで実行する。所要時間の目安は約 30 秒。TLC 2.19（rev `5a47802`、TLA+ 1.7.4 の配布物）を `~/.local/bin/tlc` に用意する。環境変数 `TLC` で別の起動コマンドを指定できる。
+リポジトリのルートで [検証手順](../../../docs/verification.md) に従って `VERIFY_BASE` を指定し、`scripts/verify-formal.sh` を実行する。対象の path に差分があると `specs/import-concurrency/check.sh` が実行される。差分の有無にかかわらずモデルを検査するときは `specs/import-concurrency/check.sh` を引数なしで直接実行できる。所要時間の目安は約 30 秒。TLC 2.19（rev `5a47802`、TLA+ 1.7.4 の配布物）を `~/.local/bin/tlc` に用意する。環境変数 `TLC` で別の起動コマンドを指定できる。
 
 Codex と Claude Code の両方で、通常設定と 5 通りの壊し方を検査する。通常設定では、規則違反がなく、以下の経過がログに出ることを確かめる。
 
@@ -55,7 +50,7 @@ Codex と Claude Code の両方で、通常設定と 5 通りの壊し方を検�
 | 本文を新しくするのに取り込み位置の `imported_at` を古くする | `CursorTimePreserved` |
 | 変わったファイルをスキップする | `SkipHasBody` |
 
-ログは `.tmp/import-concurrency.*/` に出る。設定ごとに状態数、探索の深さ、探索待ち 0 件を確認する。`Coverage` の違反は、到達を確かめるために TLC に出させる経過である。TLC は違反を見つけた後も探索を続ける。状態の除外条件はない。
+ログは `.tmp/import-concurrency.*/` に出る。設定ごとに状態数、探索の深さ、探索待ち 0 件を確認する。`Coverage` の違反は、到達を確かめるために TLC に出させる経過である。TLC は違反を見つけた後も探索を続ける。状態の除外条件はない。以下は `check.sh` の終了コードである。
 
 - 終了コード 0 は、通常設定と壊し方がすべて期待どおりだったことを示す。
 - 終了コード 1 は、通常設定の規則違反、必要な経過への未到達、または壊し方の検出漏れを示す。
@@ -75,4 +70,4 @@ Codex と Claude Code の両方で、通常設定と 5 通りの壊し方を検�
 - DB の書き込みは commit 時にまとめて反映され、失敗時は rollback されると仮定する。1 session の失敗は扱う。複数 session にまたがる挙動は Go のテストで確認する。Codex の全件 import が最初に失敗した owner で打ち切る挙動は `TestCodexFullReportsAllReadErrorsFromFirstFailedOwner` と `TestCodexImportDiagnosticOrderAndLimit`、差分 import の一部失敗はこのモデルの探索範囲外。
 - Codex と Claude Code は `InputKey(source, root)` が異なり、`input_id` ごとに保存される。source をまたぐ SQLite の待ち、SQLite の journal mode や OS の lock 実装そのものは扱わない。
 
-ファイルの削除・置き換え、途中で切れた行、時計の補正、メタデータや親子関係の変更、OS や SQLite のクラッシュからの復旧は調べていない。合格が示すのは、この有限モデルの範囲で規則違反がなかったこと。
+ファイルの削除・置き換え、途中で切れた行、時計の補正、メタデータや親子関係の変更、外部の Git プロセスの待ちや失敗、OS や SQLite のクラッシュからの復旧は調べていない。合格が示すのは、この有限モデルの範囲で規則違反がなかったこと。

@@ -4,8 +4,10 @@
 
 | 規則 | 強制手段 |
 |---|---|
-| 完了前と CI で同じ共通 gate を通す | `scripts/verify.sh`。CI は同じ script だけを実行する |
+| 完了前と CI で同じ基準 commit を共通 gate と形式検証に渡す | `scripts/verify.sh`、`scripts/verify-formal.sh`、`.github/workflows/ci.yml` |
 | schema を変えるときは revision を上げ、配布済み DB からの移行を足す | `internal/core/db_schema_test.go` の `TestOpenDB_OpensReleasedRevision2Database` |
+| 配布済みの revision 2 DB の fixture を変更しない | `scripts/verify-baseline.sh` と `TestVerificationBaseline` の違反 fixture |
+| 並行 import の対象 path が変わるときは、古い読み取り結果による上書きや、本文が欠けたままの全件スキップをモデルで検査する | `scripts/verify-formal.sh` と `specs/import-concurrency/check.sh` |
 | CLI のフラグ名、値の有無、既定値を FlagSet から生成する | `cmd/somniloq/testdata/cli-flags.golden` と `TestCLIFlagsGolden` |
 | CLI のコマンド集合を dispatch と `config` の下位コマンドの登録から生成する | `cmd/somniloq/testdata/commands.golden` と `TestCLICommandsGolden` |
 | TOML の key と型、既定の `config init` の出力先とファイル内容を記録する | `cmd/somniloq/testdata/config.golden` と `TestConfigGolden` |
@@ -29,5 +31,5 @@
 | Go ファイルは既定設定の goimports の整形と import の並びにする | `scripts/verify.sh` の `goimports -l` |
 | Go コードを固定版の staticcheck で検査する | `scripts/verify.sh` の `lint`、`.golangci.yml`、`internal/conventions/lint_test.go` の違反 fixture |
 | lint の抑制は該当箇所に `//nolint:<linter> // <理由>` の形で置く | `.golangci.yml` の nolintlint と `internal/conventions/lint_test.go` の `TestNolintDirectiveFormat` |
-| Go ソースのコメント行数はファイルごとの上限と一致させ、削減時は上限も下げる。表にないファイルの上限は 0 | `internal/conventions/testdata/comment-budget.golden` と `internal/conventions/comment_budget_test.go` の `TestCommentBudget`、違反 fixture |
+| Go ソースのコメント行数はファイルごとの上限と一致させ、削減時は上限も下げる。上限は基準 commit から増やさない。表にないファイルの上限は 0 | `internal/conventions/testdata/comment-budget.golden`、`TestCommentBudget`、`scripts/verify-baseline.sh` と `TestVerificationBaseline` の違反 fixture |
 | テストの skip と lint 抑制の増減を版のレビューに出す | `scripts/human-review.sh` の Exceptions、`internal/conventions/exceptions.go` の型付き skip 判定、`scripts/human_review_test.go` の違反 fixture |
