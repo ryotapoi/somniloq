@@ -13,17 +13,13 @@ import (
 	"github.com/ryotapoi/somniloq/internal/core"
 )
 
-func newShowFilterDB(t *testing.T) *core.DB {
+func newShowFilterDB(t *testing.T) *fixtureDB {
 	t.Helper()
-	db, err := core.OpenDB(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := newFixtureDB(t)
 	stamps := []string{"2026-10-01T03:59:59.999999999+09:00", "2026-10-01T04:00:00+09:00", "2026-10-02T03:59:59.999999999+09:00", "2026-10-02T04:00:00+09:00", "bad", ""}
 	for _, id := range []string{"a", "b"} {
 		input := testInputID(t, db, core.SourceCodex)
-		if err := db.UpsertSession(input, core.SessionMeta{Source: core.SourceCodex, SessionID: id, StartedAt: "2000-01-01T00:00:00Z"}, "now"); err != nil {
+		if err := db.insertSession(input, core.SessionMeta{Source: core.SourceCodex, SessionID: id, StartedAt: "2000-01-01T00:00:00Z"}, "now"); err != nil {
 			t.Fatal(err)
 		}
 		for i, stamp := range stamps {
@@ -32,7 +28,7 @@ func newShowFilterDB(t *testing.T) *core.DB {
 				role = "assistant"
 			}
 			text := fmt.Sprintf(" %s%d\r\nDetail\t\\N", id, i+1)
-			if err := db.InsertMessage(input, core.NormalizedMessage{Source: core.SourceCodex, SessionID: id, UUID: fmt.Sprintf("%s%d", id, i), Role: role, Number: i + 1, Content: text, Timestamp: stamp, Blocks: []string{text}}); err != nil {
+			if err := db.insertMessage(input, core.NormalizedMessage{Source: core.SourceCodex, SessionID: id, UUID: fmt.Sprintf("%s%d", id, i), Role: role, Number: i + 1, Content: text, Timestamp: stamp, Blocks: []string{text}}); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -100,7 +96,7 @@ func TestShowInputErrorsAndAtomicOutput(t *testing.T) {
 	ref := fixtureREF(core.SourceCodex, "a")
 	for _, flags := range [][]string{{"--messages", ":"}, {"--messages", "2:1"}, {"--messages", "0:"}, {"--messages", "1"}, {"--messages", "+1:2"}, {"--messages", "1:2:3"}, {"--messages", ""}, {"--role", "system"}, {"--role", ""}, {"--since", "24h"}, {"--since", "2026-10-01T00:00:00+24:00"}, {"--until", "2026-10-01T00:00:00.123-09:60"}, {"--since", "2026-10-01T04:00"}, {"--since", ""}, {"--day-boundary", ""}, {"--day-boundary", "24:00"}, {"--day-boundary", "00:60"}, {"--limit", "-1"}, {"--offset", "-1"}, {"--tail", "-1"}, {"--tail", "0", "--limit", "0"}, {"--tail", "0", "--offset", "0"}, {"--format", "markdown"}, {"--summary", "1"}, {"--turn", "1"}, {"--project", "p"}, {"--short"}, {"--source", "codex"}, {"--exclude-user-message-pattern", "x"}, {"--no-exclude-user-messages"}} {
 		var out, diag bytes.Buffer
-		code, err := showCmd(append([]string{ref}, flags...), func() (*core.DB, error) { t.Fatal("DB opened for invalid input"); return nil, nil }, config{}, &out, &diag)
+		code, err := showCmd(append([]string{ref}, flags...), func() (*core.ReadDB, error) { t.Fatal("DB opened for invalid input"); return nil, nil }, config{}, &out, &diag)
 		if code != 2 || out.Len() != 0 {
 			t.Fatalf("%v: %d %s", flags, code, out.String())
 		}
@@ -215,16 +211,13 @@ func TestShowMultipleSelectionPages(t *testing.T) {
 		{"filtered", []string{"--role", "assistant", "--messages", "2:3", "--tail", "1"}, 2, 1, []string{"a3"}, []string{a}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			db, err := core.OpenDB(":memory:")
-			if err != nil {
-				t.Fatal(err)
-			}
+			db := newFixtureDB(t)
 			for _, row := range []struct {
 				source core.Source
 				id     string
 			}{{core.SourceCodex, "a"}, {core.SourceCursorAgent, "b"}, {core.SourceCodex, "unselected"}} {
 				inputID := testInputID(t, db, row.source)
-				if err := db.UpsertSession(inputID, core.SessionMeta{Source: row.source, SessionID: row.id}, "now"); err != nil {
+				if err := db.insertSession(inputID, core.SessionMeta{Source: row.source, SessionID: row.id}, "now"); err != nil {
 					t.Fatal(err)
 				}
 				for _, n := range []int{3, 1, 2} {
@@ -235,7 +228,7 @@ func TestShowMultipleSelectionPages(t *testing.T) {
 					if n == 3 {
 						role = "assistant"
 					}
-					if err := db.InsertMessage(inputID, core.NormalizedMessage{
+					if err := db.insertMessage(inputID, core.NormalizedMessage{
 						Source: row.source, SessionID: row.id, UUID: row.id + fmt.Sprint(n),
 						Role: role, Content: row.id + fmt.Sprint(n), Number: n, IsSidechain: n == 2,
 					}); err != nil {

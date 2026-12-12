@@ -101,10 +101,7 @@ type OccurrenceSearch struct {
 	bodies []searchBody
 }
 
-// ReadOccurrenceSearch reads one selected conversation and confirmed descendants.
-// Resolve scope inside the same ReadSnapshot callback so relations, filters and
-// bodies use one saved database state.
-func (d *DB) ReadOccurrenceSearch(scope *SessionResolution, filter SessionFilter, candidates SearchCandidates) (OccurrenceSearch, error) {
+func (d *Snapshot) ReadOccurrenceSearch(scope *SessionResolution, filter SessionFilter, candidates SearchCandidates) (OccurrenceSearch, error) {
 	owners, err := d.searchOwners()
 	if err != nil {
 		return OccurrenceSearch{}, err

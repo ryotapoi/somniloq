@@ -13,7 +13,7 @@ import (
 
 type searchDetailJSON = page[core.SearchOccurrence]
 
-func searchDetailCmd(fs *flag.FlagSet, f searchFlags, openDB func() (*core.DB, error), cfg config, out, errOut io.Writer) (int, error) {
+func searchDetailCmd(fs *flag.FlagSet, f searchFlags, openDB func() (*core.ReadDB, error), cfg config, out, errOut io.Writer) (int, error) {
 	patterns := append([]string(nil), *f.patterns...)
 	if fs.NArg() > 0 {
 		patterns = append([]string{fs.Arg(0)}, patterns...)
@@ -47,7 +47,7 @@ func searchDetailCmd(fs *flag.FlagSet, f searchFlags, openDB func() (*core.DB, e
 	defer db.Close()
 	var search core.OccurrenceSearch
 	code := 0
-	err = db.ReadSnapshot(func(snapshot *core.DB) error {
+	err = db.ReadSnapshot(func(snapshot *core.Snapshot) error {
 		resolved, c, e := resolveSessionREF(snapshot, *f.session, errOut)
 		if c != 0 {
 			code = c

@@ -50,12 +50,8 @@ type MessageRow struct {
 	PayloadID  string
 }
 
-func (d *DB) GetMessages(inputID int64, source Source, sessionID string) ([]MessageRow, error) {
-	return d.GetIdentityMessages(inputID, source, rootIdentity(sessionID))
-}
-
-func (d *DB) GetIdentityMessages(inputID int64, source Source, identity string) ([]MessageRow, error) {
-	return d.GetSessionMessagesFiltered(SessionRow{InputID: inputID, Source: source, Identity: identity}, MessageFilter{}, nil, 0)
+func (d *DB) getIdentityMessages(inputID int64, source Source, identity string) ([]MessageRow, error) {
+	return getSessionMessagesFiltered(d.db, SessionRow{InputID: inputID, Source: source, Identity: identity}, MessageFilter{}, nil, 0)
 }
 
 type MessageFilter struct {
@@ -96,18 +92,22 @@ func messageFilterSQL(filter MessageFilter) (string, []any) {
 	return " AND " + strings.Join(clauses, " AND "), args
 }
 
-func (d *DB) CountSessionMessages(session SessionRow, filter MessageFilter) (int, error) {
+func (d *Snapshot) CountSessionMessages(session SessionRow, filter MessageFilter) (int, error) {
 	condition, filterArgs := messageFilterSQL(filter)
 	query := `SELECT count(*)` + sessionMessagesSQL + condition
 	args := append([]any{session.InputID, session.Source, session.Identity}, filterArgs...)
 	var count int
-	if err := d.execer().QueryRow(query, args...).Scan(&count); err != nil {
+	if err := d.tx.QueryRow(query, args...).Scan(&count); err != nil {
 		return 0, fmt.Errorf("count messages: %w", err)
 	}
 	return count, nil
 }
 
-func (d *DB) GetSessionMessagesFiltered(session SessionRow, filter MessageFilter, limit *int, offset int) ([]MessageRow, error) {
+func (d *Snapshot) GetSessionMessagesFiltered(session SessionRow, filter MessageFilter, limit *int, offset int) ([]MessageRow, error) {
+	return getSessionMessagesFiltered(d.tx, session, filter, limit, offset)
+}
+
+func getSessionMessagesFiltered(e execer, session SessionRow, filter MessageFilter, limit *int, offset int) ([]MessageRow, error) {
 	condition, filterArgs := messageFilterSQL(filter)
 	const payloadSQL = `SELECT uuid, role, content, timestamp, blocks_json, number, origin_path, origin_line, payload_id`
 	fromSQL := sessionMessagesSQL + condition
@@ -126,7 +126,7 @@ func (d *DB) GetSessionMessagesFiltered(session SessionRow, filter MessageFilter
 		query = payloadSQL + ` FROM messages WHERE rowid IN (SELECT rowid` +
 			fromSQL + messageOrderSQL + pageSQL + `)` + messageOrderSQL
 	}
-	rows, err := d.execer().Query(query, args...)
+	rows, err := e.Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("get messages: query: %w", err)
 	}

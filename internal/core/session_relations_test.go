@@ -13,7 +13,9 @@ import (
 func relationREF(root string, source Source, parts ...string) string {
 	return IdentityREF(InputKey(source, root), source, ingest.Identity(parts...))
 }
-func requireResolution(t *testing.T, db *DB, ref string) *SessionResolution {
+func requireResolution(t *testing.T, db interface {
+	ResolveSession(string) (*SessionResolution, error)
+}, ref string) *SessionResolution {
 	t.Helper()
 	r, err := db.ResolveSession(ref)
 	if err != nil || r == nil {
@@ -221,7 +223,7 @@ func TestSessionResolverNamespacesAndNextSnapshot(t *testing.T) {
 	must(t, err)
 	importClaudeTest(t, db, claude)
 	selected := []string{relationREF(codex, SourceCodex, "child"), claudeREF(claude, "cc-root", "unresolved"), relationREF(other, SourceCodex, "child"), claudeREF(claude, "cc-root", "child"), relationREF(codex, SourceCodex, "grandchild")}
-	must(t, db.ReadSnapshot(func(snapshot *DB) error {
+	must(t, db.ReadSnapshot(func(snapshot *Snapshot) error {
 		resolver := snapshot.NewSessionResolver()
 		for _, ref := range selected {
 			want := requireResolution(t, snapshot, ref)
@@ -241,7 +243,7 @@ func TestSessionResolverNamespacesAndNextSnapshot(t *testing.T) {
 	}))
 	copyCodexFixture(t, codex, "root.jsonl")
 	runCodexImport(t, db, codex, false)
-	must(t, db.ReadSnapshot(func(snapshot *DB) error {
+	must(t, db.ReadSnapshot(func(snapshot *Snapshot) error {
 		resolver := snapshot.NewSessionResolver()
 		got, err := resolver.Resolve(selected[0], false)
 		must(t, err)

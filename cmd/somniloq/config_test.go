@@ -56,23 +56,19 @@ func TestSearchProjects(t *testing.T) {
 	}
 }
 
-func newProjectAliasDisplayDB(t *testing.T) *core.DB {
+func newProjectAliasDisplayDB(t *testing.T) *fixtureDB {
 	t.Helper()
-	db, err := core.OpenDB(":memory:")
-	if err != nil {
-		t.Fatalf("OpenDB: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := newFixtureDB(t)
 	sessions := []core.SessionMeta{
 		{Source: core.SourceClaudeCode, SessionID: "new-1", RepoPath: "/Users/test/somniloq", StartedAt: "2026-03-29T10:00:00Z"},
 		{Source: core.SourceClaudeCode, SessionID: "old-1", RepoPath: "/Users/test/Brimday", StartedAt: "2026-03-28T10:00:00Z"},
 		{Source: core.SourceClaudeCode, SessionID: "other-1", RepoPath: "/Users/test/other", StartedAt: "2026-03-27T10:00:00Z"},
 	}
 	for _, meta := range sessions {
-		if err := db.UpsertSession(testInputID(t, db, meta.Source), meta, "2026-03-29T15:00:00Z"); err != nil {
+		if err := db.insertSession(testInputID(t, db, meta.Source), meta, "2026-03-29T15:00:00Z"); err != nil {
 			t.Fatalf("UpsertSession(%s): %v", meta.SessionID, err)
 		}
-		if err := db.InsertMessage(testInputID(t, db,
+		if err := db.insertMessage(testInputID(t, db,
 			meta.Source), core.NormalizedMessage{
 			Source:    meta.Source,
 			UUID:      meta.SessionID + "-m1",
@@ -109,16 +105,12 @@ func TestProjectsCmd_ProjectAliasDisplayAggregatesCanonical(t *testing.T) {
 }
 
 func TestProjectsCmd_ShortDoesNotAggregateUnaliasedBasenameCollisions(t *testing.T) {
-	db, err := core.OpenDB(":memory:")
-	if err != nil {
-		t.Fatalf("OpenDB: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := newFixtureDB(t)
 	for _, meta := range []core.SessionMeta{
 		{Source: core.SourceClaudeCode, SessionID: "app-a", RepoPath: "/Users/a/app", StartedAt: "2026-03-29T10:00:00Z"},
 		{Source: core.SourceClaudeCode, SessionID: "app-b", RepoPath: "/Users/b/app", StartedAt: "2026-03-28T10:00:00Z"},
 	} {
-		if err := db.UpsertSession(testInputID(t, db, meta.Source), meta, "2026-03-29T15:00:00Z"); err != nil {
+		if err := db.insertSession(testInputID(t, db, meta.Source), meta, "2026-03-29T15:00:00Z"); err != nil {
 			t.Fatalf("UpsertSession(%s): %v", meta.SessionID, err)
 		}
 	}
@@ -166,18 +158,14 @@ func TestSearchCmd_ProjectAliasFilterPreservesRootValue(t *testing.T) {
 }
 
 func TestSearchList_ProjectAliasExpansion(t *testing.T) {
-	db, err := core.OpenDB(":memory:")
-	if err != nil {
-		t.Fatalf("OpenDB: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := newFixtureDB(t)
 	sessions := []core.SessionMeta{
 		{Source: core.SourceClaudeCode, SessionID: "new-1", RepoPath: "/Users/test/somniloq", StartedAt: "2026-03-28T10:00:00Z"},
 		{Source: core.SourceClaudeCode, SessionID: "old-1", RepoPath: "/Users/test/Brimday", StartedAt: "2026-03-27T10:00:00Z"},
 		{Source: core.SourceClaudeCode, SessionID: "other-1", RepoPath: "/Users/test/other", StartedAt: "2026-03-26T10:00:00Z"},
 	}
 	for _, meta := range sessions {
-		if err := db.UpsertSession(testInputID(t, db, meta.Source), meta, "2026-03-28T15:00:00Z"); err != nil {
+		if err := db.insertSession(testInputID(t, db, meta.Source), meta, "2026-03-28T15:00:00Z"); err != nil {
 			t.Fatalf("UpsertSession(%s): %v", meta.SessionID, err)
 		}
 	}
@@ -217,12 +205,12 @@ func TestProjectAliasLiteralConditionsAcrossCommands(t *testing.T) {
 		t.Run(input, func(t *testing.T) {
 			for _, command := range []struct {
 				name string
-				run  func(*core.DB, *bytes.Buffer, *bytes.Buffer) (int, error)
+				run  func(*fixtureDB, *bytes.Buffer, *bytes.Buffer) (int, error)
 			}{
-				{"search list", func(db *core.DB, out, errOut *bytes.Buffer) (int, error) {
+				{"search list", func(db *fixtureDB, out, errOut *bytes.Buffer) (int, error) {
 					return searchCmd([]string{"--project", input}, staticDB(db), cfg, out, errOut)
 				}},
-				{"search", func(db *core.DB, out, errOut *bytes.Buffer) (int, error) {
+				{"search", func(db *fixtureDB, out, errOut *bytes.Buffer) (int, error) {
 					return searchCmd([]string{"--project", input, "literal alias hit"}, staticDB(db), cfg, out, errOut)
 				}},
 			} {
@@ -248,22 +236,19 @@ func TestProjectAliasLiteralConditionsAcrossCommands(t *testing.T) {
 	}
 }
 
-func newLiteralAliasTestDB(t *testing.T, aliases []string) *core.DB {
+func newLiteralAliasTestDB(t *testing.T, aliases []string) *fixtureDB {
 	t.Helper()
-	db, err := core.OpenDB(":memory:")
-	if err != nil {
-		t.Fatalf("OpenDB: %v", err)
-	}
+	db := newFixtureDB(t)
 	for i, name := range aliases {
 		id := fmt.Sprintf("alias-%d", i)
-		if err := db.UpsertSession(testInputID(t, db,
+		if err := db.insertSession(testInputID(t, db,
 			core.SourceClaudeCode), core.SessionMeta{
 			Source: core.SourceClaudeCode, SessionID: id,
 			RepoPath: "/Users/test/" + name, StartedAt: "2026-03-28T10:00:00Z",
 		}, "2026-03-28T15:00:00Z"); err != nil {
 			t.Fatalf("UpsertSession(%s): %v", id, err)
 		}
-		if err := db.InsertMessage(testInputID(t, db,
+		if err := db.insertMessage(testInputID(t, db,
 			core.SourceClaudeCode), core.NormalizedMessage{
 			Source: core.SourceClaudeCode, UUID: "message-" + id, SessionID: id,
 			Role: "user", Content: "literal alias hit", Timestamp: "2026-03-28T10:00:00Z",
@@ -271,7 +256,7 @@ func newLiteralAliasTestDB(t *testing.T, aliases []string) *core.DB {
 			t.Fatalf("InsertMessage(%s): %v", id, err)
 		}
 	}
-	if err := db.UpsertSession(testInputID(t, db,
+	if err := db.insertSession(testInputID(t, db,
 		core.SourceClaudeCode), core.SessionMeta{
 		Source: core.SourceClaudeCode, SessionID: "false-positive",
 		RepoPath: "/Users/test/newXrateX100anything", StartedAt: "2026-03-28T10:00:00Z",
@@ -289,9 +274,10 @@ func TestFullPathAliasDisplayAndSearch(t *testing.T) {
 			if filepath.IsAbs(canonical) {
 				newPath = canonical
 			}
-			makeDB := func() *core.DB {
+			makeDB := func() *fixtureDB {
 				db := newProjectAliasDisplayDB(t)
-				if err := db.UpsertSession(testInputID(t, db, core.SourceClaudeCode), core.SessionMeta{Source: core.SourceClaudeCode, SessionID: "new-1", RepoPath: newPath, StartedAt: "2026-03-29T10:00:00Z"}, "2026-03-29T15:00:00Z"); err != nil {
+				if err := db.exec(`UPDATE sessions SET repo_path=? WHERE input_id=? AND identity=?`,
+					newPath, testInputID(t, db, core.SourceClaudeCode), fixtureIdentity("new-1")); err != nil {
 					t.Fatal(err)
 				}
 				return db

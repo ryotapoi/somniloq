@@ -63,10 +63,6 @@ func TestTSVColumnsMatchJSONFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "history.db")
-	db, err := core.OpenDB(path)
-	if err != nil {
-		t.Fatal(err)
-	}
 	r, err := importTestLogs(path, core.ImportOptions{Inputs: []core.Input{
 		{Source: core.SourceCodex, Root: filepath.Join(base, "codex/input-a")},
 		{Source: core.SourceClaudeCode, Root: filepath.Join(base, "claude-code/input-a")},
@@ -76,11 +72,8 @@ func TestTSVColumnsMatchJSONFields(t *testing.T) {
 	if err != nil || len(r.Errors) > 0 {
 		t.Fatalf("import %v %+v", err, r)
 	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	open := func() (*core.DB, error) { return core.OpenDBRead(path) }
-	run := func(command func([]string, func() (*core.DB, error), config, *bytes.Buffer, *bytes.Buffer) (int, error), args ...string) []byte {
+	open := readTestDB(path)
+	run := func(command func([]string, func() (*core.ReadDB, error), config, *bytes.Buffer, *bytes.Buffer) (int, error), args ...string) []byte {
 		t.Helper()
 		var out, errOut bytes.Buffer
 		if code, err := command(args, open, config{}, &out, &errOut); code != 0 || err != nil {
@@ -88,10 +81,10 @@ func TestTSVColumnsMatchJSONFields(t *testing.T) {
 		}
 		return out.Bytes()
 	}
-	search := func(args []string, open func() (*core.DB, error), cfg config, out, errOut *bytes.Buffer) (int, error) {
+	search := func(args []string, open func() (*core.ReadDB, error), cfg config, out, errOut *bytes.Buffer) (int, error) {
 		return searchCmd(args, open, cfg, out, errOut)
 	}
-	show := func(args []string, open func() (*core.DB, error), cfg config, out, errOut *bytes.Buffer) (int, error) {
+	show := func(args []string, open func() (*core.ReadDB, error), cfg config, out, errOut *bytes.Buffer) (int, error) {
 		return showCmd(args, open, cfg, out, errOut)
 	}
 
@@ -104,7 +97,7 @@ func TestTSVColumnsMatchJSONFields(t *testing.T) {
 		members = append(members, group.Members...)
 	}
 	cases := map[string]struct {
-		command func([]string, func() (*core.DB, error), config, *bytes.Buffer, *bytes.Buffer) (int, error)
+		command func([]string, func() (*core.ReadDB, error), config, *bytes.Buffer, *bytes.Buffer) (int, error)
 		args    []string
 	}{
 		"search list":   {search, nil},

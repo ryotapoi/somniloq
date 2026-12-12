@@ -12,7 +12,7 @@ import (
 func readTestOccurrenceSearch(t *testing.T, db *DB, ref string, filter SessionFilter) OccurrenceSearch {
 	t.Helper()
 	var search OccurrenceSearch
-	must(t, db.ReadSnapshot(func(snapshot *DB) error {
+	must(t, db.ReadSnapshot(func(snapshot *Snapshot) error {
 		scope := requireResolution(t, snapshot, ref)
 		var err error
 		search, err = snapshot.ReadOccurrenceSearch(scope, filter, SearchCandidates{})

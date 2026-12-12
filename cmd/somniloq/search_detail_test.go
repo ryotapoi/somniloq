@@ -20,17 +20,13 @@ func TestSearchDetailFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := filepath.Join(base, "codex/input-a")
-	open := func() (*core.DB, error) {
+	open := func() (*core.ReadDB, error) {
 		dbPath := filepath.Join(t.TempDir(), "history.db")
-		db, e := core.OpenDB(dbPath)
-		if e != nil {
-			return nil, e
-		}
 		r, e := importTestLogs(dbPath, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceCodex, Root: root}, {Source: core.SourceCodex, Root: filepath.Join(base, "codex/input-b")}, {Source: core.SourceCursorAgent, Root: filepath.Join(base, "cursor-agent/input-a")}}})
 		if e != nil || len(r.Errors) > 0 {
 			t.Fatalf("import %v %+v", e, r)
 		}
-		return db, nil
+		return core.OpenDBRead(dbPath)
 	}
 	data, err := os.ReadFile(filepath.Join(base, "../v0.14.0-query/expected.json"))
 	if err != nil {
@@ -187,7 +183,12 @@ func TestSearchDetailFixture(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	sessions, e := db.ListSessions(core.SessionFilter{})
+	var sessions []core.SessionRow
+	e = db.ReadSnapshot(func(snapshot *core.Snapshot) error {
+		var err error
+		sessions, err = snapshot.ListSessions(core.SessionFilter{})
+		return err
+	})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -223,7 +224,7 @@ func newInt(v int) *int { return &v }
 func TestSearchDetailValidationBeforeDB(t *testing.T) {
 	for _, args := range [][]string{{"--session", "bad"}, {"--session", "bad", ""}, {"--session", "bad", "(?=foo)"}, {"--session", "bad", "--limit", "-1", "foo"}, {"--session", "bad", "--offset", "-1", "foo"}} {
 		var out, diag bytes.Buffer
-		code, e := searchCmd(args, func() (*core.DB, error) { t.Fatal("DB opened"); return nil, nil }, config{}, &out, &diag)
+		code, e := searchCmd(args, func() (*core.ReadDB, error) { t.Fatal("DB opened"); return nil, nil }, config{}, &out, &diag)
 		if code != 2 || e == nil || out.Len() != 0 {
 			t.Fatalf("%v: %d %v %q", args, code, e, out.String())
 		}

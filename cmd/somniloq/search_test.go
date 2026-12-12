@@ -15,34 +15,21 @@ import (
 )
 
 func TestSearchListPages(t *testing.T) {
-	open := func() (*core.DB, error) {
-		db, err := core.OpenDB(":memory:")
-		if err != nil {
-			return nil, err
-		}
-		input := testInputID(t, db, core.SourceCodex)
-		for i := 0; i < 25; i++ {
-			id := fmt.Sprintf("s-%02d", i)
-			if err = db.UpsertSession(input, core.SessionMeta{Source: core.SourceCodex, SessionID: id, RepoPath: "/parent/app", StartedAt: "1999-01-01T00:00:00Z"}, "2026-10-05T00:00:00Z"); err != nil {
-				t.Fatal(err)
-			}
-			if err = db.InsertMessage(input, core.NormalizedMessage{Source: core.SourceCodex, SessionID: id, UUID: id, Role: "user", Content: "needle", Timestamp: fmt.Sprintf("2026-10-01T00:%02d:00Z", i)}); err != nil {
-				t.Fatal(err)
-			}
-		}
-		tx, err := db.Begin()
-		if err != nil {
+	db := newFixtureDB(t)
+	input := testInputID(t, db, core.SourceCodex)
+	for i := 0; i < 25; i++ {
+		id := fmt.Sprintf("s-%02d", i)
+		if err := db.insertSession(input, core.SessionMeta{Source: core.SourceCodex, SessionID: id, RepoPath: "/parent/app", StartedAt: "1999-01-01T00:00:00Z"}, "2026-10-05T00:00:00Z"); err != nil {
 			t.Fatal(err)
 		}
-		defer tx.Rollback()
-		if _, err := tx.Exec(`UPDATE sessions SET custom_title = ? WHERE input_id = ?`, "title\t\\\n", input); err != nil {
+		if err := db.insertMessage(input, core.NormalizedMessage{Source: core.SourceCodex, SessionID: id, UUID: id, Role: "user", Content: "needle", Timestamp: fmt.Sprintf("2026-10-01T00:%02d:00Z", i)}); err != nil {
 			t.Fatal(err)
 		}
-		if err := tx.Commit(); err != nil {
-			t.Fatal(err)
-		}
-		return db, nil
 	}
+	if err := db.exec(`UPDATE sessions SET custom_title = ? WHERE input_id = ?`, "title\t\\\n", input); err != nil {
+		t.Fatal(err)
+	}
+	open := staticDB(db)
 	for _, c := range []struct {
 		name                 string
 		flags                []string
@@ -140,7 +127,7 @@ func TestSearchListPages(t *testing.T) {
 func TestSearchListValidationBeforeDB(t *testing.T) {
 	for _, args := range [][]string{{""}, {"(?=foo)"}, {"--limit", "-1"}, {"--offset", "-1"}, {"--format", "xml"}, {"--source", "all"}, {"--source", "claude_code"}, {"--input", ""}, {"--day-boundary", "25:00"}, {"--day-boundary", "00:60"}, {"--since", "bad"}, {"--since", "2026-10-01T00:00:00-24:00"}, {"--until", "2026-10-01T00:00:00+09:60"}, {"--imported-since", "2026-10-01T00:00:00.123+24:00"}, {"--all", "-e", ""}, {"one", "two"}, {"--unknown"}, {"--time-mode", "bad"}, {"--time-mode", "active"}, {"--time-mode", ""}, {"--since", ""}, {"--until", ""}, {"--day-boundary", ""}, {"--imported-since", ""}, {"--since", "7d"}, {"--since", "2026-10-01T12:00"}, {"--imported-since", "2026-10-01"}, {"--imported-since", "bad"}, {"--since", "2026-10-02", "--until", "2026-10-01"}, {"--since", "2026-10-01T00:00:00Z", "--until", "2026-10-01T00:00:00Z"}, {"--session", "REF", "--time-mode", "last", "--since", "2026-10-01", "needle"}} {
 		var out, diag bytes.Buffer
-		code, err := searchCmd(args, func() (*core.DB, error) { t.Fatal("DB opened", args); return nil, nil }, config{}, &out, &diag)
+		code, err := searchCmd(args, func() (*core.ReadDB, error) { t.Fatal("DB opened", args); return nil, nil }, config{}, &out, &diag)
 		if code != 2 || out.Len() != 0 {
 			t.Fatal(args, code, out.String())
 		}
@@ -202,16 +189,11 @@ func TestSearchInputPathIsRelativeToConfigDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	dbPath := filepath.Join(t.TempDir(), "history.db")
-	db, err := core.OpenDB(dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
 	if r, err := importTestLogs(dbPath, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceCodex, Root: root}}}); err != nil || len(r.Errors) > 0 {
 		t.Fatalf("import %v %+v", err, r)
 	}
 	var out, errOut bytes.Buffer
-	code, err := searchCmd([]string{"--input", "logs", "--format", "json"}, staticDB(db), config{Path: filepath.Join(dir, "config.toml")}, &out, &errOut)
+	code, err := searchCmd([]string{"--input", "logs", "--format", "json"}, readTestDB(dbPath), config{Path: filepath.Join(dir, "config.toml")}, &out, &errOut)
 	if code != 0 || err != nil {
 		t.Fatalf("code=%d err=%v stderr=%s", code, err, errOut.String())
 	}

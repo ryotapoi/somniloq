@@ -7,7 +7,7 @@ import (
 )
 
 func (d *DB) GetImportState(inputID int64, jsonlPath string) (*ImportState, error) {
-	return getImportState(d.execer(), inputID, jsonlPath)
+	return getImportState(d.db, inputID, jsonlPath)
 }
 
 func getImportState(e execer, inputID int64, jsonlPath string) (*ImportState, error) {

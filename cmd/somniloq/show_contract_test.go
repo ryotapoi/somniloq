@@ -19,22 +19,17 @@ func TestShowOriginalFixtureContract(t *testing.T) {
 	}
 	roots := map[core.Source]string{core.SourceCodex: filepath.Join(base, "codex/input-a"), core.SourceClaudeCode: filepath.Join(base, "claude-code/input-a"), core.SourceCursorAgent: filepath.Join(base, "cursor-agent/input-a")}
 	other := filepath.Join(base, "codex/input-b")
-	open := func() (*core.DB, error) {
+	open := func() (*core.ReadDB, error) {
 		dbPath := filepath.Join(t.TempDir(), "history.db")
-		db, err := core.OpenDB(dbPath)
-		if err != nil {
-			return nil, err
-		}
 		inputs := []core.Input{{Source: core.SourceCodex, Root: other}}
 		for src, root := range roots {
 			inputs = append(inputs, core.Input{Source: src, Root: root})
 		}
 		result, err := importTestLogs(dbPath, core.ImportOptions{Inputs: inputs})
 		if err != nil || len(result.Errors) > 0 {
-			db.Close()
 			t.Fatalf("import: %v %+v", err, result)
 		}
-		return db, nil
+		return core.OpenDBRead(dbPath)
 	}
 	ref := func(src core.Source, identity string) string {
 		return core.IdentityREF(core.InputKey(src, roots[src]), src, identity)
@@ -220,7 +215,7 @@ func TestShowJSONRaw(t *testing.T) {
 func TestShowDescendantsValidation(t *testing.T) {
 	for _, args := range [][]string{{"--descendants"}, {"--descendants", "--since", "24h"}, {"--descendants", "--until", "24h", fixtureREF(core.SourceCodex, "root")}} {
 		var out, diag bytes.Buffer
-		code, err := showCmd(args, func() (*core.DB, error) { t.Fatal("DB opened"); return nil, nil }, config{}, &out, &diag)
+		code, err := showCmd(args, func() (*core.ReadDB, error) { t.Fatal("DB opened"); return nil, nil }, config{}, &out, &diag)
 		if code != 2 || err == nil || out.Len() != 0 {
 			t.Fatalf("%v: %d %v %s", args, code, err, out.String())
 		}
@@ -228,17 +223,14 @@ func TestShowDescendantsValidation(t *testing.T) {
 }
 
 func TestShowMissingParentRawOrder(t *testing.T) {
-	db, err := core.OpenDB(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := newFixtureDB(t)
 	input := testInputID(t, db, core.SourceCodex)
-	if err := db.UpsertSession(input, core.SessionMeta{Source: core.SourceCodex, SessionID: "orphan", ParentIdentity: `["missing"]`}, "now"); err != nil {
+	if err := db.insertSession(input, core.SessionMeta{Source: core.SourceCodex, SessionID: "orphan", ParentIdentity: `["missing"]`}, "now"); err != nil {
 		t.Fatal(err)
 	}
 	times := []string{"2026-10-03T00:00:00Z", "bad-time", "", "2026-10-01T00:00:00Z"}
 	for i, stamp := range times {
-		if err := db.InsertMessage(input, core.NormalizedMessage{Source: core.SourceCodex, SessionID: "orphan", UUID: stamp + "id", Role: "assistant", Content: "  <tag>\nraw\t ", Timestamp: stamp, Number: i + 1, Blocks: []string{}}); err != nil {
+		if err := db.insertMessage(input, core.NormalizedMessage{Source: core.SourceCodex, SessionID: "orphan", UUID: stamp + "id", Role: "assistant", Content: "  <tag>\nraw\t ", Timestamp: stamp, Number: i + 1, Blocks: []string{}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -265,7 +257,7 @@ func TestShowMissingParentRawOrder(t *testing.T) {
 
 func TestShowDescendantsInvalidBoolean(t *testing.T) {
 	var out, diag bytes.Buffer
-	code, err := showCmd([]string{"--descendants=invalid"}, func() (*core.DB, error) { t.Fatal("DB opened"); return nil, nil }, config{}, &out, &diag)
+	code, err := showCmd([]string{"--descendants=invalid"}, func() (*core.ReadDB, error) { t.Fatal("DB opened"); return nil, nil }, config{}, &out, &diag)
 	if code != 2 || err != nil || out.Len() != 0 || !strings.Contains(diag.String(), "descendants") {
 		t.Fatalf("%d %v %s", code, err, diag.String())
 	}

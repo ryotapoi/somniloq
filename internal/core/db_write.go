@@ -71,10 +71,6 @@ func (t importTx) Rollback() error {
 	return t.tx.Rollback()
 }
 
-func (d *DB) UpsertSession(inputID int64, meta SessionMeta, importedAt string) error {
-	return upsertSession(d.execer(), inputID, meta, importedAt, false)
-}
-
 func upsertSession(e execer, inputID int64, meta SessionMeta, importedAt string, allowCyclicParents bool) error {
 	identity := meta.Identity
 	if identity == "" {
@@ -133,10 +129,6 @@ func upsertSession(e execer, inputID int64, meta SessionMeta, importedAt string,
 	return err
 }
 
-func (d *DB) InsertMessage(inputID int64, msg NormalizedMessage) error {
-	return insertMessage(d.execer(), inputID, msg)
-}
-
 func insertMessage(e execer, inputID int64, msg NormalizedMessage) error {
 	identity := msg.Identity
 	if identity == "" {
@@ -164,10 +156,6 @@ func insertMessage(e execer, inputID int64, msg NormalizedMessage) error {
 	return err
 }
 
-func (d *DB) UpsertImportState(inputID int64, state ImportState) error {
-	return upsertImportState(d.execer(), inputID, state)
-}
-
 func upsertImportState(e execer, inputID int64, state ImportState) error {
 	_, err := e.Exec(`
 		INSERT INTO import_state (input_id, jsonl_path, source, file_size, last_offset, imported_at, content_hash)
@@ -181,24 +169,6 @@ func upsertImportState(e execer, inputID int64, state ImportState) error {
 		inputID, state.JSONLPath, string(state.Source), state.FileSize, state.LastOffset, state.ImportedAt, state.ContentHash,
 	)
 	return err
-}
-
-// DeleteInputs rebuilds only the selected inputs, retaining their stable IDs.
-func (d *DB) DeleteInputs(inputIDs []int64) error {
-	if len(inputIDs) == 0 {
-		return nil
-	}
-	tx, err := d.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for _, inputID := range inputIDs {
-		if err := deleteInputData(tx, inputID); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
 }
 
 func deleteInputData(tx *writeTx, inputID int64) error {

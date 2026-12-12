@@ -118,8 +118,8 @@ func (c SearchCandidates) accepts(s searchOwner) bool {
 	return true
 }
 
-func (d *DB) searchOwners() ([]searchOwner, error) {
-	rows, err := d.execer().Query(`SELECT s.input_id,i.input_key,s.source,s.identity,s.session_id,s.parent_identity,s.root_identity,i.root,s.repo_path,s.custom_title,s.imported_at FROM sessions s JOIN inputs i ON i.id=s.input_id
+func (d *Snapshot) searchOwners() ([]searchOwner, error) {
+	rows, err := d.tx.Query(`SELECT s.input_id,i.input_key,s.source,s.identity,s.session_id,s.parent_identity,s.root_identity,i.root,s.repo_path,s.custom_title,s.imported_at FROM sessions s JOIN inputs i ON i.id=s.input_id
 `)
 	if err != nil {
 		return nil, err
@@ -159,7 +159,7 @@ func updateKnownTime(current **string, raw string, latest bool) {
 	*current = &value
 }
 
-func (d *DB) readOwnerTimes(owners []*searchOwner) error {
+func (d *Snapshot) readOwnerTimes(owners []*searchOwner) error {
 	type ownerKey struct {
 		InputID  int64  `json:"inputID"`
 		Source   Source `json:"source"`
@@ -173,7 +173,7 @@ func (d *DB) readOwnerTimes(owners []*searchOwner) error {
 	if err != nil {
 		return err
 	}
-	rows, err := d.execer().Query(`SELECT member.key,m.timestamp
+	rows, err := d.tx.Query(`SELECT member.key,m.timestamp
 		FROM json_each(?) member CROSS JOIN messages m
 		  ON m.input_id=json_extract(member.value,'$.inputID')
 		  AND m.source=json_extract(member.value,'$.source')
@@ -218,7 +218,7 @@ func (s searchOwner) candidate(groupKey string) searchCandidate {
 	}
 }
 
-func (d *DB) activeCandidateRefs(candidates []searchCandidate, filter SessionFilter) (map[string]bool, error) {
+func (d *Snapshot) activeCandidateRefs(candidates []searchCandidate, filter SessionFilter) (map[string]bool, error) {
 	encoded, err := json.Marshal(candidates)
 	if err != nil {
 		return nil, err
@@ -228,7 +228,7 @@ func (d *DB) activeCandidateRefs(candidates []searchCandidate, filter SessionFil
 	q := searchCandidateOwnersCTE + `
  SELECT c.input_key,c.source,c.identity FROM candidates c
  WHERE EXISTS (SELECT 1 FROM messages m WHERE ` + strings.Join(conditions, " AND ") + `)`
-	rows, err := d.execer().Query(q, append([]any{string(encoded)}, args...)...)
+	rows, err := d.tx.Query(q, append([]any{string(encoded)}, args...)...)
 	if err != nil {
 		return nil, fmt.Errorf("active candidates: %w", err)
 	}
@@ -245,7 +245,7 @@ func (d *DB) activeCandidateRefs(candidates []searchCandidate, filter SessionFil
 	return active, rows.Err()
 }
 
-func (d *DB) queryCandidateBodies(candidates []searchCandidate, filter SessionFilter, columns, orderBy string) (*sql.Rows, error) {
+func (d *Snapshot) queryCandidateBodies(candidates []searchCandidate, filter SessionFilter, columns, orderBy string) (*sql.Rows, error) {
 	encoded, err := json.Marshal(candidates)
 	if err != nil {
 		return nil, err
@@ -262,16 +262,14 @@ func (d *DB) queryCandidateBodies(candidates []searchCandidate, filter SessionFi
 	if orderBy != "" {
 		q += " ORDER BY " + orderBy
 	}
-	rows, err := d.execer().Query(q, args...)
+	rows, err := d.tx.Query(q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("candidate bodies: %w", err)
 	}
 	return rows, nil
 }
 
-// SearchGroups returns the complete filtered group set. The caller pages only
-// after this read, within the same ReadSnapshot used for all related data.
-func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, matcher *PatternMatcher, all bool, mode SearchTimeMode) ([]SearchGroup, error) {
+func (d *Snapshot) SearchGroups(candidates SearchCandidates, filter SessionFilter, matcher *PatternMatcher, all bool, mode SearchTimeMode) ([]SearchGroup, error) {
 	if !mode.valid() {
 		return nil, fmt.Errorf("invalid search time mode %q", mode)
 	}
@@ -395,7 +393,7 @@ func (d *DB) SearchGroups(candidates SearchCandidates, filter SessionFilter, mat
 	return result, nil
 }
 
-func (d *DB) matchCandidateBodies(candidates []searchCandidate, filter SessionFilter, matcher *PatternMatcher, all bool) (map[string]bool, error) {
+func (d *Snapshot) matchCandidateBodies(candidates []searchCandidate, filter SessionFilter, matcher *PatternMatcher, all bool) (map[string]bool, error) {
 	rows, err := d.queryCandidateBodies(candidates, filter, "c.owner_index,m.content", "")
 	if err != nil {
 		return nil, err

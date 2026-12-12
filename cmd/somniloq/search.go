@@ -114,7 +114,7 @@ func searchCandidateFilter(f searchFlags, cfg config) (core.SearchCandidates, er
 
 type searchGroupJSON = page[core.SearchGroup]
 
-func searchCmd(args []string, openDB func() (*core.DB, error), cfg config, out, errOut io.Writer) (int, error) {
+func searchCmd(args []string, openDB func() (*core.ReadDB, error), cfg config, out, errOut io.Writer) (int, error) {
 	fs, f := newSearchFlagSet()
 	setUsage(fs, "Search saved work groups or all matches in a selected conversation", searchUsageLine, searchHelpDetails)
 	if code, ok := parseFlags(fs, errOut, args); !ok {
@@ -167,7 +167,7 @@ func searchCmd(args []string, openDB func() (*core.DB, error), cfg config, out, 
 	}
 	defer db.Close()
 	var items []core.SearchGroup
-	err = db.ReadSnapshot(func(snapshot *core.DB) error {
+	err = db.ReadSnapshot(func(snapshot *core.Snapshot) error {
 		var e error
 		items, e = snapshot.SearchGroups(candidates, filter, matcher, *f.all, mode)
 		return e

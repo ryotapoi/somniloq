@@ -46,15 +46,15 @@ func TestDatabaseLiteralSpecialCharacterPaths(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(dir, "sessions.db")); !os.IsNotExist(err) {
 				t.Fatalf("shortened file exists: %v", err)
 			}
-			db, err = OpenDBRead(path)
+			reader, err := OpenDBRead(path)
 			must(t, err)
-			defer db.Close()
+			defer reader.Close()
 			var content string
-			must(t, db.db.QueryRow("SELECT content FROM messages").Scan(&content))
+			must(t, reader.conn.QueryRow("SELECT content FROM messages").Scan(&content))
 			if content != "saved content" {
 				t.Fatalf("content = %q", content)
 			}
-			if _, err := db.db.Exec("DELETE FROM messages"); err == nil {
+			if _, err := reader.conn.Exec("DELETE FROM messages"); err == nil {
 				t.Fatal("read-only DB accepted write")
 			}
 		})
@@ -98,15 +98,15 @@ func TestDatabaseSymlinkParentPathIdentity(t *testing.T) {
 				if _, err := os.Stat(filepath.Join(lexical, name)); !os.IsNotExist(err) {
 					t.Fatalf("lexically cleaned path exists: %v", err)
 				}
-				db, err = OpenDBRead(path)
+				reader, err := OpenDBRead(path)
 				must(t, err)
-				defer db.Close()
+				defer reader.Close()
 				var content string
-				must(t, db.db.QueryRow("SELECT content FROM messages").Scan(&content))
+				must(t, reader.conn.QueryRow("SELECT content FROM messages").Scan(&content))
 				if content != "physical content" {
 					t.Fatalf("read content = %q", content)
 				}
-				if _, err := db.db.Exec("DELETE FROM messages"); err == nil {
+				if _, err := reader.conn.Exec("DELETE FROM messages"); err == nil {
 					t.Fatal("read-only DB accepted write")
 				}
 			})

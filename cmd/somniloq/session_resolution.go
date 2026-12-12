@@ -8,7 +8,7 @@ import (
 	"github.com/ryotapoi/somniloq/internal/core"
 )
 
-func resolveSessionREF(db *core.DB, ref string, diagnostics io.Writer) (*core.SessionResolution, int, error) {
+func resolveSessionREF(db *core.Snapshot, ref string, diagnostics io.Writer) (*core.SessionResolution, int, error) {
 	resolved, err := db.ResolveSession(ref)
 	if err != nil {
 		var refError *core.REFError

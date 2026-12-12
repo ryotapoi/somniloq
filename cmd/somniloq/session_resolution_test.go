@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,17 +15,13 @@ import (
 	"github.com/ryotapoi/somniloq/internal/core"
 )
 
-func newCrossSourceSessionTestDB(t *testing.T) *core.DB {
+func newCrossSourceSessionTestDB(t *testing.T) *fixtureDB {
 	t.Helper()
 
-	db, err := core.OpenDB(":memory:")
-	if err != nil {
-		t.Fatalf("OpenDB: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := newFixtureDB(t)
 
 	for _, source := range []core.Source{core.SourceClaudeCode, core.SourceCodex} {
-		if err := db.UpsertSession(testInputID(t, db,
+		if err := db.insertSession(testInputID(t, db,
 			source), core.SessionMeta{
 			Source:    source,
 			SessionID: "same-id",
@@ -39,17 +37,27 @@ func newCrossSourceSessionTestDB(t *testing.T) *core.DB {
 }
 
 func TestResolveSessionREFAcceptsCrossSourceRefs(t *testing.T) {
-	db := newCrossSourceSessionTestDB(t)
-	for _, source := range []core.Source{core.SourceClaudeCode, core.SourceCodex} {
-		ref := testRootREF(source, "same-id")
-		resolved, code, err := resolveSessionREF(db, ref, nil)
-		if code != 0 || err != nil || resolved == nil || resolved.Self.REF != ref {
-			t.Fatalf("resolve: %d %v", code, err)
-		}
+	db, err := staticDB(newCrossSourceSessionTestDB(t))()
+	if err != nil {
+		t.Fatal(err)
 	}
-	_, code, err := resolveSessionREF(db, fixtureREF(core.SourceCodex, "absent"), nil)
-	if code != 2 || err == nil {
-		t.Fatalf("missing REF: %d %v", code, err)
+	defer db.Close()
+	err = db.ReadSnapshot(func(snapshot *core.Snapshot) error {
+		for _, source := range []core.Source{core.SourceClaudeCode, core.SourceCodex} {
+			ref := testRootREF(source, "same-id")
+			resolved, code, err := resolveSessionREF(snapshot, ref, nil)
+			if code != 0 || err != nil || resolved == nil || resolved.Self.REF != ref {
+				t.Fatalf("resolve: %d %v", code, err)
+			}
+		}
+		_, code, err := resolveSessionREF(snapshot, fixtureREF(core.SourceCodex, "absent"), nil)
+		if code != 2 || err == nil {
+			t.Fatalf("missing REF: %d %v", code, err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -69,18 +77,13 @@ func TestSearchSessionFixtureAndOwnShow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	open := func() (*core.DB, error) {
+	open := func() (*core.ReadDB, error) {
 		dbPath := filepath.Join(t.TempDir(), "history.db")
-		db, err := core.OpenDB(dbPath)
-		if err != nil {
-			return nil, err
-		}
 		result, err := importTestLogs(dbPath, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceClaudeCode, Root: root}}})
 		if err != nil || len(result.Errors) > 0 {
-			db.Close()
 			t.Fatalf("import: %+v %v", result, err)
 		}
-		return db, nil
+		return core.OpenDBRead(dbPath)
 	}
 	child := core.IdentityREF(core.InputKey(core.SourceClaudeCode, root), core.SourceClaudeCode, `["cc-root","child"]`)
 	grand := core.IdentityREF(core.InputKey(core.SourceClaudeCode, root), core.SourceClaudeCode, `["cc-root","grandchild"]`)
@@ -111,12 +114,22 @@ func TestSearchSessionFixtureAndOwnShow(t *testing.T) {
 }
 
 func TestResolveSessionREFReadFailure(t *testing.T) {
-	db := newCrossSourceSessionTestDB(t)
+	db, err := staticDB(newCrossSourceSessionTestDB(t))()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var finished *core.Snapshot
+	if err := db.ReadSnapshot(func(snapshot *core.Snapshot) error {
+		finished = snapshot
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	ref := testRootREF(core.SourceCodex, "same-id")
-	db.Close()
 	var diagnostics bytes.Buffer
-	resolved, code, err := resolveSessionREF(db, ref, &diagnostics)
-	if resolved != nil || code != 1 || err == nil || diagnostics.Len() != 0 {
+	resolved, code, err := resolveSessionREF(finished, ref, &diagnostics)
+	if resolved != nil || code != 1 || !errors.Is(err, sql.ErrTxDone) || diagnostics.Len() != 0 {
 		t.Fatalf("read failure: %+v %d %v %q", resolved, code, err, diagnostics.String())
 	}
 }
@@ -133,11 +146,6 @@ func TestSearchSessionCyclicDiagnosticsOnce(t *testing.T) {
 		}
 	}
 	dbPath := filepath.Join(t.TempDir(), "history.db")
-	db, err := core.OpenDB(dbPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
 	result, err := importTestLogs(dbPath, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceCodex, Root: root}}})
 	if err != nil || len(result.Errors) != 0 {
 		t.Fatalf("import: %+v %v", result, err)
@@ -147,7 +155,7 @@ func TestSearchSessionCyclicDiagnosticsOnce(t *testing.T) {
 	diagnostics := []string{"unconfirmed cyclic parent: " + a, "unconfirmed cyclic parent: " + b}
 	sort.Strings(diagnostics)
 	var out, errOut bytes.Buffer
-	code, err := searchCmd([]string{"--session", a, "--format", "json", "needle"}, staticDB(db), config{}, &out, &errOut)
+	code, err := searchCmd([]string{"--session", a, "--format", "json", "needle"}, readTestDB(dbPath), config{}, &out, &errOut)
 	if code != 0 || err != nil || errOut.String() != strings.Join(diagnostics, "\n")+"\n" {
 		t.Fatalf("search: %d %v diagnostics %q", code, err, errOut.String())
 	}

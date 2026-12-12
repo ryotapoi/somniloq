@@ -9,6 +9,8 @@
 | 配布済みの revision 2 DB の fixture を変更しない | `scripts/verify-baseline.sh` と `TestVerificationBaseline` の違反 fixture |
 | 並行 import の対象 path が変わるときは、古い読み取り結果による上書きや、本文が欠けたままの全件スキップをモデルで検査する | `scripts/verify-formal.sh` と `specs/import-concurrency/check.sh` |
 | import は正規化した DB の操作 lock を DB を開く前に取得し、結果と診断の出力が終わるまで保持する。解放後も lock ファイルを残す | `OperationLock.OpenImportDB` と `ImportDB`、`TestImportDBRequiresActiveOperationLock`、`TestImportOperationLockBeforeOpenAcrossProcesses`、`TestOperationLockSharesCanonicalAliases` |
+| 読み取り専用 DB は書き込めない。検索・一覧と関連する関係解決、件数、本文取得は同じ読み取り transaction を使う | `ReadDB` と `Snapshot` の method set、`TestSearchGroupsSnapshotConsistentWithWriter`、`TestResolveSessionREFReadFailure` |
+| 検索の total とページは同じ読み取り結果から求め、詳細の出現箇所の照合と出力は transaction を閉じた後に行う | `searchCmd` の `paginate`、`searchDetailCmd` の `OccurrenceSearch.Match`、`TestSearchListPages`、`TestSearchDetailFixture`、`TestOccurrenceSearchKeepsReadBodiesAndDescendantsAfterImport` |
 | Cursor Agent の取り込み位置は保存と同じ書き込み snapshot で照合する | `TestImportConcurrentDeletion` |
 | 同じ import の書き込みは一度だけ取得した取り込み時刻を使う。Claude Code の title と agent name は本文と同じ transaction で保存する | `importWriter` と `importTx`、`TestImportUsesSingleTimestamp`、`TestClaudeBodyFailureRollsBackTitleAndAgentName` |
 | Claude Code と Codex の repository 解決と cache は一回の準備に閉じ、書き込み transaction の外で使う | `writeClaudeSnapshot`、`writeCodexOwner`、`replaceCodexInput` の引数の型、`TestImportResolvesRepositoryBeforeWrite`、`TestBuildSnapshotsReusesRepositoryPerCWDWithinPass`、`TestGroupRepoResolutionLifetime` |

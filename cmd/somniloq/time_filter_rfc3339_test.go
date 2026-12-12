@@ -19,13 +19,10 @@ const (
 	laterOffset   = "2026-03-28T19:00:37.1235+09:00"
 )
 
-func newRFC3339FilterDB(t *testing.T, timestamp string) *core.DB {
+func newRFC3339FilterDB(t *testing.T, timestamp string) *fixtureDB {
 	t.Helper()
-	db, err := core.OpenDB(":memory:")
-	if err != nil {
-		t.Fatalf("OpenDB: %v", err)
-	}
-	if err := db.UpsertSession(testInputID(t, db,
+	db := newFixtureDB(t)
+	if err := db.insertSession(testInputID(t, db,
 		core.SourceClaudeCode), core.SessionMeta{
 		Source:    core.SourceClaudeCode,
 		SessionID: "rfc3339-session",
@@ -34,7 +31,7 @@ func newRFC3339FilterDB(t *testing.T, timestamp string) *core.DB {
 	}, timestamp); err != nil {
 		t.Fatalf("UpsertSession: %v", err)
 	}
-	if err := db.InsertMessage(testInputID(t, db,
+	if err := db.insertMessage(testInputID(t, db,
 		core.SourceClaudeCode), core.NormalizedMessage{
 		Source:    core.SourceClaudeCode,
 		UUID:      "rfc3339-message",
@@ -241,7 +238,7 @@ func TestTimeFilterUTCYearRange(t *testing.T) {
 
 	for _, command := range []struct {
 		name       string
-		run        func([]string, func() (*core.DB, error), config, io.Writer, io.Writer) (int, error)
+		run        func([]string, func() (*core.ReadDB, error), config, io.Writer, io.Writer) (int, error)
 		args       []string
 		inputError int
 	}{
@@ -257,7 +254,7 @@ func TestTimeFilterUTCYearRange(t *testing.T) {
 				t.Run(test.name, func(t *testing.T) {
 					time.Local = test.zone
 					var out, diag bytes.Buffer
-					open := func() (*core.DB, error) { return newRFC3339FilterDB(t, rfc3339UTC), nil }
+					open := func() (*core.ReadDB, error) { return staticDB(newRFC3339FilterDB(t, rfc3339UTC))() }
 					args := slices.Concat(test.args, command.args)
 					code, err := command.run(args, open, config{}, &out, &diag)
 					if test.wantError {
@@ -305,7 +302,6 @@ func TestRFC3339ShowAndImportedSinceBoundaries(t *testing.T) {
 			for _, flag := range []string{"--since", "--until", "--imported-since"} {
 				var out, diag bytes.Buffer
 				db := newRFC3339FilterDB(t, rfc3339UTC)
-				t.Cleanup(func() { db.Close() })
 				args := []string{flag, value}
 				var code int
 				var err error

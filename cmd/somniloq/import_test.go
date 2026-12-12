@@ -141,7 +141,7 @@ func TestImportConfiguredCmd_FullConfirmation(t *testing.T) {
 					t.Errorf("Close DB: %v", err)
 				}
 			}()
-			oldSession, err := db.GetSession(importedInputID(t, db, core.SourceClaudeCode, projectsDir), core.SourceClaudeCode, "old")
+			oldSession, err := readFixtureSession(dbPath, importedInputID(t, db, core.SourceClaudeCode, projectsDir), core.SourceClaudeCode, "old")
 			if err != nil {
 				t.Fatalf("GetSession(old): %v", err)
 			}
@@ -149,7 +149,7 @@ func TestImportConfiguredCmd_FullConfirmation(t *testing.T) {
 			if (oldSession != nil) != wantOldPresent {
 				t.Errorf("old session = %v, want present = %t", oldSession, wantOldPresent)
 			}
-			oldMessages, err := db.GetMessages(importedInputID(t, db, core.SourceClaudeCode, projectsDir), core.SourceClaudeCode, "old")
+			oldMessages, err := readFixtureMessages(dbPath, importedInputID(t, db, core.SourceClaudeCode, projectsDir), core.SourceClaudeCode, "old")
 			if err != nil {
 				t.Fatalf("GetMessages(old): %v", err)
 			}
@@ -160,7 +160,7 @@ func TestImportConfiguredCmd_FullConfirmation(t *testing.T) {
 			if len(oldMessages) != wantOld {
 				t.Errorf("old messages = %v, want %d", oldMessages, wantOld)
 			}
-			keptMessages, err := db.GetMessages(importedInputID(t, db, core.SourceClaudeCode, projectsDir), core.SourceClaudeCode, "kept")
+			keptMessages, err := readFixtureMessages(dbPath, importedInputID(t, db, core.SourceClaudeCode, projectsDir), core.SourceClaudeCode, "kept")
 			if err != nil {
 				t.Fatalf("GetMessages(kept): %v", err)
 			}
@@ -360,11 +360,11 @@ func TestImportConfiguredCmd_FullRootFileAndMissingRoot(t *testing.T) {
 				}
 				defer db.Close()
 				id := importedInputID(t, db, fixture.source, root)
-				session, err := db.GetSession(id, fixture.source, fixture.sessionID)
+				session, err := readFixtureSession(dbPath, id, fixture.source, fixture.sessionID)
 				if err != nil {
 					t.Fatal(err)
 				}
-				messages, err := db.GetMessages(id, fixture.source, fixture.sessionID)
+				messages, err := readFixtureMessages(dbPath, id, fixture.source, fixture.sessionID)
 				if err != nil {
 					t.Fatal(err)
 				}

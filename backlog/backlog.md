@@ -36,7 +36,7 @@
   - `scripts/verify-formal.sh` が通る。
   - superseded の ADR 0003・0025・0026 が消えている。
 
-- [ ] DB の入口を読み取り・snapshot・書き込みの型に分ける
+- [x] DB の入口を読み取り・snapshot・書き込みの型に分ける
 
   設計の 4.1 の段 4（案 2）。
 

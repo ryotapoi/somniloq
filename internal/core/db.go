@@ -33,8 +33,15 @@ func init() {
 }
 
 type DB struct {
-	db     *sql.DB
-	readTx *sql.Tx
+	db *sql.DB
+}
+
+type ReadDB struct {
+	conn *sql.DB
+}
+
+type Snapshot struct {
+	tx *sql.Tx
 }
 
 // execer abstracts *sql.DB and *sql.Tx for shared query methods.
@@ -54,9 +61,23 @@ const (
 
 func OpenDB(path string) (*DB, error) { return openDatabase(path, writeDatabase) }
 
-func OpenDBRead(path string) (*DB, error) { return openDatabase(path, readDatabase) }
+func OpenDBRead(path string) (*ReadDB, error) {
+	conn, err := openConnection(path, readDatabase)
+	if err != nil {
+		return nil, err
+	}
+	return &ReadDB{conn: conn}, nil
+}
 
 func openDatabase(path string, mode databaseMode) (*DB, error) {
+	conn, err := openConnection(path, mode)
+	if err != nil {
+		return nil, err
+	}
+	return &DB{db: conn}, nil
+}
+
+func openConnection(path string, mode databaseMode) (*sql.DB, error) {
 	readOnly := mode == readDatabase
 	dsn := path
 	if readOnly {
@@ -100,20 +121,19 @@ func openDatabase(path string, mode databaseMode) (*DB, error) {
 	}
 	// Each SQLite :memory: connection is a separate database. Keep schema checks and queries on one connection.
 	db.SetMaxOpenConns(1)
-	opened := &DB{db: db}
-	if err := opened.prepareSchema(path, mode); err != nil {
+	if err := prepareSchema(db, path, mode); err != nil {
 		db.Close()
 		return nil, err
 	}
-	return opened, nil
+	return db, nil
 }
 
-func (d *DB) prepareSchema(path string, mode databaseMode) error {
+func prepareSchema(db *sql.DB, path string, mode databaseMode) error {
 	const historyUpgradeHint = "run somniloq import with the same --config value before using this database"
 	var revision int
-	err := d.ReadSnapshot(func(snapshot *DB) error {
+	err := readSnapshot(db, func(snapshot *Snapshot) error {
 		var err error
-		revision, err = inspectSchema(snapshot.execer())
+		revision, err = inspectSchema(snapshot.tx)
 		return err
 	})
 	if err != nil || revision == currentRevision {
@@ -128,7 +148,7 @@ func (d *DB) prepareSchema(path string, mode databaseMode) error {
 		}
 	}
 
-	tx, err := d.Begin()
+	tx, err := (&DB{db: db}).Begin()
 	if err != nil {
 		return err
 	}
@@ -210,21 +230,21 @@ func (t *writeTx) Rollback() error {
 	return t.finish(t.Tx.Rollback())
 }
 
-func (d *DB) execer() execer {
-	if d.readTx != nil {
-		return d.readTx
-	}
-	return d.db
+func (d *ReadDB) Close() error {
+	return d.conn.Close()
 }
 
-// ReadSnapshot runs related reads against one saved database state.
-func (d *DB) ReadSnapshot(read func(*DB) error) error {
-	tx, err := d.db.Begin()
+func (d *ReadDB) ReadSnapshot(read func(*Snapshot) error) error {
+	return readSnapshot(d.conn, read)
+}
+
+func readSnapshot(db *sql.DB, read func(*Snapshot) error) error {
+	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := read(&DB{db: d.db, readTx: tx}); err != nil {
+	if err := read(&Snapshot{tx: tx}); err != nil {
 		return err
 	}
 	return tx.Commit()

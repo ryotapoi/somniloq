@@ -109,7 +109,7 @@ func runCommand(args []string, in io.Reader, out, errOut io.Writer, isTTY bool) 
 			return 2, err
 		}
 	}
-	openReadDB := func() (*core.DB, error) {
+	openReadDB := func() (*core.ReadDB, error) {
 		db, err := core.OpenDBRead(cfg.DB)
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, &missingReadDBError{err}
@@ -201,7 +201,7 @@ func splitFlagArg(arg string) (name string, hasValue bool, ok bool) {
 
 type commandContext struct {
 	config      config
-	openReadDB  func() (*core.DB, error)
+	openReadDB  func() (*core.ReadDB, error)
 	in          io.Reader
 	out, errOut io.Writer
 	isTTY       bool

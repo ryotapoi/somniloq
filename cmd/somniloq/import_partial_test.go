@@ -128,7 +128,7 @@ func testCodexOwnerRolloutRecovery(t *testing.T, metadata, originalA, brokenA st
 			t.Fatal(err)
 		}
 		defer db.Close()
-		messages, err := db.GetMessages(importedInputID(t, db, core.SourceCodex, root), core.SourceCodex, "owner")
+		messages, err := readFixtureMessages(cfg.DB, importedInputID(t, db, core.SourceCodex, root), core.SourceCodex, "owner")
 		if err != nil {
 			t.Fatal(err)
 		}

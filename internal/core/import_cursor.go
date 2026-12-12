@@ -26,7 +26,7 @@ func importCursorFiles(writer importWriter, inputID int64, rootDir string, adapt
 	files, scanErrs := adapter.ScanFiles(rootDir)
 	transcripts, pathErrs := collectCursorTranscripts(files)
 	result := &ImportResult{FilesScanned: len(files), Errors: append(scanErrs, pathErrs...)}
-	conflicts, err := transcripts.checkConflicts(writer.db.execer(), inputID, false)
+	conflicts, err := transcripts.checkConflicts(writer.db.db, inputID, false)
 	if err != nil {
 		result.FilesFailed = len(files)
 		result.Errors = append(result.Errors, err)

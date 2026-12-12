@@ -13,7 +13,7 @@ import (
 )
 
 func TestSubcommandHelpIsSelfContained(t *testing.T) {
-	openDB := func() (*core.DB, error) {
+	openDB := func() (*core.ReadDB, error) {
 		return nil, errors.New("openDB must not be called for --help")
 	}
 

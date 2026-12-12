@@ -13,7 +13,7 @@ import (
 )
 
 func TestEveryFlagIsDocumentedInHelpAndBothREADMEs(t *testing.T) {
-	openDB := func() (*core.DB, error) { return nil, errors.New("help must not open the database") }
+	openDB := func() (*core.ReadDB, error) { return nil, errors.New("help must not open the database") }
 	help := map[string]func(*bytes.Buffer) (int, error){
 		"import": func(errOut *bytes.Buffer) (int, error) {
 			return importConfiguredCmd([]string{"--help"}, openImportDB, config{}, strings.NewReader(""), &bytes.Buffer{}, errOut, false)

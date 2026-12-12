@@ -29,9 +29,9 @@ func TestOpenDB_OpensReleasedRevision2Database(t *testing.T) {
 		t.Fatalf("revision = %d, want %d", revision, currentRevision)
 	}
 	must(t, db.Close())
-	db, err = OpenDBRead(path)
+	reader, err := OpenDBRead(path)
 	must(t, err)
-	must(t, db.Close())
+	must(t, reader.Close())
 }
 
 func TestOpenDB_ReopenPreservesSchemaAndMessageRows(t *testing.T) {

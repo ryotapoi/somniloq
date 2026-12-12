@@ -11,9 +11,9 @@ import (
 	"github.com/ryotapoi/somniloq/internal/core"
 )
 
-func testInputID(t *testing.T, db *core.DB, source core.Source) int64 {
+func testInputID(t *testing.T, db *fixtureDB, source core.Source) int64 {
 	t.Helper()
-	id, err := db.EnsureInput(core.Input{Source: source, Root: testInputRoot(source)})
+	id, err := db.writer.EnsureInput(core.Input{Source: source, Root: testInputRoot(source)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,11 +30,15 @@ func testRootREF(source core.Source, sessionID string) string {
 
 func fixtureREF(source core.Source, id string) string {
 	key := sha256.Sum256([]byte(string(source) + "\x00/test/" + string(source)))
+	return fmt.Sprintf("slq1:%x:%s:%s", key, source, base64.RawURLEncoding.EncodeToString([]byte(fixtureIdentity(id))))
+}
+
+func fixtureIdentity(id string) string {
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	_ = enc.Encode([]string{id})
-	return fmt.Sprintf("slq1:%x:%s:%s", key, source, base64.RawURLEncoding.EncodeToString(bytes.TrimSuffix(buf.Bytes(), []byte("\n"))))
+	return string(bytes.TrimSuffix(buf.Bytes(), []byte("\n")))
 }
 
 func canonicalTestPath(t *testing.T, path string) string {

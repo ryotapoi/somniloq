@@ -22,14 +22,10 @@ func TestProjectOutput_ControlCharacters(t *testing.T) {
 	for _, short := range []bool{false, true} {
 		for _, format := range []string{"tsv", "json"} {
 			t.Run(fmt.Sprintf("short=%v/%s", short, format), func(t *testing.T) {
-				db, err := core.OpenDB(":memory:")
-				if err != nil {
-					t.Fatal(err)
-				}
-				t.Cleanup(func() { db.Close() })
+				db := newFixtureDB(t)
 				paths := []string{"/repos/old-one", "/repos/old-two", rawPath, collisionPath, "/repos/normal"}
 				for i, path := range paths {
-					if err := db.UpsertSession(testInputID(t, db,
+					if err := db.insertSession(testInputID(t, db,
 						core.SourceClaudeCode), core.SessionMeta{
 						Source: core.SourceClaudeCode, SessionID: fmt.Sprintf("session-%d", i),
 						RepoPath: path, StartedAt: "2026-03-29T10:00:00Z",

@@ -169,7 +169,7 @@ func sessionFilterConditions(filter SessionFilter, column timestampColumn) (cond
 	return conditions, args
 }
 
-func (d *DB) ListSessions(filter SessionFilter) ([]SessionRow, error) {
+func (d *Snapshot) ListSessions(filter SessionFilter) ([]SessionRow, error) {
 	query := sessionRowSelect
 
 	conditions, args := sessionFilterConditions(filter, sessionStartedAtColumn)
@@ -179,7 +179,7 @@ func (d *DB) ListSessions(filter SessionFilter) ([]SessionRow, error) {
 
 	query += " GROUP BY s.input_id, s.source, s.identity ORDER BY rfc3339_utc_nanos(s.started_at) DESC"
 
-	rows, err := d.execer().Query(query, args...)
+	rows, err := d.tx.Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list sessions: query: %w", err)
 	}
@@ -194,7 +194,7 @@ type ProjectRow struct {
 // ListProjects deliberately ignores filter.Projects and returns raw repo_path
 // groups. The CLI applies project-alias display normalization and merges rows
 // that collapse to the same canonical display name.
-func (d *DB) ListProjects(filter SessionFilter) ([]ProjectRow, error) {
+func (d *Snapshot) ListProjects(filter SessionFilter) ([]ProjectRow, error) {
 	query := `SELECT COALESCE(MIN(s.repo_path), ''), COUNT(*)
 	FROM sessions s`
 
@@ -205,7 +205,7 @@ func (d *DB) ListProjects(filter SessionFilter) ([]ProjectRow, error) {
 
 	query += " GROUP BY COALESCE(s.repo_path, '') ORDER BY MAX(rfc3339_utc_nanos(s.started_at)) DESC"
 
-	rows, err := d.execer().Query(query, args...)
+	rows, err := d.tx.Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list projects: query: %w", err)
 	}
@@ -225,8 +225,8 @@ func (d *DB) ListProjects(filter SessionFilter) ([]ProjectRow, error) {
 	return result, nil
 }
 
-func (d *DB) GetSession(inputID int64, source Source, sessionID string) (*SessionRow, error) {
-	row := d.execer().QueryRow(sessionRowSelect+`
+func (d *Snapshot) GetSession(inputID int64, source Source, sessionID string) (*SessionRow, error) {
+	row := d.tx.QueryRow(sessionRowSelect+`
 		WHERE s.input_id = ? AND s.source = ? AND s.identity = ?
 		GROUP BY s.input_id, s.source, s.identity`,
 		inputID, string(source), rootIdentity(sessionID),
@@ -241,16 +241,16 @@ func (d *DB) GetSession(inputID int64, source Source, sessionID string) (*Sessio
 	return &r, nil
 }
 
-func (d *DB) LookupSessionREF(ref string) (*SessionRow, error) {
+func (d *Snapshot) LookupSessionREF(ref string) (*SessionRow, error) {
 	return d.lookupSessionREF(ref, sessionRowSelect)
 }
 
-func (d *DB) lookupSessionREF(ref, sessionSelect string) (*SessionRow, error) {
+func (d *Snapshot) lookupSessionREF(ref, sessionSelect string) (*SessionRow, error) {
 	key, source, id, err := parseREF(ref)
 	if err != nil {
 		return nil, err
 	}
-	row := d.execer().QueryRow(sessionSelect+` WHERE i.input_key=? AND s.source=? AND s.identity=? GROUP BY s.input_id,s.source,s.identity`, key, source, id)
+	row := d.tx.QueryRow(sessionSelect+` WHERE i.input_key=? AND s.source=? AND s.identity=? GROUP BY s.input_id,s.source,s.identity`, key, source, id)
 	r, err := scanSessionRow(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

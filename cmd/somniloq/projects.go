@@ -34,7 +34,7 @@ Examples:
 
 // projectsCmd runs the projects subcommand without calling os.Exit, so it can
 // be tested directly.
-func projectsCmd(args []string, openDB func() (*core.DB, error), cfg config, out, errOut io.Writer) (int, error) {
+func projectsCmd(args []string, openDB func() (*core.ReadDB, error), cfg config, out, errOut io.Writer) (int, error) {
 	fs, flags := newProjectsFlagSet()
 	setUsage(fs, "List projects", "somniloq projects [--config NAME_OR_PATH] [flags]", projectsHelpDetails)
 	if code, ok := parseFlags(fs, errOut, args); !ok {
@@ -69,7 +69,12 @@ func projectsCmd(args []string, openDB func() (*core.DB, error), cfg config, out
 	}
 	defer db.Close()
 
-	rows, err := db.ListProjects(filter)
+	var rows []core.ProjectRow
+	err = db.ReadSnapshot(func(snapshot *core.Snapshot) error {
+		var err error
+		rows, err = snapshot.ListProjects(filter)
+		return err
+	})
 	if err != nil {
 		return 1, err
 	}

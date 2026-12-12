@@ -28,7 +28,7 @@ description: 同じ操作 lock を使う Codex・Claude Code の差分 import �
 | `Report` | `importConfiguredCmd` が lock を保持したまま出力する取り込み結果と診断。返されたコマンドエラーを `cmd/somniloq/main.go` の `main` が表示するのは lock の解放後で、モデルの範囲外。 |
 | `Scan`、`Index`、`Read` | `internal/ingest/codex` の `ScanFiles`、`BuildImportIndex`、`ImportPass.BuildGroups` と `readRollout`、`internal/ingest/claudecode` の `ScanFiles` と `BuildSnapshots`。`Grow` は入力側の追加・追記を表す。 |
 | `Capture`、`FindMissing`、`Hash`、`Compare` | `internal/core/db_import_state.go` の `GetImportState`、`internal/core/import_codex.go` の `importCodexGroups` と `codexImportHasMissingSavedPath`、`internal/ingest/codex` の `HashFile`、`internal/core/import_claude.go` の `importClaudeSnapshots` と `claudeOwnerUnchanged` |
-| `Begin`、`Write`、`Commit`、`Rollback` | `internal/core/db_write.go` の `importWriter.begin` と `internal/core/db.go` の `writeTx.Commit`、`writeTx.Rollback`。`writeCodexOwner`、`replaceCodexInput`、`writeClaudeSnapshot` が行う保存・削除を commit 時にまとめて反映する。Codex の `--full` は `prepareCodexInput` で書き込み前に各 rollout の prefix を確定する。`replaceCodexInput` は対象入力の旧データを削除し、`PreparedOwner.Replay` で確定済みの長さと hash を照合して本文を復元する。追記だけを扱うモデルでは replay は `Read` で確定した版を使うため、`Write` にまとめる。 |
+| `Begin`、`Write`、`Commit`、`Rollback` | `internal/core/db_write.go` の `importWriter.begin` と `internal/core/db.go` の書き込み型 `DB` の `Begin`、`writeTx.Commit`、`writeTx.Rollback`。`writeCodexOwner`、`replaceCodexInput`、`writeClaudeSnapshot` が行う保存・削除を commit 時にまとめて反映する。Codex の `--full` は `prepareCodexInput` で書き込み前に各 rollout の prefix を確定する。`replaceCodexInput` は対象入力の旧データを削除し、`PreparedOwner.Replay` で確定済みの長さと hash を照合して本文を復元する。追記だけを扱うモデルでは replay は `Read` で確定した版を使うため、`Write` にまとめる。 |
 
 ## 実行
 

@@ -8,7 +8,7 @@ import (
 )
 
 func TestUsageErrorsKeepExactStderr(t *testing.T) {
-	openDB := func() (*core.DB, error) {
+	openDB := func() (*core.ReadDB, error) {
 		t.Fatal("openDB must not be called for invalid arguments")
 		return nil, nil
 	}

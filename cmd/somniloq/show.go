@@ -31,7 +31,7 @@ Examples:
 
 ` + dailyMessagesHelpExample
 
-func showCmd(args []string, openDB func() (*core.DB, error), cfg config, out, errOut io.Writer) (int, error) {
+func showCmd(args []string, openDB func() (*core.ReadDB, error), cfg config, out, errOut io.Writer) (int, error) {
 	fs, f := newShowFlagSet()
 	setUsage(fs, "Show original messages", showUsageLine, showHelpDetails)
 	fs.SetOutput(errOut)
@@ -108,7 +108,7 @@ func showCmd(args []string, openDB func() (*core.DB, error), cfg config, out, er
 	usePagedRead := tailSet || limit != nil || offset > 0
 	total := 0
 	selectionCode := 1
-	err = db.ReadSnapshot(func(snapshot *core.DB) error {
+	err = db.ReadSnapshot(func(snapshot *core.Snapshot) error {
 		resolver := snapshot.NewSessionResolver()
 		sessions := []core.SessionRow{}
 		seen := map[string]bool{}

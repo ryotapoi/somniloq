@@ -101,7 +101,7 @@ func TestShowCmd_FormatJSON(t *testing.T) {
 }
 func TestProjectsRejectsUnknownFormatBeforeDB(t *testing.T) {
 	var out, errOut bytes.Buffer
-	code, err := projectsCmd([]string{"--format", "xml"}, func() (*core.DB, error) {
+	code, err := projectsCmd([]string{"--format", "xml"}, func() (*core.ReadDB, error) {
 		t.Fatal("DB opened for unknown format")
 		return nil, nil
 	}, config{}, &out, &errOut)

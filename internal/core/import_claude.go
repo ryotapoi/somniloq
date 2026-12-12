@@ -115,7 +115,7 @@ func importClaudeSnapshots(writer importWriter, inputID int64, root string, adap
 					continue
 				}
 			}
-			saved, err := db.GetIdentityMessages(inputID, SourceClaudeCode, identity)
+			saved, err := db.getIdentityMessages(inputID, SourceClaudeCode, identity)
 			if err != nil {
 				return nil, err
 			}

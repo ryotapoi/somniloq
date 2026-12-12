@@ -50,7 +50,7 @@ func TestSearchGroupsCandidatesAndMetadata(t *testing.T) {
 			must(t, err)
 		}
 		var items []SearchGroup
-		must(t, db.ReadSnapshot(func(s *DB) error { items, err = s.SearchGroups(c, filter, matcher, all, "active"); return err }))
+		must(t, db.ReadSnapshot(func(s *Snapshot) error { items, err = s.SearchGroups(c, filter, matcher, all, "active"); return err }))
 		return items
 	}
 	items := query(SearchCandidates{}, SessionFilter{}, nil, false)
@@ -171,15 +171,15 @@ func TestSearchGroupsKeepsNoncanonicalIdentitySeparateByInput(t *testing.T) {
 
 func TestSearchGroupsSnapshotConsistentWithWriter(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "saved.db")
-	db, err := OpenDB(path)
-	must(t, err)
-	defer db.Close()
-	_, err = db.db.Exec(`PRAGMA journal_mode=WAL`)
-	must(t, err)
 	writer, err := OpenDB(path)
 	must(t, err)
 	defer writer.Close()
-	must(t, db.ReadSnapshot(func(snapshot *DB) error {
+	_, err = writer.db.Exec(`PRAGMA journal_mode=WAL`)
+	must(t, err)
+	reader, err := OpenDBRead(path)
+	must(t, err)
+	defer reader.Close()
+	must(t, reader.ReadSnapshot(func(snapshot *Snapshot) error {
 		before, e := snapshot.SearchGroups(SearchCandidates{}, SessionFilter{}, nil, false, "active")
 		if e != nil {
 			return e
@@ -197,11 +197,16 @@ func TestSearchGroupsSnapshotConsistentWithWriter(t *testing.T) {
 		}
 		return nil
 	}))
-	after, err := db.SearchGroups(SearchCandidates{}, SessionFilter{}, nil, false, "active")
-	must(t, err)
-	if len(after) != 1 {
-		t.Fatal(after)
-	}
+	must(t, reader.ReadSnapshot(func(snapshot *Snapshot) error {
+		after, err := snapshot.SearchGroups(SearchCandidates{}, SessionFilter{}, nil, false, "active")
+		if err != nil {
+			return err
+		}
+		if len(after) != 1 {
+			t.Fatal(after)
+		}
+		return nil
+	}))
 }
 
 func TestSearchGroupsRejectsUnknownTimeMode(t *testing.T) {
@@ -378,7 +383,7 @@ func TestSearchGroupsPeriodWithoutPatternsDoesNotReadContent(t *testing.T) {
 	for _, mode := range []SearchTimeMode{SearchTimeStarted, SearchTimeLast, SearchTimeOverlap, SearchTimeActive} {
 		t.Run(string(mode), func(t *testing.T) {
 			var groups []SearchGroup
-			must(t, db.ReadSnapshot(func(snapshot *DB) error {
+			must(t, db.ReadSnapshot(func(snapshot *Snapshot) error {
 				groups, err = snapshot.SearchGroups(SearchCandidates{}, filter, nil, false, mode)
 				return err
 			}))
@@ -389,7 +394,7 @@ func TestSearchGroupsPeriodWithoutPatternsDoesNotReadContent(t *testing.T) {
 	}
 	matcher, err := CompilePatterns([]string{"body"}, false)
 	must(t, err)
-	if err := db.ReadSnapshot(func(snapshot *DB) error {
+	if err := db.ReadSnapshot(func(snapshot *Snapshot) error {
 		_, err := snapshot.SearchGroups(SearchCandidates{}, filter, matcher, false, "active")
 		return err
 	}); err == nil {
@@ -442,7 +447,7 @@ func TestSearchGroupsPeriodReadsOnlySurvivingCandidateBodies(t *testing.T) {
 		t.Run(string(tc.mode), func(t *testing.T) {
 			filter := SessionFilter{Since: tc.since, Until: tc.until}
 			var groups []SearchGroup
-			must(t, db.ReadSnapshot(func(snapshot *DB) error {
+			must(t, db.ReadSnapshot(func(snapshot *Snapshot) error {
 				var err error
 				groups, err = snapshot.SearchGroups(candidates, filter, matcher, true, tc.mode)
 				return err

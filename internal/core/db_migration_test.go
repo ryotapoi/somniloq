@@ -41,12 +41,14 @@ func TestOpenDB_RejectsUnsupportedWithoutMutation(t *testing.T) {
 			must(t, raw.Close())
 			before, err := os.ReadFile(path)
 			must(t, err)
-			for _, open := range []func(string) (*DB, error){OpenDB, OpenDBRead, func(path string) (*DB, error) { return openDatabase(path, upgradeDatabase) }} {
-				db, err := open(path)
-				if db != nil {
-					db.Close()
-					t.Fatal("unsupported DB was opened")
-				}
+			for _, open := range []func() error{
+				func() error { return rejectedDBError(t, OpenDBRead, path) },
+				func() error { return rejectedDBError(t, OpenDB, path) },
+				func() error {
+					return rejectedDBError(t, func(path string) (*DB, error) { return openDatabase(path, upgradeDatabase) }, path)
+				},
+			} {
+				err := open()
 				var schemaErr *SchemaError
 				if !errors.As(err, &schemaErr) {
 					t.Fatalf("error = %v, want SchemaError", err)
@@ -59,6 +61,19 @@ func TestOpenDB_RejectsUnsupportedWithoutMutation(t *testing.T) {
 			}
 		})
 	}
+}
+
+func rejectedDBError[T interface {
+	*DB | *ReadDB
+	Close() error
+}](t *testing.T, open func(string) (T, error), path string) error {
+	t.Helper()
+	db, err := open(path)
+	if db != nil {
+		db.Close()
+		t.Fatal("unsupported DB was opened")
+	}
+	return err
 }
 
 func TestOpenDBRead_MissingDoesNotCreate(t *testing.T) {

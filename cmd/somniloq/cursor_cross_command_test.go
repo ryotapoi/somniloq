@@ -13,14 +13,9 @@ import (
 
 const cursorFixtureSessionID = "session-sample"
 
-func newCursorCrossCommandDB(t *testing.T, addAmbiguousSource bool) (*core.DB, string) {
+func newCursorCrossCommandDB(t *testing.T, addAmbiguousSource bool) (*fixtureDB, string) {
 	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "history.db")
-	db, err := core.OpenDB(dbPath)
-	if err != nil {
-		t.Fatalf("OpenDB: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := newFixtureDB(t)
 
 	root := canonicalTestPath(t, t.TempDir())
 	path := filepath.Join(root, "project", "agent-transcripts", cursorFixtureSessionID, cursorFixtureSessionID+".jsonl")
@@ -34,20 +29,20 @@ func newCursorCrossCommandDB(t *testing.T, addAmbiguousSource bool) (*core.DB, s
 	if err := os.WriteFile(path, fixture, 0o644); err != nil {
 		t.Fatalf("WriteFile fixture: %v", err)
 	}
-	if _, err := importTestLogs(dbPath, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceCursorAgent, Root: root}}, Source: core.ImportSource(core.SourceCursorAgent.CLIName())}); err != nil {
+	if _, err := importTestLogs(db.path, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceCursorAgent, Root: root}}, Source: core.ImportSource(core.SourceCursorAgent.CLIName())}); err != nil {
 		t.Fatalf("Import cursor fixture: %v", err)
 	}
 
 	if addAmbiguousSource {
 		meta := core.SessionMeta{Source: core.SourceClaudeCode, SessionID: cursorFixtureSessionID, RepoPath: "/Users/test/existing", StartedAt: "2026-03-28T10:00:00Z"}
-		if err := db.UpsertSession(testInputID(t, db, meta.Source), meta, "2026-03-28T10:00:00Z"); err != nil {
+		if err := db.insertSession(testInputID(t, db, meta.Source), meta, "2026-03-28T10:00:00Z"); err != nil {
 			t.Fatalf("UpsertSession existing source: %v", err)
 		}
 		for _, message := range []core.NormalizedMessage{
 			{Source: meta.Source, UUID: "existing-source-first", SessionID: meta.SessionID, Role: "user", Content: "existing source first turn", Timestamp: meta.StartedAt},
 			{Source: meta.Source, UUID: "existing-source-second", SessionID: meta.SessionID, Role: "user", Content: "harmless existing source second turn", Timestamp: "2026-03-28T10:01:00Z"},
 		} {
-			if err := db.InsertMessage(testInputID(t, db, message.Source), message); err != nil {
+			if err := db.insertMessage(testInputID(t, db, message.Source), message); err != nil {
 				t.Fatalf("InsertMessage %s: %v", message.UUID, err)
 			}
 		}

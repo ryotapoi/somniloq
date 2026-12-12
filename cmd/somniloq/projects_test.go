@@ -12,7 +12,7 @@ func TestProjectsRejectsEmptyTimeFlagsBeforeDB(t *testing.T) {
 	for _, flag := range []string{"--since", "--until"} {
 		t.Run(flag, func(t *testing.T) {
 			var out, errOut bytes.Buffer
-			code, err := projectsCmd([]string{flag, ""}, func() (*core.DB, error) {
+			code, err := projectsCmd([]string{flag, ""}, func() (*core.ReadDB, error) {
 				t.Fatal("DB opened for an empty time flag")
 				return nil, nil
 			}, config{}, &out, &errOut)
