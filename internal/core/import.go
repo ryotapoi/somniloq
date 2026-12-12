@@ -185,7 +185,6 @@ func importFiles(db *DB, inputID int64, adapter cursorFileAdapter, files []strin
 			case state.FileSize < fi.Size():
 				offset = state.LastOffset
 			default:
-				// File shrunk — re-read from start
 				offset = 0
 			}
 		}

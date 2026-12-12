@@ -141,7 +141,6 @@ func schemaObjects(e execer) ([][3]string, error) {
 	return objects, rows.Err()
 }
 
-// Compare the complete declared schema, including indexes and constraints.
 func inspectSchema(e execer) (int, error) {
 	var revision int
 	if err := e.QueryRow(`PRAGMA user_version`).Scan(&revision); err != nil {

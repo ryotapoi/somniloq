@@ -338,7 +338,6 @@ func TestClaudeChangedIDPreservesHistoryUntilFull(t *testing.T) {
 	if len(oldMessages) != 2 || oldMessages[0].Content != "old history" || oldMessages[0].Number != 1 || oldMessages[1].Content != "remaining history" || oldMessages[1].Number != 2 {
 		t.Fatalf("initial messages=%+v", oldMessages)
 	}
-	// Reopen the saved DB before replacing the same physical file's ID.
 	must(t, db.Close())
 	db, err = OpenDB(dbPath)
 	must(t, err)

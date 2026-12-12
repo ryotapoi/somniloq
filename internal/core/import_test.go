@@ -136,8 +136,6 @@ func TestImport_CountsUnparsedLines(t *testing.T) {
 	projDir := filepath.Join(dir, "-Users-test-proj")
 	os.MkdirAll(projDir, 0o755)
 
-	// One valid record, one broken JSON line, one record with a malformed
-	// message envelope, and one deliberately ignored record type.
 	jsonl := `{"type":"user","uuid":"u1","sessionId":"s1","timestamp":"2026-03-28T14:00:00Z","cwd":"","gitBranch":"main","version":"2.1.86","isSidechain":false,"message":{"role":"user","content":"hi"}}
 {broken json
 {"type":"user","uuid":"u2","sessionId":"s1","timestamp":"2026-03-28T14:01:00Z","cwd":"","gitBranch":"main","version":"2.1.86","isSidechain":false,"message":"not an envelope object"}
@@ -290,7 +288,6 @@ func TestImport_FileShrink(t *testing.T) {
 		t.Fatalf("first Import failed: %v", err)
 	}
 
-	// Shrink file (simulate truncate/recreate)
 	smallJsonl := `{"type":"user","uuid":"u3","sessionId":"s1","timestamp":"2026-03-28T15:00:00Z","cwd":"/nonexistent/not-a-repo","gitBranch":"main","version":"2.1.86","isSidechain":false,"message":{"role":"user","content":"new"}}
 `
 	os.WriteFile(path, []byte(smallJsonl), 0o644)

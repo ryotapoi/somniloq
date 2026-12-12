@@ -148,15 +148,10 @@ func timeFilterConditions(filter SessionFilter, column timestampColumn) (conditi
 	return conditions, args
 }
 
-// escapeLikeLiteral makes a value safe for SQLite LIKE with a backslash ESCAPE
-// clause while preserving it as a literal substring.
 func escapeLikeLiteral(value string) string {
 	return strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(value)
 }
 
-// projectsCondition builds the repo_path literal substring condition for
-// filter.Projects: one LIKE per value, OR-joined so any alias-group name
-// matches. Returns "" when no patterns are given.
 func projectsCondition(projects []string) (condition string, args []any) {
 	if len(projects) == 0 {
 		return "", nil

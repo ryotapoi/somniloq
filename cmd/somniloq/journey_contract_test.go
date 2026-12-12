@@ -242,7 +242,6 @@ func TestConfiguredFixtureJourneys(t *testing.T) {
 	if len(seen) != len(expected) {
 		t.Fatalf("members=%v expected=%v", seen, expected)
 	}
-	// Word -> returned group REF -> all occurrences -> original owner message.
 	words := []string{"Inherited question", "Child answer", "Grandchild answer"}
 	args := []string{"search", "--format", "json", "--all"}
 	for _, word := range words {
@@ -279,7 +278,6 @@ func TestConfiguredFixtureJourneys(t *testing.T) {
 	if local["total"] != float64(0) {
 		t.Fatal(local)
 	}
-	// Date list -> deduplicated members -> a single show invocation.
 	daily := run("search", "--format", "json", "--since", "2026-10-01", "--until", "2026-10-01", "--limit", "100")
 	selected := map[string]bool{}
 	for _, raw := range daily["items"].([]any) {

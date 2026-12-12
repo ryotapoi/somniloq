@@ -30,7 +30,6 @@ func writeCursorTranscript(t *testing.T, root, slug, id, body string) string {
 	return path
 }
 
-// Compare every saved column, including session metadata and all file cursors.
 func cursorFullSnapshot(t *testing.T, db *DB, inputID int64) map[string][][]any {
 	t.Helper()
 	snapshot := map[string][][]any{}

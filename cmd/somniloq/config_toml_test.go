@@ -616,7 +616,6 @@ func TestConfigInitDatabaseEntriesAndPathBase(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
-			// The command cwd differs from the output parent, which itself is a symlink.
 			t.Chdir(t.TempDir())
 			real := filepath.Join(home, "real")
 			if err := os.Mkdir(real, 0o700); err != nil {

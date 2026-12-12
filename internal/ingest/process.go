@@ -30,8 +30,6 @@ const (
 	// LineWroteBody means the line was accepted and a session row is guaranteed
 	// to exist for the file. The handler may return it for each accepted line.
 	LineWroteBody
-	// LineUnparsed means the line could not be parsed or normalized and was
-	// dropped. ProcessJSONL counts these so imports can report them.
 	LineUnparsed
 )
 
@@ -43,7 +41,6 @@ type LineResult struct {
 }
 
 type ProcessResult struct {
-	// UnparsedLines counts lines dropped as LineUnparsed during this pass.
 	UnparsedLines int
 	// UnparsedDiagnostics holds up to five parse or normalization diagnostics
 	// in encounter order. Each one identifies the physical JSONL line.
@@ -162,10 +159,6 @@ func processJSONL(newTransaction NewImportTransaction, source Source, handler Fi
 	return result, nil
 }
 
-// ForEachLine feeds r's lines (newline included, blank lines included) to fn
-// and returns the number of bytes consumed. Iteration stops at EOF, when fn
-// returns an error, or — when limit >= 0 — once limit bytes have been
-// consumed.
 func ForEachLine(r io.Reader, limit int64, fn func(line []byte) error) (int64, error) {
 	reader := bufio.NewReaderSize(r, readBufferSize)
 	var consumed int64

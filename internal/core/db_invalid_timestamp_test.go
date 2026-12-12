@@ -25,7 +25,6 @@ func TestInvalidSavedTimestampsRemainReadable(t *testing.T) {
 		must(t, db.InsertMessage(testInput(t, db, m.Source), m))
 	}
 	must(t, db.Close())
-	// Reopen persisted values without reimporting or repairing them.
 	db, err = OpenDB(path)
 	must(t, err)
 	defer db.Close()

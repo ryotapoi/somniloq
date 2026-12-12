@@ -256,7 +256,6 @@ func TestWriteTransactionRetainsMemoryAndForeignKeys(t *testing.T) {
 	if n != 1 || fk != 1 {
 		t.Fatalf("memory/fk: rows=%d fk=%d", n, fk)
 	}
-	// Exercise a replacement connection on a file database as well.
 	fileDB, err := OpenDB(filepath.Join(testTempDir(t), "fk.db"))
 	must(t, err)
 	defer fileDB.Close()
