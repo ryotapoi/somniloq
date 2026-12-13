@@ -20,7 +20,6 @@ func TestCodexCyclicParentsRetainBodies(t *testing.T) {
 			}
 			write("A", "B")
 			if initial == "partial" {
-				// A and its cursor are the successfully saved prefix of the old import.
 				runCodexImport(t, db, root, false)
 			}
 			write("B", "A")

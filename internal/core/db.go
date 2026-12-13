@@ -24,7 +24,6 @@ func init() {
 			return nil, nil
 		}
 		t, err := time.Parse(time.RFC3339Nano, value)
-		// Keep malformed source timestamps stored, but compare them as unknown.
 		if err != nil {
 			return nil, nil
 		}
@@ -44,7 +43,6 @@ type Snapshot struct {
 	tx *sql.Tx
 }
 
-// execer abstracts *sql.DB and *sql.Tx for shared query methods.
 type execer interface {
 	Exec(query string, args ...any) (sql.Result, error)
 	Query(query string, args ...any) (*sql.Rows, error)
@@ -95,8 +93,6 @@ func openConnection(path string, mode databaseMode) (*sql.DB, error) {
 			}
 		}
 	}
-	// Encode filesystem paths separately from SQLite connection options.
-	// Preserve the existing empty and in-memory DSNs.
 	query := url.Values{"_pragma": {"foreign_keys(1)", "busy_timeout(5000)"}}
 	if path != ":memory:" && path != "" {
 		absolute := path
@@ -105,7 +101,6 @@ func openConnection(path string, mode databaseMode) (*sql.DB, error) {
 			if err != nil {
 				return nil, err
 			}
-			// Do not clean symlink/.. components before SQLite resolves the path.
 			absolute = cwd + string(filepath.Separator) + path
 		}
 		if readOnly {
@@ -119,7 +114,6 @@ func openConnection(path string, mode databaseMode) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Each SQLite :memory: connection is a separate database. Keep schema checks and queries on one connection.
 	db.SetMaxOpenConns(1)
 	if err := prepareSchema(db, path, mode); err != nil {
 		db.Close()
@@ -181,8 +175,6 @@ func (d *DB) Close() error {
 	return d.db.Close()
 }
 
-// writeTx owns its connection until SQLite has ended the transaction.
-// sql.Tx is already done after a failed Commit, although SQLite may not be.
 type writeTx struct {
 	*sql.Tx
 	conn *sql.Conn
@@ -204,9 +196,7 @@ func (d *DB) Begin() (*writeTx, error) {
 
 func (t *writeTx) finish(err error) error {
 	if err != nil {
-		// Keep the connection reserved while clearing a transaction left by the driver.
 		if _, cleanupErr := t.conn.ExecContext(context.Background(), "ROLLBACK"); cleanupErr != nil {
-			// Never return a connection with uncertain transaction state to the pool.
 			t.conn.Raw(func(any) error { return driver.ErrBadConn })
 		}
 	}

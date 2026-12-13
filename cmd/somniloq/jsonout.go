@@ -11,8 +11,6 @@ import (
 	"github.com/ryotapoi/somniloq/internal/core"
 )
 
-// validateFormat rejects unsupported --format values. Called before opening
-// the DB so a bad value fails fast.
 func validateFormat(format string, supported ...string) error {
 	if slices.Contains(supported, format) {
 		return nil
@@ -106,7 +104,6 @@ func writeSearchDetailJSON(w io.Writer, page searchDetailJSON) error {
 	if err := writeJSON(&envelope, page); err != nil {
 		return err
 	}
-	// Replace the first field's empty array so the envelope's tags and order stay in page.
 	before, after, ok := strings.Cut(envelope.String(), "[]")
 	if !ok {
 		return fmt.Errorf("missing empty detail search items array")

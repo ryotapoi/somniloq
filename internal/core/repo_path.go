@@ -9,12 +9,6 @@ import (
 
 const worktreePathFragment = "/.claude/worktrees/"
 
-// ResolveRepoPath returns the main repository root for a session cwd. It checks
-// the Claude worktree marker first, then asks Git for the repository identity, and
-// returns cwd unchanged when Git cannot resolve it. An empty cwd returns "".
-//
-// An empty cwd must not be passed to git -C: Git treats it as the caller's
-// current directory, which could select an unrelated repository.
 func ResolveRepoPath(cwd string) string {
 	if cwd == "" {
 		return ""
@@ -25,8 +19,6 @@ func ResolveRepoPath(cwd string) string {
 		}
 		return cwd[:i]
 	}
-	// Git environment overrides can select a repository unrelated to the log cwd.
-	// Filter only the child environment, preserving PATH and other caller settings.
 	env := make([]string, 0, len(os.Environ()))
 	for _, entry := range os.Environ() {
 		if !strings.HasPrefix(entry, "GIT_") {
@@ -44,10 +36,7 @@ func ResolveRepoPath(cwd string) string {
 	if err != nil {
 		return cwd
 	}
-	// Git adds one LF to each single path result. The path itself may end in
-	// CR, LF, or spaces, so remove only that terminator.
 	root := strings.TrimSuffix(out, "\n")
-	// Query paths separately: embedded LF is a valid path byte, not a separator.
 	gitDir, err := gitOutput("rev-parse", "--path-format=absolute", "--git-dir")
 	if err != nil {
 		return root
@@ -56,13 +45,9 @@ func ResolveRepoPath(cwd string) string {
 	if err != nil {
 		return root
 	}
-	// Only linked worktrees have a Git directory distinct from the common
-	// directory. Ordinary repositories and submodules retain their top-level.
 	if strings.TrimSuffix(gitDir, "\n") == strings.TrimSuffix(commonDir, "\n") {
 		return root
 	}
-	// Git lists the main worktree first. Do not infer its root from the
-	// common directory's location; that location need not be root/.git.
 	out, err = gitOutput("worktree", "list", "--porcelain", "-z")
 	if err != nil {
 		return root

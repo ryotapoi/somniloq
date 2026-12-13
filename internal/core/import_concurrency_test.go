@@ -19,7 +19,6 @@ import (
 	"github.com/ryotapoi/somniloq/internal/ingest/cursoragent"
 )
 
-// The adapter boundaries let separate processes pause without shipping hooks.
 type pausedImportAdapter struct {
 	cursorFileAdapter
 	phase string
@@ -28,21 +27,21 @@ type pausedImportAdapter struct {
 
 func (a pausedImportAdapter) ScanFiles(root string) ([]string, []error) {
 	if a.phase == "full" {
-		a.wait() // The helper has committed an explicit deletion before rebuilding.
+		a.wait()
 	}
 	return a.cursorFileAdapter.ScanFiles(root)
 }
 
 func (a pausedImportAdapter) ProcessFile(newTx cursoragent.NewImportTransaction, path string, offset int64) (ingest.ProcessResult, error) {
 	if a.phase == "before" {
-		a.wait() // core has selected the old offset, but has not begun saving.
+		a.wait()
 	}
 	if a.phase == "after" {
 		original := newTx
 		newTx = func() (cursoragent.ImportTransaction, error) {
 			tx, err := original()
 			if err == nil {
-				a.wait() // The transaction has validated its state snapshot.
+				a.wait()
 			}
 			return tx, err
 		}
@@ -78,7 +77,6 @@ func TestConcurrentImportProcess(t *testing.T) {
 	}
 	input := Input{Source: SourceCursorAgent, Root: os.Getenv("SOMNILOQ_IMPORT_TEST_ROOT")}
 	if phase == "full" {
-		// Exercise the incremental cursor guard against an independent deletion.
 		id, err := db.EnsureInput(input)
 		must(t, err)
 		must(t, db.DeleteInputs([]int64{id}))
@@ -116,7 +114,7 @@ func startConcurrentImport(t *testing.T, dbPath, root, phase string) *concurrent
 		cancel()
 		p.input.Close()
 		if p.cmd.ProcessState == nil {
-			_ = p.cmd.Wait() // Reap only this helper, including on a failed assertion.
+			_ = p.cmd.Wait()
 		}
 	})
 	if !p.output.Scan() || p.output.Text() != "ready" {
@@ -135,7 +133,6 @@ func (p *concurrentImportProcess) finish(t *testing.T) concurrentImportOutcome {
 	var outcome concurrentImportOutcome
 	must(t, json.Unmarshal(p.output.Bytes(), &outcome))
 	for p.output.Scan() {
-		// Drain the test runner's trailing PASS before Wait closes the pipe.
 	}
 	if err := p.cmd.Wait(); err != nil {
 		t.Fatalf("helper failed: %v; stderr: %s", err, &p.stderr)
@@ -160,8 +157,6 @@ func TestImportConcurrentDeletion(t *testing.T) {
 			must(t, err)
 			defer db.Close()
 			if phase == "after" {
-				// WAL permits a committed deletion after the reader's snapshot;
-				// the before case exercises the default rollback journal.
 				_, err = db.db.Exec("PRAGMA journal_mode=WAL")
 				must(t, err)
 			}

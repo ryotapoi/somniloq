@@ -32,8 +32,6 @@ Examples:
   somniloq projects --config default --format json
   somniloq search --config default --project somniloq --since 2026-10-01`
 
-// projectsCmd runs the projects subcommand without calling os.Exit, so it can
-// be tested directly.
 func projectsCmd(args []string, openDB func() (*core.ReadDB, error), cfg config, out, errOut io.Writer) (int, error) {
 	fs, flags := newProjectsFlagSet()
 	setUsage(fs, "List projects", "somniloq projects [--config NAME_OR_PATH] [flags]", projectsHelpDetails)

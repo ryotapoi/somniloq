@@ -110,8 +110,6 @@ func TestImport_RetriesUnfinishedFinalLine(t *testing.T) {
 					t.Fatalf("unchanged complete import = %+v", result)
 				}
 
-				// Adding LF finishes the prior physical line; a terminated invalid line
-				// must be consumed so the following message and diagnostic keep their lines.
 				final := prefix + second + "\n{broken\n" + record("third") + "\n{broken\n"
 				write(final)
 				result = run()

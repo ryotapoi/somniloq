@@ -101,10 +101,8 @@ func TestScanJSONLFiles(t *testing.T) {
 	os.WriteFile(filepath.Join(projA, "sess2.jsonl"), []byte("{}"), 0o644)
 	os.WriteFile(filepath.Join(projB, "sess3.jsonl"), []byte("{}"), 0o644)
 
-	// Non-JSONL files should be excluded
 	os.WriteFile(filepath.Join(projA, "notes.txt"), []byte("hi"), 0o644)
 
-	// memory/ directory should be excluded
 	memDir := filepath.Join(projA, "memory")
 	os.MkdirAll(memDir, 0o755)
 	os.WriteFile(filepath.Join(memDir, "data.md"), []byte("x"), 0o644)

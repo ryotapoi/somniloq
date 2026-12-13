@@ -90,8 +90,6 @@ func TestUpsertSession_ChoosesInstantsAndPreservesUnknowns(t *testing.T) {
 func TestUpsertSession_RepoPath(t *testing.T) {
 	db := testDB(t)
 
-	// Use distinct values for every text column so that any order mismatch
-	// between the Go args and the SQL placeholders is immediately visible.
 	meta := SessionMeta{
 		Source:    SourceClaudeCode,
 		SessionID: "s-map",

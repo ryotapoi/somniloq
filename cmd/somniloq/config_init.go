@@ -41,7 +41,6 @@ Only the configuration is created; the database is not opened.
 Flags:`)
 		fs.PrintDefaults()
 	}
-	// flag accepts options before positional arguments; init also accepts NAME first.
 	var flags, names []string
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -67,7 +66,6 @@ Flags:`)
 		}
 		return 2, nil
 	}
-	// flag stops at a lone "-"; refuse the remainder instead of ignoring it.
 	if fs.NArg() > 0 {
 		fmt.Fprintf(errOut, "config init: unexpected argument %q\n", fs.Arg(0))
 		return 2, nil
@@ -96,7 +94,6 @@ Flags:`)
 	if err != nil {
 		return 1, err
 	}
-	// Keep the final component intact so exclusive creation rejects dangling symlinks.
 	directory, filename := filepath.Split(destination)
 	switch filename {
 	case "", ".", "..":
@@ -171,7 +168,6 @@ Flags:`)
 	if err != nil {
 		return 1, err
 	}
-	// The filesystem can resolve differently spelled names to the same entry after the link.
 	overlap, err := configIsDatabase(configInfo, resolvedDB)
 	if overlap || err != nil {
 		if removeErr := os.Remove(destination); removeErr != nil {
@@ -191,7 +187,6 @@ Flags:`)
 
 func configDatabaseDestination(absolute string) (string, error) {
 	separator := string(filepath.Separator)
-	// Leave ordinary final components for Lstat, including dangling symlinks.
 	directory, filename := filepath.Split(strings.TrimRight(filepath.FromSlash(absolute), separator))
 	for filename == "." {
 		directory, filename = filepath.Split(strings.TrimRight(directory, separator))
@@ -214,7 +209,6 @@ func configDatabaseSetting(path, absolute, parent, resolved string) (string, err
 	if i < 0 {
 		return path, nil
 	}
-	// A missing canceled component could become a file when config or DB is created.
 	if _, err := os.Stat(absolute[:i+len(parentReference)]); err == nil {
 		return path, nil
 	} else if !os.IsNotExist(err) {

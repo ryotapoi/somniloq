@@ -31,7 +31,6 @@ func TestListSessionsAndProjectsOrderByInstant(t *testing.T) {
 		}
 	}
 
-	// RepoA spans B/C but predates D: both MIN and raw timestamp ordering are wrong.
 	projects, err := db.ListProjects(SessionFilter{})
 	if err != nil {
 		t.Fatalf("ListProjects: %v", err)
@@ -386,8 +385,6 @@ func TestListProjects_SinceAndUntilFilter(t *testing.T) {
 }
 
 func TestListProjects_EmptyRepoPathGroup(t *testing.T) {
-	// When all sessions have empty repo_path, the group surfaces with
-	// RepoPath: "" and a correct count.
 	db := testDB(t)
 
 	must(t, db.UpsertSession(testInput(t, db, SourceClaudeCode), SessionMeta{

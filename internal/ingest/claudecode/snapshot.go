@@ -15,8 +15,6 @@ import (
 	"github.com/ryotapoi/somniloq/internal/ingest"
 )
 
-// FileSnapshot tracks physical-file owners separately from numbered text.
-// Every pass reads the complete file, including unchanged non-text records.
 type FileSnapshot struct {
 	State       ingest.ImportState
 	Records     []ingest.NormalizedRecord
@@ -27,10 +25,6 @@ type FileSnapshot struct {
 	Owners      map[string]struct{}
 }
 
-// BuildSnapshots performs Claude-specific interpretation before storage writes.
-// Direct-parent evidence pairs calls and results within one conversation and physical file.
-// A candidate child belongs to the physical file's path root.
-// Parent updates use an empty value to clear a parent and omit unobserved children.
 func (a Adapter) BuildSnapshots(logs []LogFile, expected map[string]*ingest.ImportState) ([]FileSnapshot, map[string]string, []error, []error) {
 	var files []FileSnapshot
 	var readErrors, diagnostics []error
@@ -219,7 +213,6 @@ func resolveParents(candidates map[string]map[string]bool) (map[string]string, [
 	return parents, diagnostics
 }
 
-// RejectNewParentCycles clears updates that would close a cycle through saved edges.
 func RejectNewParentCycles(updates, saved map[string]string) []error {
 	combined := maps.Clone(saved)
 	maps.Copy(combined, updates)

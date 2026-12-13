@@ -123,7 +123,6 @@ func (d *Snapshot) ReadOccurrenceSearch(scope *SessionResolution, filter Session
 		return OccurrenceSearch{}, err
 	}
 	defer rows.Close()
-	// Keep the bodies so occurrence matching cannot hold the read snapshot open and block an import.
 	var bodies []searchBody
 	for rows.Next() {
 		var body searchBody
@@ -141,8 +140,6 @@ func (d *Snapshot) ReadOccurrenceSearch(scope *SessionResolution, filter Session
 	return OccurrenceSearch{bodies: bodies}, nil
 }
 
-// Match counts all occurrences and returns the selected page after the read
-// snapshot has ended. A nil limit selects all occurrences from offset onward.
 func (search OccurrenceSearch) Match(matcher *PatternMatcher, all bool, limit *int, offset int) (items []SearchOccurrence, total int) {
 	byREF := map[string][]searchBody{}
 	for _, b := range search.bodies {

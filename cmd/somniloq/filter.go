@@ -49,7 +49,6 @@ func resolveTimeFlag(value string, now time.Time, isUntil bool, loc *time.Locati
 		return "", err
 	}
 	if dateOnly {
-		// Preserve the input calendar date even when local midnight is a DST gap.
 		t, err = time.Parse("2006-01-02", value)
 		if err != nil {
 			return "", err
@@ -71,8 +70,6 @@ func formatFilterTime(value string, resolved time.Time) (string, error) {
 	return string(encoded), nil
 }
 
-// onDate constructs a local clock boundary, rather than adding elapsed time
-// to midnight, because DST days need not contain 24 hours.
 func (boundary dayBoundary) onDate(date time.Time, dayOffset int, loc *time.Location) time.Time {
 	year, month, day := date.Date()
 	hour := int(boundary.offset / time.Hour)

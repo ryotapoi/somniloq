@@ -9,13 +9,13 @@
 | 配布済みの revision 2 DB の fixture を変更しない | `scripts/verify-baseline.sh` と `TestVerificationBaseline` の違反 fixture |
 | プロセス全体の状態を変えるテストと `testing.T.Parallel` を同じテスト実行単位に置かない。テスト用の差し替え変数への代入は `_test.go` に置く | `TestTestIsolation` と `test-parallel`・`test-replacement` の違反 fixture |
 | 並行 import の対象 path が変わるときは、古い読み取り結果による上書きや、本文が欠けたままの全件スキップをモデルで検査する | `scripts/verify-formal.sh` と `specs/import-concurrency/check.sh` |
-| import は正規化した DB の操作 lock を DB を開く前に取得し、結果と診断の出力が終わるまで保持する。解放後も lock ファイルを残す | `OperationLock.OpenImportDB` と `ImportDB`、`TestImportDBRequiresActiveOperationLock`、`TestImportOperationLockBeforeOpenAcrossProcesses`、`TestOperationLockSharesCanonicalAliases` |
-| 読み取り専用 DB は書き込めない。検索・一覧と関連する関係解決、件数、本文取得は同じ読み取り transaction を使う | `ReadDB` と `Snapshot` の method set、`TestSearchGroupsSnapshotConsistentWithWriter`、`TestResolveSessionREFReadFailure` |
+| import は正規化した DB の操作 lock を DB を開く前に取得し、結果と診断の出力が終わるまで保持する。解放後も lock ファイルを残す | 型（`OperationLock.OpenImportDB` が返す `ImportDB`）、`TestImportDBRequiresActiveOperationLock`、`TestImportOperationLockBeforeOpenAcrossProcesses`、`TestOperationLockSharesCanonicalAliases` |
+| 読み取り専用 DB は書き込めない。検索・一覧と関連する関係解決、件数、本文取得は同じ読み取り transaction を使う | 型（`ReadDB` と `Snapshot` の method set）、`TestSearchGroupsSnapshotConsistentWithWriter`、`TestResolveSessionREFReadFailure` |
 | 検索の total とページは同じ読み取り結果から求め、詳細の出現箇所の照合と出力は transaction を閉じた後に行う | `searchCmd` の `paginate`、`searchDetailCmd` の `OccurrenceSearch.Match`、`TestSearchListPages`、`TestSearchDetailFixture`、`TestOccurrenceSearchKeepsReadBodiesAndDescendantsAfterImport` |
 | Cursor Agent の取り込み位置は保存と同じ書き込み snapshot で照合する | `TestImportConcurrentDeletion` |
-| 同じ import の書き込みは一度だけ取得した取り込み時刻を使う。Claude Code の title と agent name は本文と同じ transaction で保存する | `importWriter` と `importTx`、`TestImportUsesSingleTimestamp`、`TestClaudeBodyFailureRollsBackTitleAndAgentName` |
-| Claude Code と Codex の repository 解決と cache は一回の準備に閉じ、書き込み transaction の外で使う | `writeClaudeSnapshot`、`writeCodexOwner`、`replaceCodexInput` の引数の型、`TestImportResolvesRepositoryBeforeWrite`、`TestBuildSnapshotsReusesRepositoryPerCWDWithinPass`、`TestGroupRepoResolutionLifetime` |
-| Codex の本文は一度に一つの owner 分を読み込む。全件取り込みでは、準備した rollout の範囲を照合し、対象入力の履歴を一つの transaction で置き換える | `OwnerPaths` と `PreparedOwner`、`TestCodexFullReplayKeepsInputAtomic`、`TestCodexGroupStorageFailureRollsBackAllCursors` |
+| 同じ import の書き込みは一度だけ取得した取り込み時刻を使う。Claude Code の title と agent name は本文と同じ transaction で保存する | 型（`importWriter` と `importTx`）、`TestImportUsesSingleTimestamp`、`TestClaudeBodyFailureRollsBackTitleAndAgentName` |
+| Claude Code と Codex の repository 解決と cache は一回の準備に閉じ、書き込み transaction の外で使う | 型（`writeClaudeSnapshot`、`writeCodexOwner`、`replaceCodexInput` の引数）、`TestImportResolvesRepositoryBeforeWrite`、`TestBuildSnapshotsReusesRepositoryPerCWDWithinPass`、`TestGroupRepoResolutionLifetime` |
+| Codex の本文は一度に一つの owner 分を読み込む。全件取り込みでは、準備した rollout の範囲を照合し、対象入力の履歴を一つの transaction で置き換える | 型（`OwnerPaths` と `PreparedOwner`）、`TestCodexFullReplayKeepsInputAtomic`、`TestCodexGroupStorageFailureRollsBackAllCursors` |
 | CLI のフラグ名、値の有無、既定値を FlagSet から生成する | `cmd/somniloq/testdata/cli-flags.golden` と `TestCLIFlagsGolden` |
 | CLI のコマンド集合を dispatch と `config` の下位コマンドの登録から生成する | `cmd/somniloq/testdata/commands.golden` と `TestCLICommandsGolden` |
 | TOML の key と型、既定の `config init` の出力先とファイル内容を記録する | `cmd/somniloq/testdata/config.golden` と `TestConfigGolden` |
@@ -39,10 +39,10 @@
 | Claude Code・Codex・Cursor Agent の本番 adapter は共有 ingest で物理行を読む | `.golangci.yml` の型情報を使う forbidigo と `TestDependencyViolations` |
 | 共通の `ingest.ImportTransaction` の method 集合を固定し、source 固有の操作はその source の package の拡張 interface に置く | `internal/conventions/testdata/import-transaction-methods.golden`、`TestImportTransactionMethodsGolden` と違反 fixture |
 | 製品 module の依存情報を import と揃え、cgo 無効で CLI をビルドする | `scripts/verify.sh` の `go mod tidy -diff` と `CGO_ENABLED=0 go build` |
-| 現行の案内と Go のコメント・文字列は、置き換え済みまたは削除済みの ADR を参照しない | `internal/conventions/adr_test.go` の `TestNoReferencesToSupersededDecisions` と違反 fixture |
+| `AGENTS.md`、ルートの `README*.md`、`docs/`、`.agents/skills/`、Go のコメント・文字列から過去の設計判断を参照しない | `internal/conventions/adr_test.go` の `TestNoReferencesToDecisions` と `TestDecisionReferenceViolationFixtures` |
 | `search`・`show` の TSV の各列は、同じ名前の JSON field と同じ値を持つ | `cmd/somniloq/tsv_json_parity_test.go` |
 | project の絞り込みは文字列をそのまま含むかで判定し、`%`・`_`・`\` を LIKE の記号として扱わない | `internal/core/db_sessions_projects_test.go` の `TestListSessions_ProjectFilter_LiteralMetacharacters` |
-| 時刻条件の SQL 列は内部の型で表し、session metadata と発言時刻を区別する。選択した metadata 列を scanner と揃える | `timestampColumn`、`TestTimeFilters_CompareVariableFractionalSecondsAsInstants`、`TestSessionRowQueryPaths_ReturnAllFields` |
+| 時刻条件の SQL 列は内部の型で表し、session metadata と発言時刻を区別する。選択した metadata 列を scanner と揃える | 型（`timestampColumn`）、`TestTimeFilters_CompareVariableFractionalSecondsAsInstants`、`TestSessionRowQueryPaths_ReturnAllFields` |
 | repository 解決で先頭がハイフンの相対 cwd を扱い、Git の stderr を CLI に漏らさない | `TestResolveRepoPath_HyphenPrefixedRelativeCWD`、`TestResolveRepoPath_DoesNotForwardGitStderr` |
 | day boundary は時 00〜23・分 00〜59 だけを受け付ける | `cmd/somniloq/search_test.go`、`cmd/somniloq/show_filters_test.go` の拒否の表 |
 | `search --input` の相対 path は設定ファイルの directory を基準にする | `cmd/somniloq/search_test.go` の `TestSearchInputPathIsRelativeToConfigDirectory` |

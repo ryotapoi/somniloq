@@ -13,7 +13,6 @@ func ParseRFC3339Argument(value string) (time.Time, error) {
 	if err != nil {
 		return time.Time{}, err
 	}
-	// time.Parse accepts single-digit hours, fractional commas, and out-of-range offsets.
 	if value[len("2006-01-02T15")] != ':' || value[len("2006-01-02T15:04:05")] == ',' {
 		return time.Time{}, fmt.Errorf("invalid RFC3339 datetime %q", value)
 	}

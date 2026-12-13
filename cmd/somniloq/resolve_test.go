@@ -74,7 +74,6 @@ func TestResolveTimeFlag_DayBoundaryAppliesOnlyToDateOnly(t *testing.T) {
 }
 
 func TestBuildSessionFilter_SinceAfterUntil(t *testing.T) {
-	// Use dates far apart so TZ offset cannot invert the ordering.
 	_, err := buildSessionFilter("2027-01-01", "2026-01-01", dayBoundary{})
 	if err == nil {
 		t.Error("expected error for since >= until, got nil")
@@ -151,7 +150,6 @@ func TestDayBoundaryDSTTransitionTimeSharesInstant(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Go may choose either side of a DST transition; both paths must use that instant.
 			instant := time.Date(date.Year(), date.Month(), date.Day(), tt.hour, tt.minute, 0, 0, loc)
 			wantInstant := instant.UTC().Format(time.RFC3339Nano)
 			for _, filter := range []struct {

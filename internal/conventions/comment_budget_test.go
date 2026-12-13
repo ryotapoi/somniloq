@@ -131,7 +131,7 @@ func commentBudgetMismatches(actual, budget map[string]int) []string {
 
 func TestCommentBudgetViolationFixtures(t *testing.T) {
 	const path = "internal/conventions/testdata/violations/comment-budget/counting_windows_test.go"
-	source, err := os.ReadFile(filepath.Join(repoRoot, path))
+	source, err := os.ReadFile(filepath.Join(repoRoot, path+".txt"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,8 +13,6 @@ import (
 	"github.com/ryotapoi/somniloq/internal/ingest/codex"
 )
 
-// Ordinary Codex imports retain raw parent evidence even when cyclic so the
-// relation resolver can diagnose it without discarding valid owner bodies.
 func importCodexGroups(writer importWriter, inputID int64, root string, adapter codex.Adapter, full bool) (*ImportResult, error) {
 	db := writer.db
 	pass := adapter.ForImportPass()
@@ -35,7 +33,6 @@ func importCodexGroups(writer importWriter, inputID int64, root string, adapter 
 	result.Errors = append(result.Errors, readErrs...)
 	result.FilesFailed += len(readErrs)
 	if len(scanErrs) > 0 || len(readErrs) > 0 {
-		// An incomplete scan cannot prove a complete canonical owner snapshot.
 		result.FilesFailed = len(files)
 		return result, nil
 	}
@@ -43,9 +40,6 @@ func importCodexGroups(writer importWriter, inputID int64, root string, adapter 
 		snapshot := prepareCodexInput(root, pass, groups)
 		return replaceCodexInput(writer, inputID, root, snapshot, result)
 	}
-	// A saved rollout missing from the scan has no owner in import_state.
-	// Retain its saved evidence, but do not claim any owner is
-	// unchanged when its previous rollout set cannot be established.
 	missingSavedPath, err := codexImportHasMissingSavedPath(db, inputID, expected)
 	if err != nil {
 		result.FilesFailed = len(files)
@@ -122,8 +116,6 @@ func importCodexGroups(writer importWriter, inputID int64, root string, adapter 
 				}
 			}
 			if unchanged && len(g.States) > 0 && len(g.Reports) > len(g.States) {
-				// Bodyless rollouts have no cursor, but can supply the selected
-				// owner metadata. Compare that snapshot before skipping its body.
 				meta := g.Session
 				err := db.db.QueryRow(`SELECT EXISTS(
 					 SELECT 1 FROM sessions WHERE input_id=? AND source=? AND identity=?
@@ -464,7 +456,6 @@ func retainMissingCodexRecords(t importTx, root string, g *codex.Group) (bool, e
 	if !retained {
 		return false, nil
 	}
-	// Missing rollouts cannot retract known direct-parent evidence.
 	if g.Session.ParentSessionID == "" {
 		g.Session.ParentSessionID, g.Session.ParentIdentity = saved.ParentSessionID, saved.ParentIdentity
 	} else if saved.ParentSessionID != "" && g.Session.ParentSessionID != saved.ParentSessionID {

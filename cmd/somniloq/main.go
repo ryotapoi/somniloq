@@ -119,7 +119,6 @@ func runCommand(args []string, in io.Reader, out, errOut io.Writer, isTTY bool) 
 	return configured.run(commandArgs, commandContext{config: cfg, openReadDB: openReadDB, in: in, out: out, errOut: errOut, isTTY: isTTY})
 }
 
-// Extract the common option without consuming command-specific values.
 func extractCommandConfig(command string, args []string, value *string) ([]string, error) {
 	commandFlags := configCommandFlagSet(command)
 	result := make([]string, 0, len(args))

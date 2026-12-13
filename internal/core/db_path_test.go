@@ -75,7 +75,6 @@ func TestDatabaseSymlinkParentPathIdentity(t *testing.T) {
 				must(t, os.MkdirAll(filepath.Join(physical, "nested"), 0700))
 				must(t, os.Mkdir(lexical, 0700))
 				must(t, os.Symlink(filepath.Join(physical, "nested"), filepath.Join(lexical, "link")))
-				// Keep /../ after the symlink: filepath.Join would change its meaning.
 				path := lexical + "/link/../" + name
 				if relative {
 					t.Chdir(root)

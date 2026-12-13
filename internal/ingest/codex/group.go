@@ -20,10 +20,9 @@ type FileReport struct {
 }
 
 type Group struct {
-	Session  ingest.SessionMeta
-	Messages []ingest.NormalizedMessage
-	States   []ingest.ImportState
-	// EmptyPaths retain valid owner evidence without advancing bodyless cursors.
+	Session    ingest.SessionMeta
+	Messages   []ingest.NormalizedMessage
+	States     []ingest.ImportState
 	EmptyPaths []string
 	Reports    []FileReport
 	Err        error
@@ -64,8 +63,6 @@ func (a Adapter) ForImportPass() ImportPass {
 	return ImportPass{resolve: a.resolveRepoPath, repositories: map[string]string{}}
 }
 
-// HashFile streams the whole rollout without retaining its body. The caller
-// can reuse buf across files when checking saved import cursors.
 func HashFile(path string, buf []byte) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -255,8 +252,6 @@ func buildGroups(root, owner string, paths []string, read func(string) (rolloutS
 	return groups, errs
 }
 
-// Canonicalize orders physical records and applies owner-body deduplication and numbering.
-// Ordinary import also uses it when merging saved records from missing rollouts.
 func (g *Group) Canonicalize() {
 	sort.SliceStable(g.Messages, func(i, j int) bool {
 		a, b := g.Messages[i], g.Messages[j]
@@ -269,8 +264,6 @@ func (g *Group) Canonicalize() {
 	number := 0
 	messages := g.Messages[:0]
 	for _, m := range g.Messages {
-		// Context and unresolved records retain their physical provenance. Only
-		// owner body participates in payload-ID deduplication and numbering.
 		if m.Membership == "body" {
 			if m.PayloadID != "" {
 				if index, ok := seen[m.PayloadID]; ok {

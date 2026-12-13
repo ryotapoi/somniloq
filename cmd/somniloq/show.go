@@ -212,8 +212,6 @@ func showCmd(args []string, openDB func() (*core.ReadDB, error), cfg config, out
 	return 0, nil
 }
 
-// The standard flag parser stops at the first positional argument. Keep option
-// values together when moving REF selectors behind the options.
 func showFlagArgs(fs *flag.FlagSet, args []string) []string {
 	options, refs := []string{}, []string{}
 	for i := 0; i < len(args); i++ {

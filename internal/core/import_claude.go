@@ -51,8 +51,6 @@ func importClaudeSnapshots(writer importWriter, inputID int64, root string, adap
 	result.Errors = append(result.Errors, readErrors...)
 	result.addUnparsedDiagnostics(diagnostics)
 	result.FilesFailed = len(readErrors)
-	// Owner snapshots are complete only when every physical file was readable.
-	// A missing file can belong to the same owner as a successfully read file.
 	if len(result.Errors) > 0 {
 		result.FilesFailed = len(logs)
 		return result, nil
@@ -93,7 +91,6 @@ func importClaudeSnapshots(writer importWriter, inputID int64, root string, adap
 				owner := owners[r.Session.Identity]
 				owner.records = append(owner.records, r)
 			}
-			// An UPDATE before the first record has no replacement session row to update.
 			for identity, title := range f.Titles {
 				if owner := owners[identity]; owner != nil && len(owner.records) > 0 {
 					owner.title = new(title)
@@ -162,7 +159,6 @@ func writeClaudeSnapshot(writer importWriter, inputID int64, snapshot claudeImpo
 		savedParents, err = savedClaudeParents(t.tx, inputID)
 		if err == nil {
 			result.addUnparsedDiagnostics(claudecode.RejectNewParentCycles(snapshot.parentUpdates, savedParents))
-			// Replace only changed owners; unchanged original text keeps imported_at.
 			for identity := range snapshot.changed {
 				if _, observed := snapshot.parentUpdates[identity]; !observed && savedParents[identity] != "" {
 					snapshot.parentUpdates[identity] = savedParents[identity]
@@ -297,8 +293,6 @@ func (owner *claudeOwnerSnapshot) messageOrderChanged(db *DB, inputID int64, ide
 		if pos.number != m.Number || pos.path != m.OriginPath || pos.line != m.OriginLine {
 			different = true
 		}
-		// Deletion alone can leave gaps. While logs are still missing, only
-		// a mismatch in the relative order of the present messages needs repair.
 		if hasMissing && pos.number > 0 {
 			if pos.number < previous {
 				return true, nil
@@ -351,8 +345,6 @@ func deleteClaudeOwnerForReplacement(tx *writeTx, inputID int64, identity string
 		if err != nil {
 			return err
 		}
-		// Retained messages still reference the session; SQLite checks the
-		// replacement session at commit and resets deferral at transaction end.
 		if _, err := tx.Exec(`PRAGMA defer_foreign_keys=ON`); err != nil {
 			return err
 		}
@@ -364,8 +356,6 @@ func deleteClaudeOwnerForReplacement(tx *writeTx, inputID int64, identity string
 	return err
 }
 
-// Non-text appendages may change a file hash without changing stored owner text
-// or metadata. Their cursor and relation evidence still participate in the pass.
 func claudeOwnerUnchanged(db *DB, inputID int64, identity string, owner *claudeOwnerSnapshot, expected, saved []MessageRow) (bool, error) {
 	if len(owner.records) == 0 || !reflect.DeepEqual(expected, saved) {
 		return false, nil

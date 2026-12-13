@@ -31,8 +31,6 @@ func (t importTx) InsertMessage(msg ingest.NormalizedMessage) error {
 	return insertMessage(t.tx, t.inputID, msg)
 }
 
-// ReplaceSession clears one conversation before a canonical group rewrite.
-// The enclosing transaction also owns replacement rows and import cursors.
 func (t importTx) ReplaceSession(source ingest.Source, sessionID string) error {
 	identity := rootIdentity(sessionID)
 	if _, err := t.tx.Exec(`DELETE FROM messages WHERE input_id=? AND source=? AND identity=?`, t.inputID, string(source), identity); err != nil {

@@ -9,8 +9,6 @@ import (
 	"testing"
 )
 
-// unsetAllGitEnv clears GIT_* variables because they can affect repository
-// discovery. An empty GIT_DIR value is not equivalent to unsetting it.
 func unsetAllGitEnv(t *testing.T) {
 	t.Helper()
 	for _, kv := range os.Environ() {
@@ -44,8 +42,6 @@ func TestResolveRepoPath_Empty(t *testing.T) {
 }
 
 func TestResolveRepoPath_Worktree(t *testing.T) {
-	// This pins worktree-marker precedence over Git discovery, including for a
-	// cwd that does not exist.
 	unsetAllGitEnv(t)
 
 	tests := []struct {
@@ -74,7 +70,6 @@ func TestResolveRepoPath_Worktree(t *testing.T) {
 			want: "/Users/foo/repo",
 		},
 		{
-			// Repeated markers resolve at the first occurrence.
 			name: "multiple fragments cut at first occurrence",
 			cwd:  "/foo/.claude/worktrees/x/.claude/worktrees/y",
 			want: "/foo",
@@ -88,7 +83,6 @@ func TestResolveRepoPath_Worktree(t *testing.T) {
 		})
 	}
 
-	// A lookalike marker without the trailing slash must not select a worktree.
 	t.Run("similar but not exact does not match", func(t *testing.T) {
 		cwd := "/foo/bar/.claude/worktreesXYZ/baz"
 		if got := ResolveRepoPath(cwd); got != cwd {
@@ -101,14 +95,11 @@ func TestResolveRepoPath_GitToplevel(t *testing.T) {
 	unsetAllGitEnv(t)
 
 	dir := t.TempDir()
-	// Resolve symlinks because Git reports the canonical temporary path on macOS.
 	want, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		t.Fatalf("EvalSymlinks(%q): %v", dir, err)
 	}
 
-	// Allow git init under CI safe.directory restrictions without changing the
-	// production Git invocation.
 	cmd := exec.Command("git", "-c", "safe.directory=*", "-C", dir, "init", "-q")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git init failed: %v\n%s", err, out)
@@ -298,8 +289,6 @@ func TestResolveRepoPath_IgnoresGitEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	nonGit := t.TempDir()
-	// Build all repositories before poisoning the environment. A foreign linked
-	// worktree also catches isolation applied only to the first Git command.
 	for _, commonOnly := range []bool{false, true} {
 		t.Run(fmt.Sprintf("common-only=%t", commonOnly), func(t *testing.T) {
 			env := map[string]string{"GIT_COMMON_DIR": filepath.Join(foreignRepo, ".git")}

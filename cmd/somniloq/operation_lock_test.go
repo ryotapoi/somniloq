@@ -16,7 +16,6 @@ import (
 	"github.com/ryotapoi/somniloq/internal/core"
 )
 
-// The child pauses at the real DB-open boundary, after import has acquired its lock.
 func TestImportLockProcessHelper(t *testing.T) {
 	path := os.Getenv("SOMNILOQ_IMPORT_LOCK_DB")
 	if path == "" {

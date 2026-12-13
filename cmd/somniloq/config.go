@@ -19,7 +19,6 @@ const configSetupHint = "Run somniloq config init, then use --config default."
 
 var configNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
-// config holds validated CLI settings and canonical filesystem paths.
 type config struct {
 	DB             string
 	Inputs         []core.Input
@@ -28,7 +27,6 @@ type config struct {
 	DayBoundary    string
 }
 
-// ConfigIOError distinguishes filesystem failures from invalid settings.
 type ConfigIOError struct{ Err error }
 
 func (e *ConfigIOError) Error() string { return e.Err.Error() }
@@ -65,7 +63,6 @@ func loadConfig(nameOrPath string) (config, error) {
 		}
 		return config{}, &ConfigIOError{Err: err}
 	}
-	// EvalSymlinks can skip the OS search checks on a directory followed by "..".
 	pathInfo, err := os.Stat(path)
 	if os.IsNotExist(err) {
 		return config{}, fmt.Errorf("missing config %s\n%s", path, configSetupHint)
@@ -186,7 +183,6 @@ func validateProjectAliases(groups map[string][]string) error {
 	slices.Sort(names)
 	for _, canonical := range names {
 		for _, name := range append([]string{canonical}, groups[canonical]...) {
-			// An empty name would match every project as a substring.
 			if strings.TrimSpace(name) == "" {
 				return fmt.Errorf("projectAliases: empty name in %q", canonical)
 			}

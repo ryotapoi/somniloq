@@ -9,8 +9,6 @@ import (
 	"github.com/ryotapoi/somniloq/internal/core"
 )
 
-// decodeJSONArray pins the wire format: unmarshalling into maps catches
-// wrong/missing field names that a struct round-trip would hide.
 func decodeJSONArray(t *testing.T, data []byte) []map[string]any {
 	t.Helper()
 	var got []map[string]any

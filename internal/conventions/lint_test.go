@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -98,7 +99,21 @@ func lintViolations(t *testing.T, dir, config string, packages ...string) []lint
 
 func TestLintViolationFixtures(t *testing.T) {
 	const fixtureRoot = "internal/conventions/testdata/violations/"
-	report := lintViolations(t, repoRoot, ".golangci.yml", "./"+fixtureRoot+"staticcheck", "./"+fixtureRoot+"nolintlint")
+	dir := t.TempDir()
+	copyRepoFiles(t, dir, ".golangci.yml", "go.mod", "go.sum", "tools/go.mod", "tools/go.sum")
+	for _, fixtureDir := range []string{"staticcheck", "nolintlint"} {
+		path := fixtureRoot + fixtureDir
+		if err := os.CopyFS(filepath.Join(dir, path), os.DirFS(filepath.Join(repoRoot, path))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, file := range []string{"invalid_separator.go", "space_before_name.go"} {
+		path := filepath.Join(dir, fixtureRoot, "nolintlint", file)
+		if err := os.Rename(path+".txt", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report := lintViolations(t, dir, ".golangci.yml", "./"+fixtureRoot+"staticcheck", "./"+fixtureRoot+"nolintlint")
 	fixtures := []struct {
 		file          string
 		linter        string
@@ -134,7 +149,7 @@ func TestLintViolationFixtures(t *testing.T) {
 			} else if len(issues) != 1 || issues[0].FromLinter != fixture.linter || !strings.Contains(issues[0].Text, fixture.message) {
 				t.Errorf("expected %q from %q, got %+v", fixture.message, fixture.linter, issues)
 			}
-			invalid, err := invalidNolintPositions(filepath.Join(repoRoot, path))
+			invalid, err := invalidNolintPositions(filepath.Join(dir, path))
 			if err != nil {
 				t.Fatal(err)
 			}

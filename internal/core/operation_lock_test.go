@@ -208,7 +208,6 @@ func TestClaudeOperationLockPreservesLaterSiblingConflict(t *testing.T) {
 				}
 			}()
 			go func() {
-				// Resolution runs after ScanFiles; the new sibling cannot enter this snapshot.
 				result, err := importClaudeSnapshots(importWriter{db: db, importedAt: "2026-01-01T00:00:02Z"}, id, root, claudecode.NewAdapter(func(string) string { close(ready); <-release; return "" }), full)
 				if err == nil && (result.FilesScanned != 3 || len(result.Errors) > 0 || len(result.UnparsedDiagnostics) > 0) {
 					err = fmt.Errorf("snapshot import: %+v", result)
@@ -293,7 +292,6 @@ func TestCodexFullOperationLockPreservesLaterRollout(t *testing.T) {
 	defer resume.Do(func() { close(release) })
 	done := make(chan error, 1)
 	go func() {
-		// Repository resolution occurs during body loading, after the full file list and owner index.
 		result, err := importCodexGroups(importWriter{db: db, importedAt: "2026-01-01T00:00:02Z"}, id, root, codex.NewAdapter(func(string) string { close(ready); <-release; return "" }), true)
 		if err == nil && (result.FilesScanned != 1 || result.FilesImported != 1 || len(result.Errors) > 0) {
 			err = fmt.Errorf("full import: %+v", result)

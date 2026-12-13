@@ -146,7 +146,6 @@ func importConfiguredCmd(args []string, openDB func(*core.OperationLock, bool) (
 	}
 	importErr := err
 
-	// Keep reporting diagnostics on stderr even when the summary cannot be written.
 	_, summaryErr := fmt.Fprintf(out, "Imported %d files (%d scanned, %d skipped, %d failed, %d unparsed lines)\n",
 		result.FilesImported, result.FilesScanned, result.FilesSkipped, result.FilesFailed, result.UnparsedLines)
 
@@ -168,7 +167,6 @@ func importConfiguredCmd(args []string, openDB func(*core.OperationLock, bool) (
 		return 1, importErr
 	}
 
-	// Errors covers failed files and non-fatal scan failures alike.
 	if len(result.Errors) > 0 {
 		return 1, nil
 	}

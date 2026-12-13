@@ -31,7 +31,6 @@ func classifyLine(line []byte, sessionID, path string, lineNumber int) (*ingest.
 	if len(trimmed) == 0 {
 		return nil, false, nil
 	}
-	// Struct field matching would let a differently cased key override type.
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(trimmed, &fields); err != nil {
 		return nil, false, err

@@ -124,7 +124,6 @@ func TestSearchDetailFixture(t *testing.T) {
 			t.Fatalf("search output = %q, want %q", out.Bytes(), want.Bytes())
 		}
 	}
-	// List and detail share candidate selection, before the AND check.
 	for _, c := range []struct {
 		flags []string
 		total int

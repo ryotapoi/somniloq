@@ -36,8 +36,6 @@ func init() {
 	})
 }
 
-// UTC timestamp text ceases to sort by instant outside four-digit years.
-// SQLite compares BLOBs bytewise, so place signed seconds in unsigned order first.
 func instantKey(instant time.Time) []byte {
 	var key [12]byte
 	binary.BigEndian.PutUint64(key[:8], uint64(instant.Unix())^(1<<63))
@@ -45,7 +43,6 @@ func instantKey(instant time.Time) []byte {
 	return key[:]
 }
 
-// MessageRow carries the original block and physical provenance of a body row.
 type MessageRow struct {
 	UUID       string
 	Role       string
@@ -131,7 +128,6 @@ func getSessionMessagesFiltered(e execer, session SessionRow, filter MessageFilt
 	}
 	query := payloadSQL + fromSQL + messageOrderSQL + pageSQL
 	if pageSQL != "" && (filter.Since != nil || filter.Until != nil) {
-		// If payloads are in the sort projection, SQLite may copy them before OFFSET.
 		query = payloadSQL + ` FROM messages WHERE rowid IN (SELECT rowid` +
 			fromSQL + messageOrderSQL + pageSQL + `)` + messageOrderSQL
 	}

@@ -34,7 +34,6 @@ func (mode SearchTimeMode) valid() bool {
 	return false
 }
 
-// SearchCandidates selects saved owners before their bodies are read or matched.
 type SearchCandidates struct {
 	Inputs        []string
 	Sources       []Source
@@ -143,7 +142,6 @@ func (d *Snapshot) searchOwners() ([]searchOwner, error) {
 	return owners, rows.Err()
 }
 
-// updateKnownTime compares instants while retaining the original timestamp.
 func updateKnownTime(current **string, raw string, latest bool) {
 	parsed, err := time.Parse(time.RFC3339Nano, raw)
 	if err != nil {

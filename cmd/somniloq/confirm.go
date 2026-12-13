@@ -7,7 +7,6 @@ import (
 	"strings"
 )
 
-// confirmYesNo decides from the first input line so it can return before EOF.
 func confirmYesNo(in io.Reader, out io.Writer, prompt string) (bool, error) {
 	if _, err := fmt.Fprint(out, prompt); err != nil {
 		return false, err

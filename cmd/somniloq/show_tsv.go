@@ -22,7 +22,6 @@ func showTSVString(value string) string {
 	return showTSVStringReplacer.Replace(value)
 }
 
-// JSON already escapes C0; escape DEL/C1 without changing JSON string values.
 var showTSVJSONReplacer = func() *strings.Replacer {
 	escapes := []string{}
 	for r := rune(0x7f); r <= 0x9f; r++ {

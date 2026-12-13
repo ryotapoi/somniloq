@@ -365,7 +365,6 @@ func TestSearchGroupsPeriodWithoutPatternsDoesNotReadContent(t *testing.T) {
  INSERT INTO sessions(input_id,source,identity,session_id,imported_at) VALUES(1,'codex','["root"]','root','2026-10-01T00:00:00Z');
  INSERT INTO messages(input_id,source,identity,session_id,uuid,role,content,timestamp,number) VALUES(1,'codex','["root"]','root','one','user','body','2026-10-01T00:00:00Z',1)`, strings.Repeat("a", 64))
 	must(t, err)
-	// Preserve all metadata, but fail if a query evaluates message content.
 	rows, err := db.db.Query(`SELECT * FROM messages LIMIT 0`)
 	must(t, err)
 	columns, err := rows.Columns()

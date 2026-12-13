@@ -16,7 +16,6 @@ import (
 )
 
 func TestConfiguredFixtureJourneys(t *testing.T) {
-	// Date-only CLI bounds use Local; keep the fixture day independent of the host.
 	previous := time.Local
 	time.Local = time.UTC
 	t.Cleanup(func() { time.Local = previous })

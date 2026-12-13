@@ -12,13 +12,11 @@ import (
 )
 
 type ImportResult struct {
-	FilesScanned  int
-	FilesImported int
-	FilesSkipped  int
-	FilesFailed   int
-	UnparsedLines int
-	// UnparsedDiagnostics holds up to five diagnostics across the import run.
-	// Each Codex input selects its first diagnostics by ascending path, then line number.
+	FilesScanned        int
+	FilesImported       int
+	FilesSkipped        int
+	FilesFailed         int
+	UnparsedLines       int
 	UnparsedDiagnostics []error
 	Errors              []error
 }
@@ -133,7 +131,6 @@ func importDatabase(db *DB, opts ImportOptions, now func() string) (*ImportResul
 	return result, nil
 }
 
-// ImportSourceChoices returns the valid --source values in CLI display order.
 func ImportSourceChoices() []string {
 	choices := []string{string(ImportSourceAll)}
 	for _, source := range Sources {
@@ -142,7 +139,6 @@ func ImportSourceChoices() []string {
 	return choices
 }
 
-// Valid reports whether s is ImportSourceAll or the CLI name of a source.
 func (s ImportSource) Valid() bool {
 	_, ok := ParseImportSource(string(s))
 	return ok
@@ -245,8 +241,6 @@ func importCursorInput(writer importWriter, inputID int64, root string, adapter 
 	return importCursorFiles(writer, inputID, root, adapter)
 }
 
-// cursorFullTx leaves transaction completion to the input replacement, while
-// ProcessJSONL retains its per-file parsing and cursor bookkeeping.
 type cursorFullTx struct{ importTx }
 
 func (cursorFullTx) Commit() error   { return nil }

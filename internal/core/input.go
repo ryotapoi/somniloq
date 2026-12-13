@@ -29,7 +29,6 @@ func InputKey(source Source, root string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// AbsolutePath expands home and anchors the path without collapsing components.
 func AbsolutePath(path, base string) (string, error) {
 	if path == "~" || strings.HasPrefix(path, "~/") {
 		home, err := os.UserHomeDir()
@@ -55,8 +54,6 @@ func AbsolutePath(path, base string) (string, error) {
 	return strings.TrimRight(cwd, separator) + separator + path, nil
 }
 
-// CanonicalPath resolves symlinks and parent references in path order.
-// Parent references can cancel components that have not been created.
 func CanonicalPath(path, base string) (string, error) {
 	path, err := AbsolutePath(path, base)
 	if err != nil {
@@ -96,7 +93,6 @@ func CanonicalPath(path, base string) (string, error) {
 			return "", err
 		}
 		if info.Mode()&os.ModeSymlink != 0 {
-			// EvalSymlinks can skip search checks on parent references in the target.
 			if _, err := os.Stat(next); err != nil {
 				return "", err
 			}

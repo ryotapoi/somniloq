@@ -305,8 +305,6 @@ func TestImport_CursorAgentTurnEnded(t *testing.T) {
 			must(t, os.WriteFile(eventOnly, []byte(event+"\n"), 0o644))
 			seed := prefix
 			if legacy {
-				// Hide the event type without changing the byte offsets so the
-				// seed matches what an older importer stored from this prefix.
 				seed = strings.Replace(prefix, `"type":"turn_ended"`, `"xxxx":"turn_ended"`, 1)
 			}
 			must(t, os.WriteFile(path, []byte(seed), 0o644))

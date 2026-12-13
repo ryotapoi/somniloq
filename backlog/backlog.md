@@ -21,9 +21,9 @@
 
   完了条件: 案 7・9・11 の検査が入っている。ADR 0021、ADR 0022、ADR 0027 が消えている。
 
-- [ ] 残りの ADR とコメントを消し、情報管理の決まりを改める
+- [x] 残りの ADR とコメントを消し、情報管理の決まりを改める
 
-  設計の 4.1 の段 7。
+  設計の 4.1 の段 7。削除前の設計は `ebe90d7:backlog/adr-comment-removal.md`。
 
   完了条件: 4.2 節の ADR の文の対応表がすべて埋まり、コメントの上限がすべて 0 になっている。`decisions/` が無い。`docs/information-management.md` と `AGENTS.md` が設計の 4.3 節のとおりに改まっている。`backlog/adr-comment-removal.md` が消えている。
 

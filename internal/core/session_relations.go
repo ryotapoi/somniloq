@@ -7,8 +7,6 @@ import (
 	"github.com/ryotapoi/somniloq/internal/ingest"
 )
 
-// SessionResolution separates grouping membership from confirmed descendants.
-// Missing parents are keys only; they never become saved members.
 type SessionResolution struct {
 	Self              SessionRow
 	Parent            *SessionRow
@@ -29,8 +27,6 @@ type sessionNamespace struct {
 	source  Source
 }
 
-// SessionResolver shares namespace relations for one read operation.
-// MessageCount and BodySize are zero in every resolved row.
 type SessionResolver struct {
 	snapshot   *Snapshot
 	namespaces map[sessionNamespace]*sessionRelations
@@ -40,7 +36,6 @@ func (d *Snapshot) NewSessionResolver() *SessionResolver {
 	return &SessionResolver{snapshot: d, namespaces: map[sessionNamespace]*sessionRelations{}}
 }
 
-// Resolve preserves full REF validation and optionally expands descendants.
 func (r *SessionResolver) Resolve(ref string, descendants bool) (*SessionResolution, error) {
 	self, err := r.snapshot.lookupSessionREF(ref, sessionMetadataSelect)
 	if err != nil || self == nil {
@@ -210,8 +205,6 @@ func (g *sessionRelations) resolve(self SessionRow, descendants bool) *SessionRe
 	return result
 }
 
-// resolveSessionGroups builds each namespace graph once, keeping saved members
-// separate from missing parent keys and preserving the single-REF resolver rules.
 func resolveSessionGroups(sessions []SessionRow) []*SessionResolution {
 	namespaces := map[sessionNamespace][]SessionRow{}
 	results := []*SessionResolution{}

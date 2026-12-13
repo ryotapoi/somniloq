@@ -65,9 +65,10 @@ func TestHumanReview(t *testing.T) {
 	copySkipFixtures := func(version string) {
 		t.Helper()
 		fixtures := filepath.Join(conventions, "testdata/violations/skip", version)
-		for _, name := range []string{"integration_test.go", "skips_test.go", "suite.go", "tagged_suite.go", "unit_test.go"} {
+		for _, name := range []string{"integration_test.go", "suite.go", "tagged_suite.go", "unit_test.go"} {
 			copyFile(filepath.Join(fixtures, name), filepath.Join("pkg", name))
 		}
+		copyFile(filepath.Join(fixtures, "skips_test.go.txt"), "pkg/skips_test.go")
 		copyFile(filepath.Join(fixtures, "platform_test.go"), platformTest)
 	}
 	scriptPath := filepath.Join(repo, "scripts", "human-review.sh")

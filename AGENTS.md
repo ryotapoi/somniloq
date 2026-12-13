@@ -7,11 +7,10 @@ somniloq は複数の coding agent のセッションログ（JSONL）を SQLite
 作業開始時に [開発時の取り決め](docs/development.md) を読む。その他はタスクに必要な文書だけを読み、判断に影響する実体を推測で済ませない。
 
 - 目的、非目標、保持制約: `docs/requirements.md`
-- 横断する設計判断とその理由: `decisions/` の `status: current` の ADR
 - JSONL の版別の観測: `cache/`。時点を確認する
 - 開発時の言語・操作: `docs/development.md`
 - 検証方法と必須 gate: `docs/verification.md`
 - 規則と、それを強制している検査の対応: `docs/enforced-rules.md`
 - 版を切る作業: `docs/release.md`
-- `docs/`、`backlog/`、`decisions/`、`cache/` の変更: `docs/information-management.md`
-- 過去の判断の理由: `decisions/` の `status: superseded` の ADR
+- `docs/`、`backlog/`、`cache/` の変更: `docs/information-management.md`
+- 変更の経緯と過去の判断: Git 履歴

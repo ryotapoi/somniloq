@@ -45,7 +45,6 @@ const sessionMetadataFrom = `
  LEFT JOIN sessions p ON p.input_id=s.input_id AND p.source=s.source AND p.identity=s.parent_identity
  LEFT JOIN sessions r ON r.input_id=s.input_id AND r.source=s.source AND r.identity=s.root_identity`
 
-// Metadata reads omit body aggregates; zero placeholders preserve the scanner.
 const sessionMetadataSelect = sessionMetadataColumns + `, 0, 0` + sessionMetadataFrom
 
 var sessionRowSelect = sessionMetadataColumns + `,
@@ -53,8 +52,6 @@ var sessionRowSelect = sessionMetadataColumns + `,
  COALESCE(SUM(OCTET_LENGTH(m.content)) FILTER (WHERE ` + ownerBodyCondition + `), 0)` + sessionMetadataFrom + `
  LEFT JOIN messages m ON s.input_id=m.input_id AND s.source=m.source AND s.identity=m.identity`
 
-// rowScanner abstracts *sql.Row and *sql.Rows so scanSessionRow serves both
-// single-row and multi-row queries.
 type rowScanner interface {
 	Scan(dest ...any) error
 }
@@ -121,8 +118,6 @@ var (
 
 func timeFilterConditions(filter SessionFilter, column timestampColumn) (conditions []string, args []any) {
 	if filter.Since != "" || filter.Until != "" {
-		// Unknown source timestamps are stored as NULL or empty strings. They
-		// remain visible without a time filter, but must not match a range.
 		conditions = append(conditions, column.sql+" <> ''")
 	}
 	if filter.Since != "" {
@@ -183,9 +178,6 @@ type ProjectRow struct {
 	SessionCount int
 }
 
-// ListProjects deliberately ignores filter.Projects and returns raw repo_path
-// groups. The CLI applies project-alias display normalization and merges rows
-// that collapse to the same canonical display name.
 func (d *Snapshot) ListProjects(filter SessionFilter) ([]ProjectRow, error) {
 	query := `SELECT COALESCE(MIN(s.repo_path), ''), COUNT(*)
 	FROM sessions s`

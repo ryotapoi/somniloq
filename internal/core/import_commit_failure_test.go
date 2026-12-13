@@ -26,8 +26,6 @@ func writeCommitFixture(t *testing.T, root, id, parent, body string) string {
 	return path
 }
 
-// The trigger synchronizes the reader lock with the second writer group,
-// after the first independent group has committed, without timing assumptions.
 func TestCodexCommitBusyPreservesGroupsAndConnection(t *testing.T) {
 	root := testTempDir(t)
 	path := shortBusyTimeoutDBPath(t)
@@ -174,8 +172,6 @@ func TestCodexCommitWaitsForReader(t *testing.T) {
 		t.Fatal("import did not reach the cursor write")
 	}
 
-	// In rollback journal mode a pending commit prevents new readers from
-	// acquiring a shared lock while the existing reader can keep its lock.
 	poll := time.NewTicker(time.Millisecond)
 	defer poll.Stop()
 	for {

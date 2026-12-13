@@ -79,7 +79,6 @@ func TestResolutionCodexParentArrivalAndScope(t *testing.T) {
 	if len(hits) < 2 || hits[0].REF != child || hits[1].REF != grand {
 		t.Fatalf("scope order: %+v", hits)
 	}
-	// The stored explicit cycle is unconfirmed, not repaired in storage.
 	_, err = db.db.Exec(`UPDATE sessions SET parent_identity='["grandchild"]' WHERE input_id=? AND identity='["root"]'`, r.Self.InputID)
 	must(t, err)
 	r = requireResolution(t, db, child)

@@ -21,50 +21,26 @@ const MaxUnparsedDiagnostics = 5
 type LineOutcome int
 
 const (
-	// LineIgnored means the line was understood and intentionally not stored:
-	// blank lines, metadata buffered for a later flush, or record types the
-	// source deliberately does not import.
 	LineIgnored LineOutcome = iota
-	// LineWroteBody means the line was accepted and a session row is guaranteed
-	// to exist for the file. The handler may return it for each accepted line.
 	LineWroteBody
 	LineUnparsed
 )
 
-// LineResult reports how a FileHandler consumed one line and, when it was
-// unparsed, the diagnostic for that line.
 type LineResult struct {
 	Outcome    LineOutcome
 	Diagnostic error
 }
 
 type ProcessResult struct {
-	UnparsedLines int
-	// UnparsedDiagnostics holds up to five parse or normalization diagnostics
-	// in encounter order. Each one identifies the physical JSONL line.
+	UnparsedLines       int
 	UnparsedDiagnostics []error
 }
 
-// FileHandler is the source-specific part of processing one JSONL file.
-// ProcessJSONL owns the shared skeleton (open, seek, offset tracking,
-// transaction lifecycle, import_state advance); the handler owns record
-// interpretation and any per-file state.
 type FileHandler interface {
-	// Begin restores per-file state from the already-imported prefix before
-	// any line is handled. Sources without resume state return nil.
 	Begin(path string, offset int64) error
-	// HandleLine receives each raw line, including blank ones, and reports how it was consumed.
-	// Diagnostic is used only when the outcome is LineUnparsed. On a non-nil
-	// error the result carries no meaning: the runner aborts the file and rolls
-	// back, discarding the entire result.
 	HandleLine(tx ImportTransaction, line []byte) (LineResult, error)
 }
 
-// ProcessJSONL runs the shared skeleton of an incremental JSONL import: it
-// feeds every line after offset to handler inside one transaction, then
-// advances import_state, and commits. If no body record has ever been written
-// for the file, it commits nothing and keeps the old offset so the next import
-// re-reads the meta-only prefix once a body record finally appears.
 func ProcessJSONL(newTransaction NewImportTransaction, source Source, handler FileHandler, path string, offset int64) (ProcessResult, error) {
 	return processJSONL(newTransaction, source, handler, path, offset, func(path string) (readSeekCloser, error) {
 		return os.Open(path)
@@ -96,8 +72,6 @@ func processJSONL(newTransaction NewImportTransaction, source Source, handler Fi
 	}
 	defer tx.Rollback()
 
-	// import_state only advances after a body record was committed, so a
-	// positive offset proves a sessions row already exists for this file.
 	hasBody := offset > 0
 	var unparsedTailBytes int64
 	consumed, err := ForEachLine(f, -1, func(line []byte) error {
@@ -112,8 +86,6 @@ func processJSONL(newTransaction NewImportTransaction, source Source, handler Fi
 				result.UnparsedDiagnostics = append(result.UnparsedDiagnostics, lineResult.Diagnostic)
 			}
 		case LineUnparsed:
-			// An unterminated final line may still be appended to. Retry it
-			// from its start, while accepting valid JSON without a trailing LF.
 			if line[len(line)-1] != '\n' {
 				unparsedTailBytes = int64(len(line))
 			}
@@ -148,7 +120,6 @@ func processJSONL(newTransaction NewImportTransaction, source Source, handler Fi
 	return result, nil
 }
 
-// ErrDrainRemainingLines tells ForEachLine to read to EOF without any further callbacks.
 var ErrDrainRemainingLines = errors.New("drain remaining lines")
 
 func ForEachLine(r io.Reader, limit int64, fn func(line []byte) error) (int64, error) {
@@ -162,7 +133,6 @@ func ForEachLine(r io.Reader, limit int64, fn func(line []byte) error) (int64, e
 			case nil:
 			case ErrDrainRemainingLines:
 				if err == nil {
-					// Reader.WriteTo can bypass a pending error when delegating to its source or destination.
 					drained, err := io.Copy(io.Discard, struct{ io.Reader }{reader})
 					return consumed + drained, err
 				}

@@ -517,7 +517,6 @@ func TestClaudeArrivalAppendIsolationAndFull(t *testing.T) {
 	if preserved == nil {
 		t.Fatal("full deleted other input")
 	}
-	// Failed replacement leaves text, relation and cursor in the old transaction.
 	path := filepath.Join(root, "p/r/subagents/agent-child.jsonl")
 	old, err := db.GetImportState(s.InputID, path)
 	must(t, err)

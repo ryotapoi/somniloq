@@ -171,7 +171,6 @@ func TestImportConfiguredCmd_FullConfirmation(t *testing.T) {
 	}
 }
 
-// Pins the summary line scripts parse, including the unparsed-lines counter.
 func TestImportConfiguredCmd_OutputIncludesUnparsedLines(t *testing.T) {
 	dir := t.TempDir()
 	projDir := filepath.Join(dir, "-Users-test-proj")
