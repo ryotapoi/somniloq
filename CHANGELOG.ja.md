@@ -2,6 +2,16 @@
 
 [English](CHANGELOG.md) · 日本語
 
+## v0.16.3 — 2026-12-13
+
+### 修正
+
+- Codex の `import --full` が、書き込み transaction を開く前に repository を解決するようにした。full import 中に `git` を実行しながら SQLite の書き込み lock を持つことがなくなり、ほかの接続が `SQLITE_BUSY` で失敗しにくくなった。
+
+### 変更
+
+- そのほかは配布するバイナリの挙動ではなく、リポジトリの検査と文書の変更である。CI が import の並行処理のモデルを検査し、コメント上限を基準の commit と比べる。source ごとの規則を 1 つの表に集めた。superseded の決定記録をさらに 5 件消した。`scripts/verify.sh` は `VERIFY_BASE` を必要とする。
+
 ## v0.16.2 — 2026-12-13
 
 ### 変更

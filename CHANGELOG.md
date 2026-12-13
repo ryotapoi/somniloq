@@ -2,6 +2,16 @@
 
 English · [日本語](CHANGELOG.ja.md)
 
+## v0.16.3 — 2026-12-13
+
+### Fixed
+
+- Codex `import --full` resolves repositories before it opens the write transaction. It no longer holds SQLite's write lock while running `git`, so other connections are less likely to fail with `SQLITE_BUSY` during a full import.
+
+### Changed
+
+- The rest of this version changes how the repository is checked and documented, not the released binary's behavior: CI gates the import-concurrency model and compares the comment budget against a baseline commit, source-specific rules are defined in one table, and 5 more superseded decision records are removed. `scripts/verify.sh` now requires `VERIFY_BASE`.
+
 ## v0.16.2 — 2026-12-13
 
 ### Changed
