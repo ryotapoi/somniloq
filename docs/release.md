@@ -18,14 +18,6 @@
 ## 公開
 
 - 通知ファイルが対象タグに含まれ、配布するビルドの依存関係・Go version に合っていることを確認する。バイナリの配布アーカイブには `LICENSE` と `THIRD-PARTY-NOTICES.txt` を同梱する。
-- タグは、版を切る段では付けない。版を切る commit を `main` に push し、その commit の `CI` が成功してから、その commit にタグを付けて push する。CI が落ちたら直す commit を足して push し直し、最後の commit で成功してからタグを付ける。`go install ...@latest` は Git のタグから版を選ぶので、タグを先に push すると CI の結果が出る前に新しい版が入る。`CI` が push で走るのは `main` の更新時なので、コミット SHA で実行を絞り込む。
-
-  ```sh
-  sha=$(git rev-parse --verify HEAD) &&  # The commit to tag.
-    gh run list --workflow ci.yml --branch main --event push --commit "$sha" --status success
-  ```
-
-  一覧から実行 ID を選び、`gh run view <実行ID>` で、同じ実行のすべてのジョブ（`go` と `formal` を含む）が成功していることを確認する。すべての成功を確認できるまでタグを付けない。成功を確認してからタグを付けて push し、GitHub Release を作る版では指定版のタグで `gh release` を作成する。
 - Release 本文には、直前の GitHub Release 以降の主な変更の短い要約と、英語・日本語の CHANGELOG へのリンクを置く。リンクは `main` ではなく今回のリリースタグのファイルに固定する。
 
 ## ライセンス通知
