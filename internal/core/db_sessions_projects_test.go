@@ -8,10 +8,10 @@ import (
 func TestListSessionsAndProjectsOrderByInstant(t *testing.T) {
 	db := testDB(t)
 	for _, session := range []SessionMeta{
-		{Source: SourceClaudeCode, SessionID: "repo-a-early", RepoPath: "/instant/RepoA", StartedAt: "2026-03-28T10:00:00+02:00"},
-		{Source: SourceClaudeCode, SessionID: "repo-a-latest", RepoPath: "/instant/RepoA", StartedAt: "2026-03-28T11:00:00+02:00"},
+		{Source: SourceClaudeCode, SessionID: "repo-a-early-utc-offset", RepoPath: "/instant/RepoA", StartedAt: "2026-03-28T10:00:00+02:00"},
+		{Source: SourceClaudeCode, SessionID: "repo-a-latest-utc-offset", RepoPath: "/instant/RepoA", StartedAt: "2026-03-28T11:00:00+02:00"},
 		{Source: SourceClaudeCode, SessionID: "repo-b", RepoPath: "/instant/RepoB", StartedAt: "2026-03-28T08:30:00Z"},
-		{Source: SourceClaudeCode, SessionID: "repo-c", RepoPath: "/instant/RepoC", StartedAt: "2026-03-28T08:00:00.5Z"},
+		{Source: SourceClaudeCode, SessionID: "repo-c-fractional-second", RepoPath: "/instant/RepoC", StartedAt: "2026-03-28T08:00:00.5Z"},
 		{Source: SourceClaudeCode, SessionID: "repo-d", RepoPath: "/instant/RepoD", StartedAt: "2026-03-28T09:30:00Z"},
 	} {
 		must(t, db.UpsertSession(testInput(t, db, session.Source), session, "2026-03-28T15:00:00Z"))
@@ -21,7 +21,7 @@ func TestListSessionsAndProjectsOrderByInstant(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListSessions: %v", err)
 	}
-	wantSessions := []string{"repo-d", "repo-a-latest", "repo-b", "repo-c", "repo-a-early"}
+	wantSessions := []string{"repo-d", "repo-a-latest-utc-offset", "repo-b", "repo-c-fractional-second", "repo-a-early-utc-offset"}
 	if len(sessions) != len(wantSessions) {
 		t.Fatalf("ListSessions rows = %d, want %d", len(sessions), len(wantSessions))
 	}
