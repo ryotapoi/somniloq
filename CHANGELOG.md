@@ -2,6 +2,12 @@
 
 English · [日本語](CHANGELOG.ja.md)
 
+## v0.16.4 — 2026-12-13
+
+### Changed
+
+- The released binary behaves as in v0.16.3. This version changes only how the repository is checked and documented: CI gates the CLI surface, config handling, test isolation, and ingest contracts, the Go comment budget is 0 for every file, and the remaining decision records are removed in favor of Git history.
+
 ## v0.16.3 — 2026-12-13
 
 ### Fixed
