@@ -9,7 +9,6 @@ import (
 
 func TestOpenDB_FilePermissions(t *testing.T) {
 	if os.Getenv("SOMNILOQ_DB_PERMISSIONS_CHILD") != "1" {
-		// Isolate the process-wide umask from other tests.
 		cmd := exec.Command("sh", "-c", `umask 022; exec "$@"`, "sh", os.Args[0], "-test.run=^TestOpenDB_FilePermissions$", "-test.v")
 		cmd.Env = append(os.Environ(), "SOMNILOQ_DB_PERMISSIONS_CHILD=1")
 		if output, err := cmd.CombinedOutput(); err != nil {

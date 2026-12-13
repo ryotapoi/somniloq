@@ -4,14 +4,91 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ryotapoi/somniloq/internal/core"
 )
+
+func TestConfigStagingPatternCannotNameConfigOrDatabase(t *testing.T) {
+	for _, tc := range []struct {
+		config   string
+		database string
+	}{
+		{"config.toml", "history.db"},
+		{".somniloq-config-~123", "history.db"},
+		{"config.toml", ".somniloq-config-~456"},
+		{".somniloq-config-~123", ".somniloq-config-~~456"},
+		{".somniloq-config-~~123", ".somniloq-config-~456"},
+		{".somniloq-config-~123", ".somniloq-config-~456"},
+	} {
+		pattern := configStagingPattern(tc.config, tc.database)
+		prefix, suffix := pattern, ""
+		if wildcard := strings.LastIndexByte(pattern, '*'); wildcard >= 0 {
+			prefix, suffix = pattern[:wildcard], pattern[wildcard+1:]
+		}
+		for _, name := range []string{tc.config, tc.database} {
+			middle, hasPrefix := strings.CutPrefix(name, prefix)
+			suffixValue, hasSuffix := strings.CutSuffix(middle, suffix)
+			random, err := strconv.ParseUint(suffixValue, 10, 32)
+			if hasPrefix && hasSuffix && err == nil && strconv.FormatUint(random, 10) == suffixValue {
+				t.Errorf("staging pattern %q can generate %q with random suffix %q; staging must never occupy either the config or database destination", pattern, name, suffixValue)
+			}
+		}
+	}
+}
+
+func TestConfigInitPublishesOnlyConfigWithTildeInName(t *testing.T) {
+	dir := canonicalTestPath(t, t.TempDir())
+	destination := filepath.Join(dir, ".somniloq-config-~123")
+	const database = ".somniloq-config-~~456"
+	code, stdout, stderr := runSomniloqMain(t, t.TempDir(), "config", "init", "--output", destination, "--db", database)
+	if code != 0 || stderr != "" || stdout != destination+"\n" {
+		t.Fatalf("config init: exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+	cfg, err := loadConfig(destination)
+	if err != nil || cfg.DB != filepath.Join(dir, database) {
+		t.Fatalf("published config db = %q, error %v", cfg.DB, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != filepath.Base(destination) {
+		t.Fatalf("config init left entries %v, error %v; want only %s", entries, err, destination)
+	}
+}
+
+func TestDefaultCommandsIgnoreLegacyJSONConfig(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".somniloq")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	legacyPath := filepath.Join(dir, "config.json")
+	legacy := []byte(`{"dayBoundary":"04:00","projectAliases":{"new-repo":["old-repo"]}}` + "\n")
+	if err := os.WriteFile(legacyPath, legacy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"import"}, {"search"}, {"projects"}, {"show", "unused"}} {
+		t.Run(args[0], func(t *testing.T) {
+			code, stdout, stderr := runSomniloqMain(t, home, args...)
+			if code != 2 || stdout != "" {
+				t.Fatalf("%v: exit %d, stdout %q, stderr %q; want exit 2 and empty stdout", args, code, stdout, stderr)
+			}
+			got, err := os.ReadFile(legacyPath)
+			if err != nil || !bytes.Equal(got, legacy) {
+				t.Fatalf("legacy JSON = %q, error %v; want unchanged %q", got, err, legacy)
+			}
+			entries, err := os.ReadDir(dir)
+			if err != nil || len(entries) != 1 || entries[0].Name() != "config.json" {
+				t.Fatalf("config directory entries = %v, error %v; want only legacy JSON", entries, err)
+			}
+		})
+	}
+}
 
 func TestResolveDayBoundary_FlagOverridesConfig(t *testing.T) {
 	got, err := resolveDayBoundary("05:30", config{DayBoundary: "04:00"})

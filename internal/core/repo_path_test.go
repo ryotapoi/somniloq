@@ -97,7 +97,6 @@ func TestResolveRepoPath_Worktree(t *testing.T) {
 	})
 }
 
-// Keep these tests sequential because GIT_* changes are process-wide.
 func TestResolveRepoPath_GitToplevel(t *testing.T) {
 	unsetAllGitEnv(t)
 
@@ -133,6 +132,45 @@ func TestResolveRepoPath_GitToplevel(t *testing.T) {
 				t.Errorf("ResolveRepoPath(%q) = %q, want %q", tc.cwd, got, want)
 			}
 		})
+	}
+}
+
+func TestResolveRepoPath_HyphenPrefixedRelativeCWD(t *testing.T) {
+	unsetAllGitEnv(t)
+	dir := t.TempDir()
+	repo := filepath.Join(dir, "-repo")
+	if out, err := exec.Command("git", "-c", "safe.directory=*", "init", "-q", repo).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	if err := os.Mkdir(filepath.Join(repo, "sub"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	cwd := filepath.Join("-repo", "sub")
+	if got := ResolveRepoPath(cwd); got != want {
+		t.Fatalf("ResolveRepoPath(%q) = %q, want %q", cwd, got, want)
+	}
+}
+
+func TestResolveRepoPath_DoesNotForwardGitStderr(t *testing.T) {
+	const probe = "SOMNILOQ_TEST_REPO_STDERR"
+	if cwd := os.Getenv(probe); cwd != "" {
+		if got := ResolveRepoPath(cwd); got != cwd {
+			t.Fatalf("ResolveRepoPath(%q) = %q, want cwd fallback", cwd, got)
+		}
+		return
+	}
+	cwd := filepath.Join(t.TempDir(), "nonexistent")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestResolveRepoPath_DoesNotForwardGitStderr$")
+	cmd.Env = append(cmd.Environ(), probe+"="+cwd)
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil || stderr.Len() != 0 {
+		t.Fatalf("resolver subprocess: %v, stderr %q; Git diagnostics must stay silent", err, stderr.String())
 	}
 }
 
@@ -189,7 +227,6 @@ func TestResolveRepoPath_NotGitRepo(t *testing.T) {
 	})
 }
 
-// Keep Git discovery tests sequential because they clear process-wide GIT_*.
 func linkedWorktree(t *testing.T) (string, string) {
 	t.Helper()
 	return linkedWorktreeNamed(t, "main repo ", "linked tree ")

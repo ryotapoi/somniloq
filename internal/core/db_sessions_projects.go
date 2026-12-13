@@ -34,7 +34,6 @@ type SessionFilter struct {
 	Projects []string
 }
 
-// Keep these selected columns in the same order as scanSessionRow.
 const sessionMetadataColumns = `
  SELECT s.input_id, i.input_key, s.source, s.session_id, s.identity, s.root_identity, s.parent_session_id, s.parent_identity,
  COALESCE(p.identity, ''), COALESCE(r.identity, ''), COALESCE(s.cwd, ''), COALESCE(s.repo_path, ''),
@@ -111,30 +110,27 @@ func scanSessionRows(rows *sql.Rows, operation string) ([]SessionRow, error) {
 	return result, nil
 }
 
-type timestampColumn string
+type timestampColumn struct {
+	sql string
+}
 
-const (
-	sessionStartedAtColumn timestampColumn = "s.started_at"
-	messageTimestampColumn timestampColumn = "m.timestamp"
+var (
+	sessionStartedAtColumn = timestampColumn{sql: "s.started_at"}
+	messageTimestampColumn = timestampColumn{sql: "m.timestamp"}
 )
 
-// timeFilterConditions returns range conditions for filter.Since / filter.Until
-// on a trusted internal timestamp column. The column constants above are the
-// only callers; user-provided values remain query parameters. Both operands are
-// normalized so RFC3339 timestamps with variable fractional-second widths sort
-// by instant rather than text representation.
 func timeFilterConditions(filter SessionFilter, column timestampColumn) (conditions []string, args []any) {
 	if filter.Since != "" || filter.Until != "" {
 		// Unknown source timestamps are stored as NULL or empty strings. They
 		// remain visible without a time filter, but must not match a range.
-		conditions = append(conditions, string(column)+" <> ''")
+		conditions = append(conditions, column.sql+" <> ''")
 	}
 	if filter.Since != "" {
-		conditions = append(conditions, "rfc3339_instant_key("+string(column)+") >= rfc3339_instant_key(?)")
+		conditions = append(conditions, "rfc3339_instant_key("+column.sql+") >= rfc3339_instant_key(?)")
 		args = append(args, filter.Since)
 	}
 	if filter.Until != "" {
-		conditions = append(conditions, "rfc3339_instant_key("+string(column)+") < rfc3339_instant_key(?)")
+		conditions = append(conditions, "rfc3339_instant_key("+column.sql+") < rfc3339_instant_key(?)")
 		args = append(args, filter.Until)
 	}
 	return conditions, args
@@ -156,8 +152,6 @@ func projectsCondition(projects []string) (condition string, args []any) {
 	return "s.repo_path <> '' AND (" + strings.Join(likes, " OR ") + ")", args
 }
 
-// sessionFilterConditions composes the supported SessionFilter conditions in
-// stable parameter order, keeping session metadata and message activity distinct.
 func sessionFilterConditions(filter SessionFilter, column timestampColumn) (conditions []string, args []any) {
 	conditions, args = timeFilterConditions(filter, column)
 	if cond, condArgs := projectsCondition(filter.Projects); cond != "" {

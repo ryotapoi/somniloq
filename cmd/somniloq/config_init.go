@@ -250,13 +250,7 @@ func publishNewConfig(destination, database string, data []byte) (os.FileInfo, e
 		return nil, fmt.Errorf("check config destination: %w", err)
 	}
 
-	// A temporary name must be distinct from either destination even if its random suffix matches.
-	markers := 1
-	for markers == strings.Count(filepath.Base(destination), "~") || markers == strings.Count(filepath.Base(database), "~") {
-		markers++
-	}
-	pattern := ".somniloq-config-" + strings.Repeat("~", markers) + "*"
-	file, err := os.CreateTemp(filepath.Dir(destination), pattern)
+	file, err := os.CreateTemp(filepath.Dir(destination), configStagingPattern(destination, database))
 	if err != nil {
 		return nil, fmt.Errorf("stage config: %w", err)
 	}
@@ -280,4 +274,12 @@ func publishNewConfig(destination, database string, data []byte) (os.FileInfo, e
 		return nil, fmt.Errorf("create config: %w", err)
 	}
 	return info, nil
+}
+
+func configStagingPattern(destination, database string) string {
+	markers := 1
+	for markers == strings.Count(filepath.Base(destination), "~") || markers == strings.Count(filepath.Base(database), "~") {
+		markers++
+	}
+	return ".somniloq-config-" + strings.Repeat("~", markers) + "*"
 }

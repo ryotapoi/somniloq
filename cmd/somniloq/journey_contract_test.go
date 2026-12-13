@@ -120,8 +120,6 @@ func TestConfiguredFixtureJourneys(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// A day-spanning conversation makes the date journey detect renumbering and
-	// accidental whole-conversation retrieval, which the same-day oracle cannot.
 	span := strings.ReplaceAll(claudeTestRecord("span-before", "Before day"), "same-id", "day-span")
 	span = strings.ReplaceAll(span, "2026-03-28T14:00:00Z", "2026-09-30T23:00:00Z")
 	for i, stamp := range []string{"2026-10-01T12:00:00Z", "2026-10-02T00:00:00Z"} {
@@ -154,7 +152,6 @@ func TestConfiguredFixtureJourneys(t *testing.T) {
 			}
 		}
 	}
-	// Build an independent expected owner/body set from the existing source oracle.
 	var oracle struct {
 		Cases []struct {
 			Path       string

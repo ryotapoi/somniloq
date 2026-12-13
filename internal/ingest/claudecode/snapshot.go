@@ -32,124 +32,15 @@ type FileSnapshot struct {
 // A candidate child belongs to the physical file's path root.
 // Parent updates use an empty value to clear a parent and omit unobserved children.
 func (a Adapter) BuildSnapshots(logs []LogFile, expected map[string]*ingest.ImportState) ([]FileSnapshot, map[string]string, []error, []error) {
-	type toolCallKey struct {
-		identity  string
-		toolUseID string
-	}
-
 	var files []FileSnapshot
 	var readErrors, diagnostics []error
 	candidates := map[string]map[string]bool{}
 	repoCache := map[string]string{}
 	for _, log := range logs {
-		path := log.Path
-		data, err := os.ReadFile(path)
+		f, err := a.readNormalizedSnapshot(log, expected[log.Path], repoCache, candidates)
 		if err != nil {
-			readErrors = append(readErrors, fmt.Errorf("%s: %w", path, err))
+			readErrors = append(readErrors, fmt.Errorf("%s: %w", log.Path, err))
 			continue
-		}
-		sum := sha256.Sum256(data)
-		f := FileSnapshot{State: ingest.ImportState{JSONLPath: path, Source: ingest.SourceClaudeCode, FileSize: int64(len(data)), LastOffset: int64(len(data)), ContentHash: hex.EncodeToString(sum[:])}, Titles: map[string]string{}, AgentNames: map[string]string{}, Owners: map[string]struct{}{}}
-		old := expected[path]
-		if old == nil || old.ContentHash != f.State.ContentHash {
-			f.Failures = ingest.NewSnapshotFailures(data, old)
-		}
-		rootID, agent := log.rootID, log.agentID
-		calls := map[toolCallKey]bool{}
-		results := map[toolCallKey][]string{}
-		var offset int64
-		lineNumber := 0
-		_, err = ingest.ForEachLine(bytes.NewReader(data), -1, func(line []byte) error {
-			lineNumber++
-			at := offset
-			offset += int64(len(line))
-			fail := func(err error) {
-				f.Failures.Add(at, func() error { return fmt.Errorf("%s:%d: %w", path, lineNumber, err) })
-				if line[len(line)-1] != '\n' {
-					f.State.LastOffset = at
-				}
-			}
-			if len(bytes.TrimSpace(line)) == 0 {
-				return nil
-			}
-			rec, err := ParseRecord(line)
-			if err != nil {
-				fail(err)
-				return nil
-			}
-			if agent != "" && (rec.Type == "user" || rec.Type == "assistant") && rec.AgentID != agent {
-				fail(fmt.Errorf("agentId does not match physical subagent identity %q", agent))
-				return nil
-			}
-			identity := ingest.Identity(rec.SessionID)
-			if agent != "" {
-				identity = ingest.Identity(rootID, agent)
-			}
-			switch rec.Type {
-			case "custom-title":
-				f.Titles[identity] = rec.CustomTitle
-			case "agent-name":
-				f.AgentNames[identity] = rec.AgentName
-			case "user", "assistant":
-				repo, ok := repoCache[rec.CWD]
-				if !ok {
-					repo = a.resolveRepoPath(rec.CWD)
-					repoCache[rec.CWD] = repo
-				}
-				normalized, blocks, err := NormalizeRecord(rec, repo)
-				if err != nil {
-					fail(err)
-					return nil
-				}
-				if strings.TrimSpace(normalized.Message.Content) == "" {
-					normalized.Session.StartedAt = ""
-					normalized.Session.EndedAt = ""
-				}
-				normalized.Session.Identity = identity
-				normalized.Message.Identity = identity
-				if agent != "" {
-					normalized.Session.RootIdentity = ingest.Identity(rootID)
-				}
-				normalized.Message.OriginPath = log.originPath
-				normalized.Message.OriginLine = lineNumber
-				normalized.Message.Membership = "body"
-				f.Records = append(f.Records, *normalized)
-				var result struct {
-					AgentID string `json:"agentId"`
-				}
-				_ = json.Unmarshal(rec.ToolUseResult, &result)
-				for _, block := range blocks {
-					if rec.Type == "assistant" && block.Type == "tool_use" && (block.Name == "Agent" || block.Name == "Task") && block.ID != "" {
-						calls[toolCallKey{identity: identity, toolUseID: block.ID}] = true
-					}
-					if rec.Type == "user" && block.Type == "tool_result" && block.ToolUseID != "" && result.AgentID != "" {
-						key := toolCallKey{identity: identity, toolUseID: block.ToolUseID}
-						results[key] = append(results[key], result.AgentID)
-					}
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			readErrors = append(readErrors, fmt.Errorf("%s: %w", path, err))
-			continue
-		}
-		// Resolve cursor diagnostics now so raw bytes do not survive alongside
-		// every file's normalized records until the storage transaction ends.
-		if old == nil || old.ContentHash != f.State.ContentHash {
-			f.Diagnostics = f.Failures.Diagnostics
-		}
-		for call, agents := range results {
-			if !calls[call] {
-				continue
-			}
-			for _, childAgent := range agents {
-				child := ingest.Identity(rootID, childAgent)
-				if candidates[child] == nil {
-					candidates[child] = map[string]bool{}
-				}
-				candidates[child][call.identity] = true
-			}
 		}
 		files = append(files, f)
 	}
@@ -187,6 +78,119 @@ func (a Adapter) BuildSnapshots(logs []LogFile, expected map[string]*ingest.Impo
 		f.Records = records
 	}
 	return files, parentUpdates, readErrors, diagnostics
+}
+
+func (a Adapter) readNormalizedSnapshot(log LogFile, old *ingest.ImportState, repoCache map[string]string, candidates map[string]map[string]bool) (FileSnapshot, error) {
+	type toolCallKey struct {
+		identity  string
+		toolUseID string
+	}
+
+	path := log.Path
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return FileSnapshot{}, err
+	}
+	sum := sha256.Sum256(data)
+	f := FileSnapshot{State: ingest.ImportState{JSONLPath: path, Source: ingest.SourceClaudeCode, FileSize: int64(len(data)), LastOffset: int64(len(data)), ContentHash: hex.EncodeToString(sum[:])}, Titles: map[string]string{}, AgentNames: map[string]string{}, Owners: map[string]struct{}{}}
+	if old == nil || old.ContentHash != f.State.ContentHash {
+		f.Failures = ingest.NewSnapshotFailures(data, old)
+	}
+	rootID, agent := log.rootID, log.agentID
+	calls := map[toolCallKey]bool{}
+	results := map[toolCallKey][]string{}
+	var offset int64
+	lineNumber := 0
+	_, err = ingest.ForEachLine(bytes.NewReader(data), -1, func(line []byte) error {
+		lineNumber++
+		at := offset
+		offset += int64(len(line))
+		fail := func(err error) {
+			f.Failures.Add(at, func() error { return fmt.Errorf("%s:%d: %w", path, lineNumber, err) })
+			if line[len(line)-1] != '\n' {
+				f.State.LastOffset = at
+			}
+		}
+		if len(bytes.TrimSpace(line)) == 0 {
+			return nil
+		}
+		rec, err := ParseRecord(line)
+		if err != nil {
+			fail(err)
+			return nil
+		}
+		if agent != "" && (rec.Type == "user" || rec.Type == "assistant") && rec.AgentID != agent {
+			fail(fmt.Errorf("agentId does not match physical subagent identity %q", agent))
+			return nil
+		}
+		identity := ingest.Identity(rec.SessionID)
+		if agent != "" {
+			identity = ingest.Identity(rootID, agent)
+		}
+		switch rec.Type {
+		case "custom-title":
+			f.Titles[identity] = rec.CustomTitle
+		case "agent-name":
+			f.AgentNames[identity] = rec.AgentName
+		case "user", "assistant":
+			repo, ok := repoCache[rec.CWD]
+			if !ok {
+				repo = a.resolveRepoPath(rec.CWD)
+				repoCache[rec.CWD] = repo
+			}
+			normalized, blocks, err := NormalizeRecord(rec, repo)
+			if err != nil {
+				fail(err)
+				return nil
+			}
+			if strings.TrimSpace(normalized.Message.Content) == "" {
+				normalized.Session.StartedAt = ""
+				normalized.Session.EndedAt = ""
+			}
+			normalized.Session.Identity = identity
+			normalized.Message.Identity = identity
+			if agent != "" {
+				normalized.Session.RootIdentity = ingest.Identity(rootID)
+			}
+			normalized.Message.OriginPath = log.originPath
+			normalized.Message.OriginLine = lineNumber
+			normalized.Message.Membership = "body"
+			f.Records = append(f.Records, *normalized)
+			var result struct {
+				AgentID string `json:"agentId"`
+			}
+			_ = json.Unmarshal(rec.ToolUseResult, &result)
+			for _, block := range blocks {
+				if rec.Type == "assistant" && block.Type == "tool_use" && (block.Name == "Agent" || block.Name == "Task") && block.ID != "" {
+					calls[toolCallKey{identity: identity, toolUseID: block.ID}] = true
+				}
+				if rec.Type == "user" && block.Type == "tool_result" && block.ToolUseID != "" && result.AgentID != "" {
+					key := toolCallKey{identity: identity, toolUseID: block.ToolUseID}
+					results[key] = append(results[key], result.AgentID)
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return FileSnapshot{}, err
+	}
+	if old == nil || old.ContentHash != f.State.ContentHash {
+		f.Diagnostics = f.Failures.Diagnostics
+	}
+	for call, agents := range results {
+		if !calls[call] {
+			continue
+		}
+		for _, childAgent := range agents {
+			child := ingest.Identity(rootID, childAgent)
+			if candidates[child] == nil {
+				candidates[child] = map[string]bool{}
+			}
+			candidates[child][call.identity] = true
+		}
+	}
+	return f, nil
 }
 
 func resolveParents(candidates map[string]map[string]bool) (map[string]string, []error) {

@@ -74,3 +74,32 @@ func TestSnapshotFailuresReportsNewErrorsAfterHistoricalCap(t *testing.T) {
 		t.Fatalf("failures = %+v", summary)
 	}
 }
+
+func TestSnapshotFailuresAllocateOnlyForRetainedDiagnostics(t *testing.T) {
+	const candidates = 64
+	count := func(eager bool) float64 {
+		return testing.AllocsPerRun(100, func() {
+			summary := NewSnapshotFailures(nil, nil)
+			for i := range candidates {
+				diagnostic := func() error { return fmt.Errorf("failure at line %d", i+1) }
+				if eager {
+					err := diagnostic()
+					summary.Add(int64(i), func() error { return err })
+				} else {
+					summary.Add(int64(i), diagnostic)
+				}
+			}
+			got := summary.Diagnostics
+			if summary.Count != candidates || got.UnparsedLines != candidates ||
+				len(got.UnparsedDiagnostics) != MaxUnparsedDiagnostics ||
+				summary.First.Error() != "failure at line 1" ||
+				got.UnparsedDiagnostics[MaxUnparsedDiagnostics-1].Error() != "failure at line 5" {
+				t.Fatalf("failures = %+v", summary)
+			}
+		})
+	}
+	lazy, eager := count(false), count(true)
+	if lazy >= eager/2 {
+		t.Errorf("lazy diagnostic allocations = %.2f, eager = %.2f; discarded failures must avoid the cost of building line diagnostics", lazy, eager)
+	}
+}

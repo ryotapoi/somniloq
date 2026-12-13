@@ -130,9 +130,6 @@ func TestCodexImport_IncrementalPreservesMetadataAndPhysicalLines(t *testing.T) 
 		t.Errorf("second import unparsed lines = %d, want 0", result.UnparsedLines)
 	}
 
-	// Pin the UUIDs, not just the count: they are derived from path + line
-	// number, so a regression in snapshot line counting would silently
-	// shift them (or collide with already-imported rows).
 	rows, err := db.db.Query("SELECT uuid FROM messages WHERE source='codex' AND session_id='codex-incremental' ORDER BY timestamp")
 	if err != nil {
 		t.Fatalf("messages query failed: %v", err)
@@ -155,8 +152,6 @@ func TestCodexImport_IncrementalPreservesMetadataAndPhysicalLines(t *testing.T) 
 	}
 }
 
-// codexMessageUUID mirrors the UUID derivation in internal/ingest/codex so the
-// test pins the on-disk identity of imported messages.
 func codexMessageUUID(path string, lineNumber int) string {
 	sum := sha256.Sum256([]byte(path + "\x00" + strconv.Itoa(lineNumber)))
 	return "codex:" + hex.EncodeToString(sum[:])

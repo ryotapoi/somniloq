@@ -7,8 +7,6 @@ import (
 	"testing"
 )
 
-// Do not regenerate testdata/revision2.sql from the current schema: it is the
-// shape that v0.15.0 through v0.16.0 wrote to user databases.
 func TestOpenDB_OpensReleasedRevision2Database(t *testing.T) {
 	released, err := os.ReadFile("testdata/revision2.sql")
 	must(t, err)

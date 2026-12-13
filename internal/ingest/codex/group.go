@@ -73,11 +73,15 @@ func HashFile(path string, buf []byte) (string, error) {
 	}
 	defer file.Close()
 	hash := sha256.New()
-	// Hide File.WriteTo so CopyBuffer actually reuses the caller's buffer.
-	if _, err := io.CopyBuffer(hash, struct{ io.Reader }{file}, buf); err != nil {
+	if err := copyRolloutWithReusableBuffer(hash, file, buf); err != nil {
 		return "", err
 	}
 	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+func copyRolloutWithReusableBuffer(dst io.Writer, file *os.File, buf []byte) error {
+	_, err := io.CopyBuffer(dst, struct{ io.Reader }{file}, buf)
+	return err
 }
 
 func (a Adapter) BuildImportIndex(paths []string) ([]OwnerPaths, []error) {

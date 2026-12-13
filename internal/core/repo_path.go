@@ -33,12 +33,9 @@ func ResolveRepoPath(cwd string) string {
 			env = append(env, entry)
 		}
 	}
-	// Keep -C before the subcommand so cwd is consumed as its value, even when
-	// it begins with a hyphen. Every query must use the filtered environment.
 	gitOutput := func(args ...string) (string, error) {
 		cmd := exec.Command("git", append([]string{"-C", cwd}, args...)...)
 		cmd.Env = env
-		// Git failures use the cwd/root fallback; keep expected misses silent.
 		cmd.Stderr = io.Discard
 		out, err := cmd.Output()
 		return string(out), err

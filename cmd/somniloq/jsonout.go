@@ -20,8 +20,6 @@ func validateFormat(format string, supported ...string) error {
 	return fmt.Errorf("unknown format: %q (supported: %s)", format, strings.Join(supported, ", "))
 }
 
-// JSON keeps stored raw timestamps and strings without TSV sanitizing.
-
 type projectJSON struct {
 	Project      string `json:"project"`
 	SessionCount int    `json:"sessionCount"`
@@ -84,8 +82,6 @@ func newShowMessageJSON(session core.SessionRow, message core.MessageRow) showMe
 		ParentREF: nullableString(session.ParentREF), RootREF: nullableString(session.RootREF)}
 }
 
-// writeJSON encodes v as indented JSON. HTML escaping is disabled so message
-// content with <, >, & stays readable.
 func writeJSON(w io.Writer, v any) error {
 	return indentedJSONEncoder(w, "").Encode(v)
 }

@@ -7,6 +7,7 @@
 | 完了前と CI で同じ基準 commit を共通 gate と形式検証に渡す | `scripts/verify.sh`、`scripts/verify-formal.sh`、`.github/workflows/ci.yml` |
 | schema を変えるときは revision を上げ、配布済み DB からの移行を足す | `internal/core/db_schema_test.go` の `TestOpenDB_OpensReleasedRevision2Database` |
 | 配布済みの revision 2 DB の fixture を変更しない | `scripts/verify-baseline.sh` と `TestVerificationBaseline` の違反 fixture |
+| プロセス全体の状態を変えるテストと `testing.T.Parallel` を同じテスト実行単位に置かない。テスト用の差し替え変数への代入は `_test.go` に置く | `TestTestIsolation` と `test-parallel`・`test-replacement` の違反 fixture |
 | 並行 import の対象 path が変わるときは、古い読み取り結果による上書きや、本文が欠けたままの全件スキップをモデルで検査する | `scripts/verify-formal.sh` と `specs/import-concurrency/check.sh` |
 | import は正規化した DB の操作 lock を DB を開く前に取得し、結果と診断の出力が終わるまで保持する。解放後も lock ファイルを残す | `OperationLock.OpenImportDB` と `ImportDB`、`TestImportDBRequiresActiveOperationLock`、`TestImportOperationLockBeforeOpenAcrossProcesses`、`TestOperationLockSharesCanonicalAliases` |
 | 読み取り専用 DB は書き込めない。検索・一覧と関連する関係解決、件数、本文取得は同じ読み取り transaction を使う | `ReadDB` と `Snapshot` の method set、`TestSearchGroupsSnapshotConsistentWithWriter`、`TestResolveSessionREFReadFailure` |
@@ -18,12 +19,17 @@
 | CLI のフラグ名、値の有無、既定値を FlagSet から生成する | `cmd/somniloq/testdata/cli-flags.golden` と `TestCLIFlagsGolden` |
 | CLI のコマンド集合を dispatch と `config` の下位コマンドの登録から生成する | `cmd/somniloq/testdata/commands.golden` と `TestCLICommandsGolden` |
 | TOML の key と型、既定の `config init` の出力先とファイル内容を記録する | `cmd/somniloq/testdata/config.golden` と `TestConfigGolden` |
+| `config init` の一時ファイルは設定先・DB 先を占有せず、設定ファイルだけを公開する | `TestConfigStagingPatternCannotNameConfigOrDatabase`、`TestConfigInitPublishesOnlyConfigWithTildeInName` |
+| 通常コマンドは HOME の旧 JSON 設定を使わず、変換しない | `TestDefaultCommandsIgnoreLegacyJSONConfig` |
 | JSON の field 名と型、null 可否を記録し、出力元を登録する | `cmd/somniloq/testdata/json-output.golden`、`TestJSONOutputGolden`、`internal/conventions/output_test.go` の writer 違反 fixture |
+| project alias と日境界は import の保存値に反映させない。本人原文の JSON は `<`、`>`、`&` を HTML escape しない | `TestConfiguredImportKeepsRawValuesInStorageAndJSON` |
 | TSV のヘッダーの列順を記録し、出力元を登録する | `cmd/somniloq/testdata/tsv-output.golden`、`TestTSVOutputGolden`、`internal/conventions/output_test.go` の writer 違反 fixture |
 | 新規 DB の `user_version` と schema を記録する | `internal/core/testdata/db-schema.golden` と `TestDBSchemaGolden` |
 | 全 source の REF 形式を `IdentityREF` の出力で固定する | `internal/core/testdata/ref-format.golden` と `TestREFFormatGolden` |
 | 値を取るフラグは空値を「指定なし」として扱わず拒否する | `cmd/somniloq/empty_flag_value_test.go` |
 | Codex は有効な `session_meta` の前の message を本文にも診断件数にも含めず、空行を含めた物理行で本文を識別する | `TestCodexImport_IncrementalPreservesMetadataAndPhysicalLines` |
+| Cursor Agent は同じ adapter で複数ファイルを処理しても、本人・発言番号・物理行をファイル間で持ち越さない | `TestProcessFileKeepsSessionAndMessageNumbersPerFile` |
+| 保持上限を超える行の診断を組み立てない | `TestSnapshotFailuresAllocateOnlyForRetainedDiagnostics` |
 | Codex は `message`（user / assistant）を本文に保存し、Claude Code は会話の `text` block を保存する | `TestCodexImportStoresOnlyUserAndAssistantMessages`、`TestClaudeImportStoresOnlyConversationText` |
 | 設定ファイルの読み取り失敗は終了 1、設定の誤りと欠落は終了 2 | `cmd/somniloq/config_toml_test.go` の `TestConfigReadFailureExitsOneAndInvalidConfigExitsTwo` |
 | source の CLI 名と内部名は `ingest.Sources` と `CLIName` / `ParseCLIName` から導き、一覧を手で写さない。source を足すと設定、import、search、help、`config init`、schema がそれを受け付ける | `cmd/somniloq/source_names_test.go`、`internal/core/db_schema_test.go` の `TestSchemaAcceptsEverySource` |
@@ -36,6 +42,8 @@
 | 現行の案内と Go のコメント・文字列は、置き換え済みまたは削除済みの ADR を参照しない | `internal/conventions/adr_test.go` の `TestNoReferencesToSupersededDecisions` と違反 fixture |
 | `search`・`show` の TSV の各列は、同じ名前の JSON field と同じ値を持つ | `cmd/somniloq/tsv_json_parity_test.go` |
 | project の絞り込みは文字列をそのまま含むかで判定し、`%`・`_`・`\` を LIKE の記号として扱わない | `internal/core/db_sessions_projects_test.go` の `TestListSessions_ProjectFilter_LiteralMetacharacters` |
+| 時刻条件の SQL 列は内部の型で表し、session metadata と発言時刻を区別する。選択した metadata 列を scanner と揃える | `timestampColumn`、`TestTimeFilters_CompareVariableFractionalSecondsAsInstants`、`TestSessionRowQueryPaths_ReturnAllFields` |
+| repository 解決で先頭がハイフンの相対 cwd を扱い、Git の stderr を CLI に漏らさない | `TestResolveRepoPath_HyphenPrefixedRelativeCWD`、`TestResolveRepoPath_DoesNotForwardGitStderr` |
 | day boundary は時 00〜23・分 00〜59 だけを受け付ける | `cmd/somniloq/search_test.go`、`cmd/somniloq/show_filters_test.go` の拒否の表 |
 | `search --input` の相対 path は設定ファイルの directory を基準にする | `cmd/somniloq/search_test.go` の `TestSearchInputPathIsRelativeToConfigDirectory` |
 | `import`・`show`・`search`・`projects` の各フラグは help、README.md、README.ja.md のすべてに載せる | `cmd/somniloq/flag_docs_test.go` |

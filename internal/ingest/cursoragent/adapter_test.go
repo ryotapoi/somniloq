@@ -5,8 +5,65 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/ryotapoi/somniloq/internal/ingest"
 )
+
+func TestProcessFileKeepsSessionAndMessageNumbersPerFile(t *testing.T) {
+	adapter := NewAdapter()
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		session  string
+		messages int
+	}{{"first", 2}, {"second", 1}} {
+		path := filepath.Join(dir, "project", "agent-transcripts", tc.session, tc.session+".jsonl")
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		data := "\n" + strings.Repeat(`{"role":"user","message":{"content":[{"type":"text","text":"question"}]}}`+"\n", tc.messages)
+		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		tx := &recordedCursorFile{}
+		_, err := adapter.ProcessFile(func() (ImportTransaction, error) { return tx, nil }, path, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(tx.sessions) != 1 || tx.sessions[0].SessionID != tc.session || len(tx.messages) != tc.messages {
+			t.Fatalf("%s: wrote sessions %v and messages %v, want one session %s with %d messages",
+				path, tx.sessions, tx.messages, tc.session, tc.messages)
+		}
+		for i, msg := range tx.messages {
+			if msg.SessionID != tc.session || msg.Number != i+1 || msg.OriginPath != path || msg.OriginLine != i+2 {
+				t.Errorf("%s: message %d = %+v, want own session, number %d, and physical line %d", path, i, msg, i+1, i+2)
+			}
+		}
+	}
+}
+
+type recordedCursorFile struct {
+	sessions []ingest.SessionMeta
+	messages []ingest.NormalizedMessage
+}
+
+func (tx *recordedCursorFile) UpsertSession(meta ingest.SessionMeta) error {
+	tx.sessions = append(tx.sessions, meta)
+	return nil
+}
+
+func (tx *recordedCursorFile) InsertMessage(msg ingest.NormalizedMessage) error {
+	tx.messages = append(tx.messages, msg)
+	return nil
+}
+
+func (*recordedCursorFile) UpsertImportState(ingest.ImportState) error { return nil }
+func (*recordedCursorFile) Commit() error                              { return nil }
+func (*recordedCursorFile) Rollback() error                            { return nil }
+func (*recordedCursorFile) LastCursorBodyNumber(string) (int, error) {
+	return 0, errors.New("a new transcript must not read a previous body number")
+}
 
 func TestScanFilesAcceptsOnlyCursorTranscriptPaths(t *testing.T) {
 	root := t.TempDir()
