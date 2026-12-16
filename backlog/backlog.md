@@ -27,7 +27,7 @@
 
   完了条件: ingest の本番コードで `os.Symlink`・`os.Truncate`・`os.Chmod` など、ファイルやディレクトリを書き換える `os` の関数を使うと、`.golangci.yml` の forbidigo が報告する。禁止する関数の範囲は `os` パッケージの書き込み系を見直して決める。今のコードで lint が通る。
 
-- [ ] 依存の向きの lint と JSON 出力元の登録検査が、別 OS 専用のファイルを読むようにする
+- [x] 依存の向きの lint と JSON 出力元の登録検査が、別 OS 専用のファイルを読むようにする
 
   golangci-lint と出力元の検査（`internal/conventions/output.go` の `listPackages(dir, false, ".")`）は、ホストの build 構成のファイルだけを読む。`.golangci.yml` に GOOS や build tag の指定はなく、CI は ubuntu だけで動く。`//go:build windows` のファイルで `database/sql` を import しても lint は報告せず、同じファイルから未登録の関数で `writeJSON` を呼んでも `TestJSONOutputGolden` は通った。build tag を `!windows` にすると、どちらも検出された（使い捨ての worktree で再現）。今の `cmd` と `internal/ingest` には build constraint 付きの本番ファイルがない。
 

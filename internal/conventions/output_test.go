@@ -40,3 +40,16 @@ func TestOutputWriterViolations(t *testing.T) {
 		t.Fatalf("expected registered argument 2, got %v", args[0].Expr)
 	}
 }
+
+func TestCrossOSOutputWriterViolations(t *testing.T) {
+	const dir = "testdata/violations/output_cross_os"
+	_, err := OutputArgumentsAcrossOS(dir, map[string]string{"registered": "one"}, 0, "writeJSON")
+	if err == nil {
+		t.Fatal("Windows output violation was not reported")
+	}
+	_, diagnostic, found := strings.Cut(err.Error(), "alternate_windows.go:")
+	const want = "9:2: unregistered calls writeJSON; register the caller and its command in the output golden test"
+	if !found || diagnostic != want {
+		t.Fatalf("expected %q, got %v", want, err)
+	}
+}

@@ -13,14 +13,26 @@ import (
 )
 
 func fileBuildContext(dir, name string, file *ast.File) (build.Context, bool, error) {
+	native, err := nativeBuildContext(dir)
+	if err != nil {
+		return native, false, err
+	}
+	return matchingFileBuildContext(native, dir, name, file)
+}
+
+func nativeBuildContext(dir string) (build.Context, error) {
 	native := build.Default
 	cmd := exec.Command("go", "env", "GOFLAGS")
 	cmd.Dir = dir
 	flags, err := cmd.Output()
 	if err != nil {
-		return native, false, fmt.Errorf("go env GOFLAGS: %w", err)
+		return native, fmt.Errorf("go env GOFLAGS: %w", err)
 	}
 	native.BuildTags = goFlagTags(string(flags))
+	return native, nil
+}
+
+func matchingFileBuildContext(native build.Context, dir, name string, file *ast.File) (build.Context, bool, error) {
 	match, err := native.MatchFile(dir, name)
 	if err != nil || match {
 		return native, false, err

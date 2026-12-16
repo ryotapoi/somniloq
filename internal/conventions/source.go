@@ -49,9 +49,7 @@ func listPackagesFor(dir string, context build.Context, overrideTags, tests bool
 	}
 	cmd := exec.Command("go", append(args, patterns...)...)
 	cmd.Dir = dir
-	if context.GOOS != build.Default.GOOS || context.GOARCH != build.Default.GOARCH {
-		cmd.Env = append(cmd.Environ(), "GOOS="+context.GOOS, "GOARCH="+context.GOARCH, "CGO_ENABLED=0")
-	}
+	setCrossBuildEnv(cmd, context)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -74,6 +72,12 @@ func listPackagesFor(dir string, context build.Context, overrideTags, tests bool
 		if !pkg.DepOnly && !pkg.testBinary() {
 			list.packages = append(list.packages, pkg)
 		}
+	}
+}
+
+func setCrossBuildEnv(cmd *exec.Cmd, context build.Context) {
+	if context.GOOS != build.Default.GOOS || context.GOARCH != build.Default.GOARCH {
+		cmd.Env = append(cmd.Environ(), "GOOS="+context.GOOS, "GOARCH="+context.GOARCH, "CGO_ENABLED=0")
 	}
 }
 

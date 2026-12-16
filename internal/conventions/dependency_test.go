@@ -1,11 +1,14 @@
 package conventions_test
 
 import (
+	"go/build"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/ryotapoi/somniloq/internal/conventions"
 )
 
 func TestDependencyViolations(t *testing.T) {
@@ -41,6 +44,10 @@ func TestDependencyViolations(t *testing.T) {
 	want["forbidigo:internal/ingest/claudecode/line_reader.go:buffer.NewReader"] = "Use ingest.ForEachLine"
 	want["forbidigo:internal/ingest/codex/line_reader.go:bufio.NewReaderSize"] = "Use ingest.ForEachLine"
 	want["forbidigo:internal/ingest/cursoragent/line_reader.go:bufio.NewScanner"] = "Use ingest.ForEachLine"
+	if build.Default.GOOS == "windows" {
+		want["depguard:cmd/direct/alternate_windows.go:database/sql"] = "core owns database access"
+		want["depguard:internal/ingest/alternate/adapter.go:database/sql"] = "Keep SQL and transactions in core"
+	}
 	for _, issue := range diagnostics {
 		name := filepath.ToSlash(issue.Pos.Filename)
 		words := strings.Fields(issue.Text)
@@ -64,6 +71,24 @@ func TestDependencyViolations(t *testing.T) {
 		}
 		slices.Sort(missing)
 		t.Errorf("missing diagnostics: %v", missing)
+	}
+	if build.Default.GOOS != "windows" {
+		err := conventions.CheckCrossOSDependencies(dir)
+		if err == nil {
+			t.Fatal("expected both Windows dependency violations")
+		}
+		message := filepath.ToSlash(err.Error())
+		for _, diagnostic := range []string{
+			"alternate_windows.go:3:8: import 'database/sql' is not allowed from list 'cmd'",
+			"adapter.go:5:8: import 'database/sql' is not allowed from list 'ingest'",
+		} {
+			if !strings.Contains(message, diagnostic) {
+				t.Errorf("missing diagnostic %q in %s", diagnostic, message)
+			}
+		}
+		if strings.Contains(message, "allowed_windows.go:") {
+			t.Errorf("unexpected diagnostic for allowed file: %s", message)
+		}
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/token"
 	"go/types"
 	"maps"
@@ -18,7 +19,30 @@ type OutputArgument struct {
 }
 
 func OutputArguments(dir string, surfaces map[string]string, index int, writers ...string) ([]OutputArgument, error) {
-	list, err := listPackages(dir, false, ".")
+	return outputArgumentsFor(dir, build.Default, false, surfaces, index, writers)
+}
+
+func OutputArgumentsAcrossOS(dir string, surfaces map[string]string, index int, writers ...string) ([]OutputArgument, error) {
+	arguments, err := OutputArguments(dir, surfaces, index, writers...)
+	if err != nil {
+		return arguments, err
+	}
+	builds, err := crossOSBuilds(dir, false, ".")
+	if err != nil {
+		return nil, err
+	}
+	for _, alternate := range builds {
+		args, err := outputArgumentsFor(dir, alternate.context, true, surfaces, index, writers)
+		arguments = append(arguments, args...)
+		if err != nil {
+			return arguments, fmt.Errorf("%s/%s: %w", alternate.context.GOOS, alternate.context.GOARCH, err)
+		}
+	}
+	return arguments, nil
+}
+
+func outputArgumentsFor(dir string, context build.Context, overrideTags bool, surfaces map[string]string, index int, writers []string) ([]OutputArgument, error) {
+	list, err := listPackagesFor(dir, context, overrideTags, false, ".")
 	if err != nil {
 		return nil, err
 	}
