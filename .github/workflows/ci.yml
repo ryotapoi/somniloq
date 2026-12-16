@@ -55,6 +55,13 @@ jobs:
       - name: Verify import concurrency
         shell: bash
         run: |
+          source scripts/verification-base.sh
+          if base=$(verification_base) &&
+            git diff --quiet --no-ext-diff "$base" HEAD -- specs/import-concurrency/; then
+            printf 'Skipping TLC: no changes in specs/import-concurrency/ between %s and HEAD.\n' "$base"
+            exit 0
+          fi
+
           (
             cd "$RUNNER_TEMP"
             curl --fail --silent --show-error --location --output tla2tools.jar \
@@ -67,4 +74,4 @@ jobs:
           SH
             chmod +x tlc
           )
-          TLC="$RUNNER_TEMP/tlc" bash scripts/verify-formal.sh
+          TLC="$RUNNER_TEMP/tlc" specs/import-concurrency/check.sh

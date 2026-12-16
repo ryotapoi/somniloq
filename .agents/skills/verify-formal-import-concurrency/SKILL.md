@@ -18,9 +18,9 @@ description: 同じ操作 lock を使う Codex・Claude Code の差分 import �
 
 ## 対象のコード
 
-以下の対応は、この表を更新した commit のツリーで照合した。検証対象の差分を選ぶ `VERIFY_BASE` は、各実行で指定する。
+以下の対応は、この表を更新した commit のツリーで照合した。
 
-差分 import の `Capture` で取得した前回の取り込み位置は、Codex では `Hash` と `Compare`、Claude Code では `Compare` の変更判定に使う。両 source の `--full` は `Capture` を省く。`Begin` 以降、DB 上の取り込み位置への操作は保存と削除に限る。対象のコードを変えるときは、対応と既知の差を見直してから検査し、照合した commit を記録する。
+差分 import の `Capture` で取得した前回の取り込み位置は、Codex では `Hash` と `Compare`、Claude Code では `Compare` の変更判定に使う。両 source の `--full` は `Capture` を省く。`Begin` 以降、DB 上の取り込み位置への操作は保存と削除に限る。対象の Go コードを変えるときは、対応と既知の差を見直し、照合した commit を記録する。
 
 | モデルの動作 | 照合先 |
 |---|---|
@@ -32,7 +32,7 @@ description: 同じ操作 lock を使う Codex・Claude Code の差分 import �
 
 ## 実行
 
-リポジトリのルートで [検証手順](../../../docs/verification.md) に従って `VERIFY_BASE` を指定し、`scripts/verify-formal.sh` を実行する。対象の path に差分があると `specs/import-concurrency/check.sh` が実行される。差分の有無にかかわらずモデルを検査するときは `specs/import-concurrency/check.sh` を引数なしで直接実行できる。所要時間の目安は約 30 秒。TLC 2.19（rev `5a47802`、TLA+ 1.7.4 の配布物）を `~/.local/bin/tlc` に用意する。環境変数 `TLC` で別の起動コマンドを指定できる。
+モデルを変更したら、commit 前にリポジトリのルートで `bash scripts/verify-formal.sh` を実行する。実行条件は [検証手順](../../../docs/verification.md) に従う。変更の有無にかかわらずモデルを検査するときは `specs/import-concurrency/check.sh` を引数なしで直接実行できる。所要時間の目安は約 30 秒。TLC 2.19（rev `5a47802`、TLA+ 1.7.4 の配布物）を `~/.local/bin/tlc` に用意する。環境変数 `TLC` で別の起動コマンドを指定できる。
 
 Codex と Claude Code の両方で、通常設定と 5 通りの壊し方を検査する。通常設定では、規則違反がなく、以下の経過がログに出ることを確かめる。
 

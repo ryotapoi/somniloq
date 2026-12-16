@@ -57,21 +57,27 @@ func TestVerificationBaseline(t *testing.T) {
 
 func TestFormalVerificationSelection(t *testing.T) {
 	const model = "specs/import-concurrency/ImportConcurrency.tla"
+	const newModel = "specs/import-concurrency/nested/New.tla"
 	const check = "specs/import-concurrency/check.sh"
 	const candidate = "internal/core/import.go"
 	for _, tc := range []struct {
-		name, changed, movedTo, diagnostic string
-		tlcStatus, want                    int
+		name, changed, base, diagnostic string
+		stage, commit, invalidIndex     bool
+		tlcStatus, want                 int
 	}{
-		{name: "unrelated", changed: "README.md", diagnostic: "Skipping TLC", tlcStatus: 91},
-		{name: "model", changed: model, diagnostic: "Ran TLC fixture"},
-		{name: "implementation", changed: candidate, diagnostic: "Ran TLC fixture"},
-		{name: "source selection", changed: "internal/core/types.go", diagnostic: "Ran TLC fixture"},
-		{name: "model failure", changed: model, diagnostic: "Ran TLC fixture", tlcStatus: 23, want: 23},
-		{name: "moved out of scope", changed: candidate, movedTo: "archive/old.go", diagnostic: "Ran TLC fixture"},
+		{name: "clean", diagnostic: "Skipping TLC", tlcStatus: 91},
+		{name: "unrelated", changed: "specs/other/Other.tla", diagnostic: "Skipping TLC", tlcStatus: 91},
+		{name: "implementation only", changed: candidate, base: "HEAD", diagnostic: "Skipping TLC", tlcStatus: 91},
+		{name: "unstaged model", changed: model, base: "HEAD", diagnostic: "Ran TLC fixture"},
+		{name: "staged model", changed: model, stage: true, diagnostic: "Ran TLC fixture"},
+		{name: "untracked model", changed: newModel, diagnostic: "Ran TLC fixture"},
+		{name: "committed model", changed: model, stage: true, commit: true, base: "HEAD^", diagnostic: "Skipping TLC", tlcStatus: 91},
+		{name: "invalid index", invalidIndex: true, diagnostic: "Ran TLC fixture"},
+		{name: "model failure", changed: model, base: "missing-commit", diagnostic: "Ran TLC fixture", tlcStatus: 23, want: 23},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := newVerificationRepo(t)
+			writeVerificationFile(t, root, model, "baseline\n")
 			writeVerificationFile(t, root, candidate, "baseline\n")
 			writeVerificationFile(t, root, check, "#!/bin/sh\nprintf 'Ran TLC fixture\\n'\nexit "+strconv.Itoa(tc.tlcStatus)+"\n")
 			if err := os.Chmod(filepath.Join(root, check), 0o755); err != nil {
@@ -79,18 +85,19 @@ func TestFormalVerificationSelection(t *testing.T) {
 			}
 			runVerificationGit(t, root, "add", ".")
 			runVerificationGit(t, root, "commit", "-m", "Baseline")
-			base := runVerificationGit(t, root, "rev-parse", "HEAD")
-			if tc.movedTo == "" {
+			if tc.changed != "" {
 				writeVerificationFile(t, root, tc.changed, "changed\n")
-			} else {
-				if err := os.MkdirAll(filepath.Dir(filepath.Join(root, tc.movedTo)), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				runVerificationGit(t, root, "mv", tc.changed, tc.movedTo)
 			}
-			runVerificationGit(t, root, "add", ".")
-			runVerificationGit(t, root, "commit", "-m", tc.name)
-			checkVerificationScript(t, root, "verify-formal.sh", base, "", tc.want, tc.diagnostic)
+			if tc.stage {
+				runVerificationGit(t, root, "add", "--", tc.changed)
+			}
+			if tc.commit {
+				runVerificationGit(t, root, "commit", "-m", tc.name)
+			}
+			if tc.invalidIndex {
+				writeVerificationFile(t, root, ".git/index", "invalid\n")
+			}
+			checkVerificationScript(t, root, "verify-formal.sh", tc.base, "", tc.want, tc.diagnostic)
 		})
 	}
 }
@@ -101,17 +108,12 @@ func TestVerificationRequiresBaseline(t *testing.T) {
 	writeVerificationFile(t, root, commentBudgetPath, "")
 	runVerificationGit(t, root, "add", ".")
 	runVerificationGit(t, root, "commit", "-m", "Baseline")
-	for _, script := range []string{"verify-baseline.sh", "verify-formal.sh"} {
-		t.Run(script, func(t *testing.T) {
-			checkVerificationScript(t, root, script, "", "", 1, "Set VERIFY_BASE")
-			checkVerificationScript(t, root, script, "missing-commit", "", 1, "Could not resolve VERIFY_BASE")
-			checkVerificationScript(t, root, script, zero, "pull_request", 1, "Could not resolve VERIFY_BASE")
-			checkVerificationScript(t, root, script, zero, "push", 1, "no merge base")
-		})
-	}
+	checkVerificationScript(t, root, "verify-baseline.sh", "", "", 1, "Set VERIFY_BASE")
+	checkVerificationScript(t, root, "verify-baseline.sh", "missing-commit", "", 1, "Could not resolve VERIFY_BASE")
+	checkVerificationScript(t, root, "verify-baseline.sh", zero, "pull_request", 1, "Could not resolve VERIFY_BASE")
+	checkVerificationScript(t, root, "verify-baseline.sh", zero, "push", 1, "no merge base")
 	runVerificationGit(t, root, "update-ref", "refs/remotes/origin/main", "HEAD")
 	checkVerificationScript(t, root, "verify-baseline.sh", zero, "push", 0, "")
-	checkVerificationScript(t, root, "verify-formal.sh", zero, "push", 0, "Skipping TLC")
 }
 
 func TestVerificationComparisonErrors(t *testing.T) {
@@ -121,9 +123,6 @@ func TestVerificationComparisonErrors(t *testing.T) {
 	base := runVerificationGit(t, root, "rev-parse", "HEAD")
 	writeVerificationFile(t, root, commentBudgetPath, "")
 	checkVerificationScript(t, root, "verify-baseline.sh", base, "", 1, "Could not read "+commentBudgetPath)
-
-	runVerificationGit(t, root, "symbolic-ref", "HEAD", "refs/heads/missing")
-	checkVerificationScript(t, root, "verify-formal.sh", base, "", 1, "Could not compare HEAD with VERIFY_BASE=")
 }
 
 func newVerificationRepo(t *testing.T) string {

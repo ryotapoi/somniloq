@@ -4,11 +4,11 @@
 
 | 規則 | 強制手段 |
 |---|---|
-| 完了前と CI で同じ基準 commit を共通 gate と形式検証に渡す | `scripts/verify.sh`、`scripts/verify-formal.sh`、`.github/workflows/ci.yml` |
+| 完了前と CI の共通 gate に基準 commit を渡す | `scripts/verify.sh`、`scripts/verification-base.sh`、`.github/workflows/ci.yml` |
 | schema を変えるときは revision を上げ、配布済み DB からの移行を足す | `internal/core/db_schema_test.go` の `TestOpenDB_OpensReleasedRevision2Database` |
 | 配布済みの revision 2 DB の fixture を変更しない | `scripts/verify-baseline.sh` と `TestVerificationBaseline` の違反 fixture |
 | プロセス全体の状態を変えるテストと `testing.T.Parallel` を同じテスト実行単位に置かない。テスト用の差し替え変数への代入は `_test.go` に置く | `TestTestIsolation` と `test-parallel`・`test-replacement` の違反 fixture |
-| 並行 import の対象 path が変わるときは、古い読み取り結果による上書きや、本文が欠けたままの全件スキップをモデルで検査する | `scripts/verify-formal.sh` と `specs/import-concurrency/check.sh` |
+| `specs/import-concurrency/` にローカルの未コミットの変更か CI の基準 commit からの変更がある場合、または Git で判定できない場合は、古い読み取り結果による上書きや、本文が欠けたままの全件スキップをモデルで検査する | `scripts/verify-formal.sh`、`.github/workflows/ci.yml`、`specs/import-concurrency/check.sh` |
 | import は正規化した DB の操作 lock を DB を開く前に取得し、結果と診断の出力が終わるまで保持する。解放後も lock ファイルを残す | 型（`OperationLock.OpenImportDB` が返す `ImportDB`）、`TestImportDBRequiresActiveOperationLock`、`TestImportOperationLockBeforeOpenAcrossProcesses`、`TestOperationLockSharesCanonicalAliases` |
 | 読み取り専用 DB は書き込めない。検索・一覧と関連する関係解決、件数、本文取得は同じ読み取り transaction を使う | 型（`ReadDB` と `Snapshot` の method set）、`TestSearchGroupsSnapshotConsistentWithWriter`、`TestResolveSessionREFReadFailure` |
 | 検索の total とページは同じ読み取り結果から求め、詳細の出現箇所の照合と出力は transaction を閉じた後に行う | `searchCmd` の `paginate`、`searchDetailCmd` の `OccurrenceSearch.Match`、`TestSearchListPages`、`TestSearchDetailFixture`、`TestOccurrenceSearchKeepsReadBodiesAndDescendantsAfterImport` |
