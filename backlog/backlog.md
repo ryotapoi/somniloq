@@ -13,4 +13,10 @@
 
 ## タスク
 
-### 版未定
+### v0.16.5 形式検証の実行条件
+
+- [ ] `scripts/verify-formal.sh` の TLC 実行条件を、`specs/` の未コミットの変更に合わせる
+
+  今は `VERIFY_BASE` と `HEAD` の間で、`specs/import-concurrency/` か import 関係の Go ファイルが変わったときに TLC を実行する。TLC はモデルだけを読むので、Go ファイルだけの変更では結果が変わらず、時間だけかかる。一方、`VERIFY_BASE=main` のまま main で作業すると基準と `HEAD` が同じになり、未コミットのモデルの変更があっても TLC が実行されない（スクリプトを読んだ推論で、実行しては確かめていない）。Markhop は、`specs/` に未ステージ・ステージ済み・未追跡の変更があるときだけ実行する形にした（Markhop 5d5070e）。
+
+  完了条件: `scripts/verify-formal.sh` が、`specs/import-concurrency/` に未ステージ・ステージ済み・未追跡の変更があるときだけ `specs/import-concurrency/check.sh` を実行する。変更がなければ、実行しなかったことを出力する。Git で判定できない場合は実行する。Go ファイルの変更でモデルとコードがずれていないかの確認は、`verify-formal-import-concurrency` skill と `docs/verification.md` の表に残す。CI での扱い（`VERIFY_BASE` を使う他の検査との関係を含む）を決め、`docs/verification.md` を合わせる。
