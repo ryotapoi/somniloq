@@ -21,6 +21,24 @@
 
   完了条件: `scripts/verify-formal.sh` が、`specs/import-concurrency/` に未ステージ・ステージ済み・未追跡の変更があるときだけ `specs/import-concurrency/check.sh` を実行する。変更がなければ、実行しなかったことを出力する。Git で判定できない場合は実行する。Go ファイルの変更でモデルとコードがずれていないかの確認は、`verify-formal-import-concurrency` skill と `docs/verification.md` の表に残す。CI での扱い（`VERIFY_BASE` を使う他の検査との関係を含む）を決め、`docs/verification.md` を合わせる。
 
+- [ ] ingest の書き込み禁止の lint が `os.Symlink`・`os.Truncate`・`os.Chmod` などの書き込み関数を見逃さないようにする
+
+  `.golangci.yml` の forbidigo の pattern `^os\.(WriteFile|Create.*|OpenFile|Remove.*|Rename|Mkdir.*|Link)$` は、`os.Symlink`・`os.Truncate`・`os.Chmod` などを含まない。ingest にこれらを書いても lint が通ることを、使い捨ての worktree で再現した（`os.WriteFile` だけが報告された）。今のコードに違反はない。ingest は元のログを書き換えないという保持制約を守る検査なので、書き込み系の関数を漏れなく禁止する。
+
+  完了条件: ingest の本番コードで `os.Symlink`・`os.Truncate`・`os.Chmod` など、ファイルやディレクトリを書き換える `os` の関数を使うと、`.golangci.yml` の forbidigo が報告する。禁止する関数の範囲は `os` パッケージの書き込み系を見直して決める。今のコードで lint が通る。
+
+- [ ] 依存の向きの lint と JSON 出力元の登録検査が、別 OS 専用のファイルを読むようにする
+
+  golangci-lint と出力元の検査（`internal/conventions/output.go` の `listPackages(dir, false, ".")`）は、ホストの build 構成のファイルだけを読む。`.golangci.yml` に GOOS や build tag の指定はなく、CI は ubuntu だけで動く。`//go:build windows` のファイルで `database/sql` を import しても lint は報告せず、同じファイルから未登録の関数で `writeJSON` を呼んでも `TestJSONOutputGolden` は通った。build tag を `!windows` にすると、どちらも検出された（使い捨ての worktree で再現）。今の `cmd` と `internal/ingest` には build constraint 付きの本番ファイルがない。
+
+  完了条件: `cmd` か `internal/ingest` の windows 専用ファイルが、禁止された import や未登録の出力関数を使うと、`scripts/verify.sh` が失敗する。規則そのものは変えない。直した後のコードを今のコードと比べ、同じ規則の新しい写しや OS ごとにそろえ続ける一覧など、直すのに要る以上のものが増えるなら取り込まない。
+
+- [ ] テストの並列化と状態変更の検査が、共通 helper 経由の状態変更と Windows 専用テストを見逃さないようにする
+
+  `internal/conventions/test_isolation_test.go` の検査は、テストファイルの中で直接呼ばれた状態変更だけを見る。`internal/testutil` に `os.Setenv` を呼ぶ関数を置いてテストから呼び、同じ package の別テストで `t.Parallel()` を使っても `TestTestIsolation` は通った。`os.Setenv` をテストで直接呼ぶと失敗した。`os.Setenv` を Windows 専用のテストファイルに置いても通った（使い捨ての worktree で再現）。今のリポジトリには `t.Parallel()` の呼び出しも、状態を変える非テストの helper もない。
+
+  完了条件: テストから呼ばれる module 内の関数が環境変数や作業ディレクトリを変え、同じ package で `t.Parallel()` を使うと `TestTestIsolation` が失敗する。Windows 専用のテストファイルも検査する。直した後のコードを今のコードと比べ、呼び出しを辿る処理の別の写しや例外の一覧など、直すのに要る以上のものが増えるなら取り込まない。
+
 ### いつかやる
 
 - [ ] GitHub Actions で並行 import のモデル変更時に TLC が実行されることを確認する
