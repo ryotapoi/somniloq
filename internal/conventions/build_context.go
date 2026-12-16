@@ -17,7 +17,7 @@ func fileBuildContext(dir, name string, file *ast.File) (build.Context, bool, er
 	if err != nil {
 		return native, false, err
 	}
-	return matchingFileBuildContext(native, dir, name, file)
+	return matchingFileBuildContext(native, dir, name, file, "")
 }
 
 func nativeBuildContext(dir string) (build.Context, error) {
@@ -32,7 +32,7 @@ func nativeBuildContext(dir string) (build.Context, error) {
 	return native, nil
 }
 
-func matchingFileBuildContext(native build.Context, dir, name string, file *ast.File) (build.Context, bool, error) {
+func matchingFileBuildContext(native build.Context, dir, name string, file *ast.File, onlyOS string) (build.Context, bool, error) {
 	match, err := native.MatchFile(dir, name)
 	if err != nil || match {
 		return native, false, err
@@ -71,6 +71,9 @@ func matchingFileBuildContext(native build.Context, dir, name string, file *ast.
 		for _, platform := range platforms {
 			context := native
 			context.GOOS, context.GOARCH, _ = strings.Cut(platform, "/")
+			if onlyOS != "" && context.GOOS != onlyOS {
+				continue
+			}
 			if context.GOOS != native.GOOS || context.GOARCH != native.GOARCH {
 				context.CgoEnabled = false
 			}
@@ -97,6 +100,9 @@ func matchingFileBuildContext(native build.Context, dir, name string, file *ast.
 				return context, true, err
 			}
 		}
+	}
+	if onlyOS != "" {
+		return build.Context{}, false, nil
 	}
 	return native, false, fmt.Errorf("%s: no Go build context selects the source file", name)
 }

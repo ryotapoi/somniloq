@@ -33,7 +33,7 @@
 
   完了条件: `cmd` か `internal/ingest` の windows 専用ファイルが、禁止された import や未登録の出力関数を使うと、`scripts/verify.sh` が失敗する。規則そのものは変えない。直した後のコードを今のコードと比べ、同じ規則の新しい写しや OS ごとにそろえ続ける一覧など、直すのに要る以上のものが増えるなら取り込まない。
 
-- [ ] テストの並列化と状態変更の検査が、共通 helper 経由の状態変更と Windows 専用テストを見逃さないようにする
+- [x] テストの並列化と状態変更の検査が、共通 helper 経由の状態変更と Windows 専用テストを見逃さないようにする
 
   `internal/conventions/test_isolation_test.go` の検査は、テストファイルの中で直接呼ばれた状態変更だけを見る。`internal/testutil` に `os.Setenv` を呼ぶ関数を置いてテストから呼び、同じ package の別テストで `t.Parallel()` を使っても `TestTestIsolation` は通った。`os.Setenv` をテストで直接呼ぶと失敗した。`os.Setenv` を Windows 専用のテストファイルに置いても通った（使い捨ての worktree で再現）。今のリポジトリには `t.Parallel()` の呼び出しも、状態を変える非テストの helper もない。
 

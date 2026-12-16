@@ -15,11 +15,19 @@ type crossOSBuild struct {
 	packages []string
 }
 
+func sameBuildContext(first, second build.Context) bool {
+	return first.GOOS == second.GOOS && first.GOARCH == second.GOARCH && slices.Equal(first.BuildTags, second.BuildTags)
+}
+
 func crossOSBuilds(root string, recursive bool, directories ...string) ([]crossOSBuild, error) {
 	native, err := nativeBuildContext(root)
 	if err != nil {
 		return nil, err
 	}
+	return alternateBuilds(root, native, recursive, false, "", directories...)
+}
+
+func alternateBuilds(root string, base build.Context, recursive, tests bool, onlyOS string, directories ...string) ([]crossOSBuild, error) {
 	var builds []crossOSBuild
 	for _, directory := range directories {
 		start := filepath.Join(root, directory)
@@ -35,11 +43,11 @@ func crossOSBuilds(root string, recursive bool, directories ...string) ([]crossO
 				}
 				return nil
 			}
-			if ignored || filepath.Ext(name) != ".go" || strings.HasSuffix(name, "_test.go") {
+			if ignored || filepath.Ext(name) != ".go" || (!tests && strings.HasSuffix(name, "_test.go")) {
 				return nil
 			}
 			dir := filepath.Dir(path)
-			match, err := native.MatchFile(dir, name)
+			match, err := base.MatchFile(dir, name)
 			if err != nil || match {
 				return err
 			}
@@ -47,8 +55,8 @@ func crossOSBuilds(root string, recursive bool, directories ...string) ([]crossO
 			if err != nil {
 				return err
 			}
-			context, _, err := matchingFileBuildContext(native, dir, name, file)
-			if err != nil || context.GOOS == native.GOOS {
+			context, _, err := matchingFileBuildContext(base, dir, name, file, onlyOS)
+			if err != nil || context.GOOS == "" || (onlyOS == "" && context.GOOS == base.GOOS) || sameBuildContext(context, base) {
 				return err
 			}
 			relativeDir, err := filepath.Rel(root, dir)
@@ -60,8 +68,7 @@ func crossOSBuilds(root string, recursive bool, directories ...string) ([]crossO
 				pattern = "./" + filepath.ToSlash(relativeDir)
 			}
 			index := slices.IndexFunc(builds, func(candidate crossOSBuild) bool {
-				other := candidate.context
-				return other.GOOS == context.GOOS && other.GOARCH == context.GOARCH && slices.Equal(other.BuildTags, context.BuildTags)
+				return sameBuildContext(candidate.context, context)
 			})
 			if index < 0 {
 				builds = append(builds, crossOSBuild{context: context, packages: []string{pattern}})

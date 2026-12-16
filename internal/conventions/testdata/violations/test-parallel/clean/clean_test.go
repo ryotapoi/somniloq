@@ -3,6 +3,8 @@ package clean
 import (
 	"testing"
 	"time"
+
+	"github.com/ryotapoi/somniloq/internal/conventions/testdata/violations/test-parallel/shared"
 )
 
 type local struct{ Local *time.Location }
@@ -16,5 +18,7 @@ func TestParallelWithoutGlobalMutation(t *testing.T) {
 	var clock local
 	clock.Local = time.UTC
 	clock.Setenv("ignored", "")
+	shared.Unchanged{}.Change()
+	prepareChange()
 	t.Parallel()
 }
