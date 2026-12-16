@@ -21,8 +21,12 @@
 
   完了条件: `scripts/verify-formal.sh` が、`specs/import-concurrency/` に未ステージ・ステージ済み・未追跡の変更があるときだけ `specs/import-concurrency/check.sh` を実行する。変更がなければ、実行しなかったことを出力する。Git で判定できない場合は実行する。Go ファイルの変更でモデルとコードがずれていないかの確認は、`verify-formal-import-concurrency` skill と `docs/verification.md` の表に残す。CI での扱い（`VERIFY_BASE` を使う他の検査との関係を含む）を決め、`docs/verification.md` を合わせる。
 
-- [ ] （本人確認）GitHub Actions で並行 import のモデル変更時に TLC が実行されることを確認する
+### いつかやる
+
+- [ ] GitHub Actions で並行 import のモデル変更時に TLC が実行されることを確認する
 
   モデルの変更を commit した場合も、比較元からモデルが変わっていれば形式検証を実行する。作業中の変更だけを見ると CI では見逃し、毎回実行すると Go だけの変更でも検査の待ち時間がかかるため、比較元と今回の commit の間にモデルの変更があるかで決める。比較できない場合も実行する。
 
-  モデルを変更した pull request と Go だけを変更した pull request の各 CI 実行で、`Formal verification` の `Verify import concurrency` ログを開く。モデルを変更した場合に TLC の検査結果が出て、Go だけを変更した場合に `Skipping TLC` と表示されれば完了。結果が異なれば、比較元と変更されたファイルを確認して CI の実行条件を修正する。
+  モデルを変更した push と Go だけを変更した push の各 CI 実行で、`Formal verification` の `Verify import concurrency` ログを開く。モデルを変更した場合に TLC の検査結果が出て、Go だけを変更した場合に `Skipping TLC` と表示されれば完了。結果が異なれば、比較元と変更されたファイルを確認して CI の実行条件を修正する。
+
+  確認のためだけに PR や push は作らない。`specs/import-concurrency/` を変更する push と Go だけを変更する push が `main` に入ったときに、それぞれのログを見て完了にする。
