@@ -47,7 +47,7 @@ linters:
       analyze-types: true
       exclude-godoc-examples: false
       forbid:
-        - pattern: '^os\.(WriteFile|Create.*|OpenFile|Remove.*|Rename|Mkdir.*|Link)$'
+        - pattern: '^os\.(WriteFile|Create.*|OpenFile|Remove.*|Rename|Mkdir.*|Link|Symlink|Truncate|Chmod|Chown|Lchown|Chtimes|CopyFS)$'
           pkg: '^os$'
           msg: ingest reads source logs. Keep file writes in cmd or core.
         - pattern: '^bufio\.(NewReader|NewReaderSize|NewScanner)$'

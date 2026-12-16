@@ -31,7 +31,10 @@ func TestDependencyViolations(t *testing.T) {
 		"depguard:internal/ingest/sql/sql.go:database/sql":                             "Keep SQL and transactions in core",
 		"depguard:internal/ingest/sqlite/sqlite.go:modernc.org/sqlite/lib":             "Keep SQL and transactions in core",
 	}
-	for _, operation := range []string{"WriteFile", "Create", "CreateTemp", "OpenFile", "Remove", "RemoveAll", "Rename", "Mkdir", "MkdirAll", "MkdirTemp", "Link"} {
+	for _, operation := range []string{
+		"WriteFile", "Create", "CreateTemp", "OpenFile", "Remove", "RemoveAll", "Rename", "Mkdir", "MkdirAll", "MkdirTemp", "Link",
+		"Symlink", "Truncate", "Chmod", "Chown", "Lchown", "Chtimes", "CopyFS",
+	} {
 		want["forbidigo:internal/ingest/ingest.go:system."+operation] = "Keep file writes in cmd or core"
 	}
 	want["forbidigo:internal/ingest/adapter/adapter.go:system.WriteFile"] = "Keep file writes in cmd or core"

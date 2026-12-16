@@ -21,7 +21,7 @@
 
   完了条件: `scripts/verify-formal.sh` が、`specs/import-concurrency/` に未ステージ・ステージ済み・未追跡の変更があるときだけ `specs/import-concurrency/check.sh` を実行する。変更がなければ、実行しなかったことを出力する。Git で判定できない場合は実行する。Go ファイルの変更でモデルとコードがずれていないかの確認は、`verify-formal-import-concurrency` skill と `docs/verification.md` の表に残す。CI での扱い（`VERIFY_BASE` を使う他の検査との関係を含む）を決め、`docs/verification.md` を合わせる。
 
-- [ ] ingest の書き込み禁止の lint が `os.Symlink`・`os.Truncate`・`os.Chmod` などの書き込み関数を見逃さないようにする
+- [x] ingest の書き込み禁止の lint が `os.Symlink`・`os.Truncate`・`os.Chmod` などの書き込み関数を見逃さないようにする
 
   `.golangci.yml` の forbidigo の pattern `^os\.(WriteFile|Create.*|OpenFile|Remove.*|Rename|Mkdir.*|Link)$` は、`os.Symlink`・`os.Truncate`・`os.Chmod` などを含まない。ingest にこれらを書いても lint が通ることを、使い捨ての worktree で再現した（`os.WriteFile` だけが報告された）。今のコードに違反はない。ingest は元のログを書き換えないという保持制約を守る検査なので、書き込み系の関数を漏れなく禁止する。
 
