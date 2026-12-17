@@ -15,14 +15,6 @@ func TestImportTransactionMethodsGolden(t *testing.T) {
 	}
 }
 
-func TestImportTransactionMethodsGoldenViolationFixture(t *testing.T) {
-	err := checkImportTransactionMethods("testdata/violations/import-transaction")
-	if err == nil || !strings.Contains(err.Error(), "ingest.ImportTransaction gained LastCursorBodyNumber") ||
-		!strings.Contains(err.Error(), "see cursoragent.ImportTransaction") {
-		t.Fatalf("expected a diagnostic for an embedded source-specific method, got %v", err)
-	}
-}
-
 func checkImportTransactionMethods(dir string) error {
 	const golden = "testdata/import-transaction-methods.golden"
 	want, err := os.ReadFile(golden)

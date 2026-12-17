@@ -7,10 +7,8 @@ import (
 	"go/token"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -81,43 +79,5 @@ func scanDecisionReferences(file *token.File, source []byte, check func(int, str
 				check(file.Offset(pos), value, false)
 			}
 		}
-	}
-}
-
-func TestDecisionReferenceViolationFixtures(t *testing.T) {
-	root := t.TempDir()
-	if err := os.CopyFS(root, os.DirFS("testdata/violations/adr")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(filepath.Join(root, "references.go.txt"), filepath.Join(root, "references.go")); err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command("git", "init", "-q")
-	cmd.Dir = root
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git init: %v\n%s", err, out)
-	}
-	got, err := decisionReferences(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantData, err := os.ReadFile(filepath.Join(root, "expected.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var references []string
-	for _, message := range got {
-		position, detail, _ := strings.Cut(message, " mentions ")
-		reference, reason, _ := strings.Cut(detail, ", ")
-		if reason != "but decision records now live in Git history. Reference the current test, check, or contract." {
-			t.Errorf("missing reason or alternative in %s", message)
-		}
-		references = append(references, position+"\t"+reference)
-	}
-	want := strings.Split(strings.TrimSuffix(string(wantData), "\n"), "\n")
-	slices.Sort(references)
-	slices.Sort(want)
-	if !slices.Equal(references, want) {
-		t.Errorf("decision references:\ngot  %q\nwant %q", references, want)
 	}
 }

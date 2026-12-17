@@ -1,3 +1,0 @@
-module example.com/requires-cgo
-
-go 1.27.4

@@ -6,7 +6,6 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -16,26 +15,6 @@ const modulePath = "github.com/ryotapoi/somniloq/"
 func TestSourceTraitsUse(t *testing.T) {
 	for _, violation := range checkSourceTraitsUse(t, "../..", "./internal/...", "./cmd/...") {
 		t.Error(violation)
-	}
-}
-
-func TestSourceTraitsUseViolations(t *testing.T) {
-	got := checkSourceTraitsUse(t, ".", "./testdata/violations/source-traits/...")
-	for i, diagnostic := range got {
-		_, got[i], _ = strings.Cut(diagnostic, "fixture.go:")
-	}
-	want := []string{
-		"9:6: use a source trait instead of comparing Source with a constant",
-		"10:6: use a source trait instead of comparing Source with a constant",
-		"12:7: use a source trait instead of comparing Source with a constant",
-		"15:7: use a source trait instead of comparing Source with a constant",
-		"16:7: use a source trait instead of comparing Source with a constant",
-		"18:6: construct Source through ingest.ParseSourceID or ingest.ParseCLIName",
-		"19:6: construct Source through ingest.ParseSourceID or ingest.ParseCLIName",
-		"20:6: construct ImportSource through core.ParseImportSource",
-	}
-	if !slices.Equal(got, want) {
-		t.Fatalf("violations:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

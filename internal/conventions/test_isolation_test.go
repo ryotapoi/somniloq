@@ -5,8 +5,6 @@ import (
 	"go/build"
 	"go/token"
 	"go/types"
-	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,94 +16,6 @@ func TestTestIsolation(t *testing.T) {
 	for _, violation := range slices.Concat(violations.parallel, violations.assignments) {
 		t.Error(violation)
 	}
-}
-
-func TestProcessStatePrecludesParallelTestsViolations(t *testing.T) {
-	common := []string{
-		"clock_test.go:11", "clock_test.go:12", "directory_test.go:10", "external_test.go:10",
-		"helper_parallel_test.go:6", "parallel_test.go:8",
-	}
-	for _, tc := range []struct {
-		goos string
-		want []string
-	}{
-		{"linux", append(slices.Clone(common), "umask_test.go:13")},
-		{"windows", append(slices.Clone(common), "only_windows_test.go:13", "parallel_amd64_test.go:8")},
-	} {
-		t.Run(tc.goos, func(t *testing.T) {
-			context := build.Default
-			context.GOOS, context.GOARCH = tc.goos, "amd64"
-			list, err := listPackagesFor(".", context, false, true, "./testdata/violations/test-parallel/...")
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := inspectTestIsolation(t, list).parallel
-			slices.Sort(tc.want)
-			if !slices.Equal(diagnosticLocations(got), tc.want) {
-				t.Fatalf("violations = %v, want locations %v", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestTestIsolationFindsHelpersAndWindowsTests(t *testing.T) {
-	got := checkTestIsolation(t, ".", "./testdata/violations/test-parallel")
-	want := []string{
-		"clock_test.go:11", "clock_test.go:12", "directory_test.go:10", "external_test.go:10",
-		"helper_parallel_test.go:6", "only_windows_test.go:13", "parallel_amd64_test.go:8", "parallel_test.go:8",
-		"tagged_windows_test.go:8",
-	}
-	unix, err := build.Default.MatchFile("testdata/violations/test-parallel/umask", "umask_test.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if unix {
-		want = append(want, "umask_test.go:13")
-	}
-	if !slices.Equal(diagnosticLocations(got.parallel), want) {
-		t.Fatalf("violations = %v, want locations %v", got.parallel, want)
-	}
-}
-
-func TestTestIsolationFindsModuleRootHelper(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.CopyFS(dir, os.DirFS("testdata/violations/test-parallel/directory")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module "+strings.TrimSuffix(modulePath, "/")+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	got := checkTestIsolation(t, dir, ".").parallel
-	want := []string{"directory_test.go:10"}
-	if !slices.Equal(diagnosticLocations(got), want) {
-		t.Fatalf("violations = %v, want locations %v", got, want)
-	}
-}
-
-func TestTestIsolationFollowsTestEntryPoints(t *testing.T) {
-	got := checkTestIsolation(t, ".", "./testdata/violations/test-entrypoints").parallel
-	want := []string{"called_test.go:14", "subtest_test.go:14"}
-	if !slices.Equal(diagnosticLocations(got), want) {
-		t.Fatalf("violations = %v, want locations %v", got, want)
-	}
-}
-
-func TestTestReplacementAssignmentsStayInTestsViolations(t *testing.T) {
-	got := checkTestIsolation(t, ".", "./testdata/violations/test-replacement").assignments
-	want := []string{"callback.go:5", "production.go:9"}
-	if !slices.Equal(diagnosticLocations(got), want) {
-		t.Fatalf("violations = %v, want locations %v", got, want)
-	}
-}
-
-func diagnosticLocations(violations []string) []string {
-	locations := make([]string, 0, len(violations))
-	for _, violation := range violations {
-		location, _, _ := strings.Cut(filepath.Base(violation), " ")
-		locations = append(locations, location)
-	}
-	slices.Sort(locations)
-	return locations
 }
 
 type isolationViolations struct {

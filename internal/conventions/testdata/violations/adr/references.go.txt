@@ -1,9 +1,0 @@
-package fixtures
-
-// ADR 0001.
-const stalePath = "read decisions/0003-example.md"
-const raw = `first line
-refer to ADR 0001
-`
-const escaped = "decisions/000\x31-example.md"
-const current = "ADR 0008 (decisions/0008-example.md); ADR; decisions/"
