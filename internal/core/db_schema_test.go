@@ -1,7 +1,9 @@
 package core
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,6 +12,10 @@ import (
 func TestOpenDB_OpensReleasedRevision2Database(t *testing.T) {
 	released, err := os.ReadFile("testdata/revision2.sql")
 	must(t, err)
+	const releasedSHA256 = "21790f6c56da1ab44874ab542d03d9a861f0ffb8f3729010bb523846c8848521"
+	if sum := sha256.Sum256(released); hex.EncodeToString(sum[:]) != releasedSHA256 {
+		t.Fatal("testdata/revision2.sql is the schema that released binaries wrote to user databases. Keep it unchanged; change the schema by adding a revision and its upgrade")
+	}
 	path := filepath.Join(t.TempDir(), "sessions.db")
 	raw, err := sql.Open("sqlite", path)
 	must(t, err)
