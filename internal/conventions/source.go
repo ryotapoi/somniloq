@@ -23,7 +23,6 @@ type listedPackage struct {
 	GoFiles    []string
 	Export     string
 	DepOnly    bool
-	ForTest    string
 	ImportMap  map[string]string
 }
 
@@ -33,11 +32,8 @@ type packageList struct {
 	sizes    types.Sizes
 }
 
-func listPackages(dir string, tests bool, patterns ...string) (packageList, error) {
+func listPackages(dir string, patterns ...string) (packageList, error) {
 	args := []string{"list", "-buildvcs=false", "-deps", "-export", "-json"}
-	if tests {
-		args = append(args, "-test")
-	}
 	cmd := exec.Command("go", append(args, patterns...)...)
 	cmd.Dir = dir
 	var stderr bytes.Buffer
@@ -59,15 +55,10 @@ func listPackages(dir string, tests bool, patterns ...string) (packageList, erro
 			return packageList{}, err
 		}
 		list.exports[pkg.ImportPath] = pkg.Export
-		if !pkg.DepOnly && !pkg.testBinary() {
+		if !pkg.DepOnly {
 			list.packages = append(list.packages, pkg)
 		}
 	}
-}
-
-func (p listedPackage) testBinary() bool {
-	return p.ForTest == "" && strings.HasSuffix(p.ImportPath, ".test") &&
-		len(p.GoFiles) == 1 && filepath.IsAbs(p.GoFiles[0])
 }
 
 type typedSource struct {

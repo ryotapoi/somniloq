@@ -17,7 +17,7 @@ func TestSourceTraitsUse(t *testing.T) {
 
 func checkSourceTraitsUse(t *testing.T, dir string, patterns ...string) []string {
 	t.Helper()
-	list, err := listPackages(dir, false, patterns...)
+	list, err := listPackages(dir, patterns...)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -12,6 +12,8 @@ import (
 	"testing"
 )
 
+const repoRoot = "../.."
+
 var goCommentDirective = regexp.MustCompile(`^//go:[a-z][a-z0-9]*(?:[ \t]|$)`)
 var nolintCommentDirective = regexp.MustCompile(`^//nolint(?::[a-zA-Z0-9_-]+(?:,[a-zA-Z0-9_-]+)*)?[ \t]*(?://.*)?$`)
 

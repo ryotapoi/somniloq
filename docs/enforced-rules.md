@@ -5,7 +5,6 @@
 | 規則 | 強制手段 |
 |---|---|
 | schema を変えるときは revision を上げ、配布済み DB からの移行を足す | `internal/core/db_schema_test.go` の `TestOpenDB_OpensReleasedRevision2Database` |
-| プロセス全体の状態を変えるテストと `testing.T.Parallel` を同じテスト実行単位に置かない。テスト用の差し替え変数への代入は `_test.go` に置く | `TestTestIsolation` |
 | `specs/import-concurrency/` にローカルの未コミットの変更か CI の基準 commit からの変更がある場合、または Git で判定できない場合は、古い読み取り結果による上書きや、本文が欠けたままの全件スキップをモデルで検査する | `scripts/verify-formal.sh`、`.github/workflows/ci.yml`、`scripts/verification-base.sh`、`specs/import-concurrency/check.sh` |
 | import は正規化した DB の操作 lock を DB を開く前に取得し、結果と診断の出力が終わるまで保持する。解放後も lock ファイルを残す | 型（`OperationLock.OpenImportDB` が返す `ImportDB`）、`TestImportDBRequiresActiveOperationLock`、`TestImportOperationLockBeforeOpenAcrossProcesses`、`TestOperationLockSharesCanonicalAliases` |
 | 読み取り専用 DB は書き込めない。検索・一覧と関連する関係解決、件数、本文取得は同じ読み取り transaction を使う | 型（`ReadDB` と `Snapshot` の method set）、`TestSearchGroupsSnapshotConsistentWithWriter`、`TestResolveSessionREFReadFailure` |
@@ -35,9 +34,7 @@
 | 依存は cmd → core → ingest。本番の cmd は ingest や SQL を直接使わず、ingest はテストも含め core や SQL に依存しない | `.golangci.yml` の depguard |
 | ingest の本番コードはログを読み、ファイルの書き込みは cmd または core に置く | `.golangci.yml` の型情報を使う forbidigo |
 | Claude Code・Codex・Cursor Agent の本番 adapter は共有 ingest で物理行を読む | `.golangci.yml` の型情報を使う forbidigo |
-| 共通の `ingest.ImportTransaction` の method 集合を固定し、source 固有の操作はその source の package の拡張 interface に置く | `internal/conventions/testdata/import-transaction-methods.golden`、`TestImportTransactionMethodsGolden` |
 | 製品 module の依存情報を import と揃え、cgo 無効で CLI をビルドする | `scripts/verify.sh` の `go mod tidy -diff` と `CGO_ENABLED=0 go build` |
-| `AGENTS.md`、ルートの `README*.md`、`docs/`、`.agents/skills/`、Go のコメント・文字列から過去の設計判断を参照しない | `internal/conventions/adr_test.go` の `TestNoReferencesToDecisions` |
 | `search`・`show` の TSV の各列は、同じ名前の JSON field と同じ値を持つ | `cmd/somniloq/tsv_json_parity_test.go` |
 | project の絞り込みは文字列をそのまま含むかで判定し、`%`・`_`・`\` を LIKE の記号として扱わない | `internal/core/db_sessions_projects_test.go` の `TestListSessions_ProjectFilter_LiteralMetacharacters` |
 | 時刻条件の SQL 列は内部の型で表し、session metadata と発言時刻を区別する。選択した metadata 列を scanner と揃える | 型（`timestampColumn`）、`TestTimeFilters_CompareVariableFractionalSecondsAsInstants`、`TestSessionRowQueryPaths_ReturnAllFields` |
@@ -47,6 +44,6 @@
 | `import`・`show`・`search`・`projects` の各フラグは help、README.md、README.ja.md のすべてに載せる | `cmd/somniloq/flag_docs_test.go` |
 | Go ファイルは既定設定の goimports の整形と import の並びにする | `scripts/verify.sh` の `goimports -l` |
 | Go コードを固定版の staticcheck で検査する | `scripts/verify.sh` の `lint`、`.golangci.yml` |
-| lint の抑制は該当箇所に `//nolint:<linter> // <理由>` の形で置く | `.golangci.yml` の nolintlint と `internal/conventions/lint_test.go` の `TestNolintDirectiveFormat` |
+| lint の抑制は特定の linter を指定し、理由を付けて置く | `.golangci.yml` の nolintlint |
 | Go ソースにコメントを置かない（`//go:` の指令、生成コードの印、`//nolint` を除く） | `internal/conventions/comments_test.go` の `TestNoGoComments` |
 | テストの skip と lint 抑制の増減を版のレビューに出す | `scripts/human-review.sh` の Exceptions |

@@ -18,7 +18,7 @@ type OutputArgument struct {
 }
 
 func OutputArguments(dir string, surfaces map[string]string, index int, writers ...string) ([]OutputArgument, error) {
-	list, err := listPackages(dir, false, ".")
+	list, err := listPackages(dir, ".")
 	if err != nil {
 		return nil, err
 	}
