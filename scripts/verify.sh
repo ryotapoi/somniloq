@@ -19,7 +19,7 @@ if ! CGO_ENABLED=0 go build -o bin/somniloq ./cmd/somniloq; then
     exit 1
 fi
 
-step verify comment budget and released database fixture against VERIFY_BASE
+step verify released database fixture against VERIFY_BASE
 bash scripts/verify-baseline.sh
 
 step goimports -l

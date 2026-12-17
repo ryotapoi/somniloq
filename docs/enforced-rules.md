@@ -50,5 +50,5 @@
 | Go ファイルは既定設定の goimports の整形と import の並びにする | `scripts/verify.sh` の `goimports -l` |
 | Go コードを固定版の staticcheck で検査する | `scripts/verify.sh` の `lint`、`.golangci.yml` |
 | lint の抑制は該当箇所に `//nolint:<linter> // <理由>` の形で置く | `.golangci.yml` の nolintlint と `internal/conventions/lint_test.go` の `TestNolintDirectiveFormat` |
-| Go ソースのコメント行数はファイルごとの上限と一致させ、削減時は上限も下げる。上限は基準 commit から増やさない。表にないファイルの上限は 0 | `internal/conventions/testdata/comment-budget.golden`、`TestCommentBudget`、`scripts/verify-baseline.sh` |
+| Go ソースにコメントを置かない（`//go:` の指令、生成コードの印、`//nolint` を除く） | `internal/conventions/comments_test.go` の `TestNoGoComments` |
 | テストの skip と lint 抑制の増減を版のレビューに出す | `scripts/human-review.sh` の Exceptions、`internal/conventions/exceptions.go` の型付き skip 判定 |
