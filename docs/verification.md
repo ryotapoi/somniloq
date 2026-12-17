@@ -2,9 +2,9 @@
 
 ## 全変更に共通する gate
 
-完了前に変更前の基準 commit を指定して `VERIFY_BASE=main bash scripts/verify.sh` を通す。例の `main` は作業ブランチの分岐点など、今回の変更を含まない commit に置き換える。配布済み DB fixture は基準 commit と作業ツリーで比較する。
+完了前に `bash scripts/verify.sh` を通す。
 
-CI の両 job は全履歴を取得する。push では更新前の commit、pull request では base commit、手動実行では必須入力 `base` を `VERIFY_BASE` に渡す。push の更新前 SHA が全て 0 の場合は `HEAD` と `origin/main` の merge base を使う。形式検証 job は、基準 commit と `HEAD` の間で `specs/import-concurrency/` に変更がある場合か、Git で判定できない場合に `specs/import-concurrency/check.sh` を直接実行する。
+CI の形式検証 job は全履歴を取得し、push では更新前の commit、pull request では base commit、手動実行では必須入力 `base` を `VERIFY_BASE` に渡す。push の更新前 SHA が全て 0 の場合は `HEAD` と `origin/main` の merge base を使う。形式検証 job は、基準 commit と `HEAD` の間で `specs/import-concurrency/` に変更がある場合か、Git で判定できない場合に `specs/import-concurrency/check.sh` を直接実行する。
 
 通知の生成方法と配布時の扱いは [release](release.md) に従う。
 

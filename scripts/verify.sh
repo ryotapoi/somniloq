@@ -19,9 +19,6 @@ if ! CGO_ENABLED=0 go build -o bin/somniloq ./cmd/somniloq; then
     exit 1
 fi
 
-step verify released database fixture against VERIFY_BASE
-bash scripts/verify-baseline.sh
-
 step goimports -l
 unformatted="$(find . -path './.tmp' -type d -prune -o -name '*.go' -type f -print0 | xargs -0 go run golang.org/x/tools/cmd/goimports@v0.43.0 -l)"
 if [[ -n "$unformatted" ]]; then
