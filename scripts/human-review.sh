@@ -112,14 +112,17 @@ while IFS= read -r path; do
 done < <(lines "$referenced_tests")
 checks=$(git --literal-pathspecs diff --no-renames --name-status "$base" -- "${check_paths[@]}")
 
-baseline_dir=$(mktemp -d)
-trap 'rm -rf "$baseline_dir"' EXIT
-git archive "$base" | tar -x -C "$baseline_dir"
-
-# The parser needs unchanged lines as well, including multiline string delimiters.
 exceptions=$(git -c core.quotePath=false diff --no-renames --no-ext-diff --no-textconv --no-color \
-    --src-prefix=a/ --dst-prefix=b/ --unified=2147483647 "$base" -- '*.go' |
-    go run ./scripts/internal/skipdiff "$baseline_dir")
+    --src-prefix=a/ --dst-prefix=b/ --unified=0 "$base" -- '*.go' |
+    awk '
+        /^--- a\// { path = substr($0, 7); next }
+        /^\+\+\+ b\// { path = substr($0, 7); next }
+        /^(---|\+\+\+) / { next }
+        /^[-+]/ && /\.Skip(f|Now)?\(|\/\/ *nolint/ {
+            if (path != printed) { print path; printed = path }
+            print
+        }
+    ')
 
 print_section 'Surfaces' "$surfaces"
 print_section 'Checks' "$checks"
