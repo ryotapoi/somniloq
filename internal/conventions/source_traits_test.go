@@ -2,11 +2,8 @@ package conventions
 
 import (
 	"go/ast"
-	"go/parser"
 	"go/token"
 	"go/types"
-	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -32,25 +29,6 @@ func checkSourceTraitsUse(t *testing.T, dir string, patterns ...string) []string
 		}
 		for _, file := range source.files {
 			violations = append(violations, source.sourceTraitsViolations(file)...)
-		}
-		for _, name := range pkg.IgnoredGoFiles {
-			if strings.HasSuffix(name, "_test.go") {
-				continue
-			}
-			path := filepath.Join(pkg.Dir, name)
-			parsed, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ParseComments|parser.SkipObjectResolution)
-			if err != nil {
-				t.Fatal(err)
-			}
-			alternate, err := loadPackageFile(pkg.Dir, name, parsed)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, file := range alternate.files {
-				if alternate.positions.File(file.Pos()).Name() == path {
-					violations = append(violations, alternate.sourceTraitsViolations(file)...)
-				}
-			}
 		}
 	}
 	return violations

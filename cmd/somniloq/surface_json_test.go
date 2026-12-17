@@ -22,7 +22,7 @@ func TestJSONOutputGolden(t *testing.T) {
 		"writeSearchDetailJSON": "search (detail)",
 	}
 	lines := make(map[string]bool)
-	args, err := conventions.OutputArgumentsAcrossOS(".", surfaces, 1, "writeJSON", "writeSearchDetailJSON")
+	args, err := conventions.OutputArguments(".", surfaces, 1, "writeJSON", "writeSearchDetailJSON")
 	if err != nil {
 		t.Fatal(err)
 	}

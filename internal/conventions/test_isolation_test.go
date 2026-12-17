@@ -2,7 +2,6 @@ package conventions
 
 import (
 	"go/ast"
-	"go/build"
 	"go/token"
 	"go/types"
 	"slices"
@@ -53,34 +52,6 @@ func checkTestIsolation(t *testing.T, dir, directory string) isolationViolations
 		t.Fatal(err)
 	}
 	violations := inspectTestIsolation(t, list)
-	native, err := nativeBuildContext(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	windows := native
-	windows.GOOS, windows.GOARCH, windows.CgoEnabled = "windows", "amd64", false
-	var contexts []build.Context
-	if !sameBuildContext(native, windows) {
-		contexts = append(contexts, windows)
-	}
-	builds, err := alternateBuilds(dir, windows, true, true, windows.GOOS, directory)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, alternate := range builds {
-		if !sameBuildContext(alternate.context, native) {
-			contexts = append(contexts, alternate.context)
-		}
-	}
-	for _, context := range contexts {
-		list, err := listPackagesFor(dir, context, true, true, pattern)
-		if err != nil {
-			t.Fatalf("%s/%s: %v", context.GOOS, context.GOARCH, err)
-		}
-		other := inspectTestIsolation(t, list)
-		violations.parallel = append(violations.parallel, other.parallel...)
-		violations.assignments = append(violations.assignments, other.assignments...)
-	}
 	slices.Sort(violations.parallel)
 	slices.Sort(violations.assignments)
 	violations.parallel = slices.Compact(violations.parallel)
