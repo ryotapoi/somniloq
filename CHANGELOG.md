@@ -2,6 +2,12 @@
 
 English · [日本語](CHANGELOG.ja.md)
 
+## v0.16.5 — 2026-12-17
+
+### Changed
+
+- The released binary behaves as in v0.16.4. This version changes only how the repository is checked and documented: the convention checks run only in the host build and several that no mistake had triggered are removed, the formal verification runs when the model changes, the lint now also forbids more `os` file mutations in ingest, and Cursor configuration files are removed.
+
 ## v0.16.4 — 2026-12-13
 
 ### Changed
