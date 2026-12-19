@@ -46,7 +46,7 @@ func (v nonEmptyFlagValue) Set(value string) error {
 }
 
 func parseFlags(fs *flag.FlagSet, errOut io.Writer, args []string, invalidCode int) (code int, ok bool) {
-	fs.SetOutput(errOut)
+	fs.SetOutput(io.Discard)
 	usage := fs.Usage
 	originalValues := make(map[*flag.Flag]flag.Value)
 	rejectedEmpty := false
@@ -56,23 +56,20 @@ func parseFlags(fs *flag.FlagSet, errOut io.Writer, args []string, invalidCode i
 			f.Value = nonEmptyFlagValue{Value: f.Value, rejected: &rejectedEmpty}
 		}
 	})
-	restoreValues := func() {
-		for f, value := range originalValues {
-			f.Value = value
-		}
+	fs.Usage = func() {}
+	err := fs.Parse(args)
+	for f, value := range originalValues {
+		f.Value = value
 	}
-	fs.Usage = func() {
-		restoreValues()
-		usage()
-	}
-	defer func() {
-		restoreValues()
-		fs.Usage = usage
-	}()
-	if err := fs.Parse(args); err != nil {
+	fs.SetOutput(errOut)
+	fs.Usage = usage
+	if err != nil {
 		if errors.Is(err, flag.ErrHelp) {
+			usage()
 			return 0, false
 		}
+		writeDiagnostic(errOut, "", err.Error())
+		usage()
 		if rejectedEmpty {
 			return 2, false
 		}

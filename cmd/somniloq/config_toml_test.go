@@ -82,7 +82,8 @@ func TestLoadConfigNameAndDefaults(t *testing.T) {
 		t.Fatalf("config = %+v", c)
 	}
 	for _, value := range []string{"", "missing", filepath.Join(home, "missing.toml")} {
-		if _, err := loadConfig(value); err == nil || !strings.Contains(err.Error(), configSetupHint) {
+		_, err := loadConfig(value)
+		if _, ok := errors.AsType[*missingConfigError](err); !ok {
 			t.Fatalf("loadConfig(%q): %v", value, err)
 		}
 	}
@@ -507,7 +508,8 @@ func TestLoadConfigLiteralPathAndHomeExpansion(t *testing.T) {
 	if err := os.Symlink(filepath.Join(home, "missing"), filepath.Join(home, "dangling.toml")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadConfig("./dangling.toml"); err == nil || !strings.Contains(err.Error(), configSetupHint) {
+	_, err = loadConfig("./dangling.toml")
+	if _, ok := errors.AsType[*missingConfigError](err); !ok {
 		t.Fatalf("missing symlink error = %v", err)
 	}
 }

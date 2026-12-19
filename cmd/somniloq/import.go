@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/ryotapoi/somniloq/internal/core"
 )
@@ -144,12 +142,12 @@ func importConfiguredCmd(args []string, openDB func(*core.OperationLock, bool) (
 		result.FilesImported, result.FilesScanned, result.FilesSkipped, result.FilesFailed, result.UnparsedLines)
 
 	for _, e := range result.Errors {
-		if err := writeImportDiagnostic(errOut, e); err != nil {
+		if err := writeDiagnostic(errOut, "  error: ", e.Error()); err != nil {
 			return 1, err
 		}
 	}
 	for _, diagnostic := range result.UnparsedDiagnostics {
-		if err := writeImportDiagnostic(errOut, diagnostic); err != nil {
+		if err := writeDiagnostic(errOut, "  error: ", diagnostic.Error()); err != nil {
 			return 1, err
 		}
 	}
@@ -165,17 +163,6 @@ func importConfiguredCmd(args []string, openDB func(*core.OperationLock, bool) (
 		return 1, nil
 	}
 	return 0, nil
-}
-
-func writeImportDiagnostic(out io.Writer, diagnostic error) error {
-	message := fmt.Sprint(diagnostic)
-	if strings.ContainsFunc(message, func(r rune) bool {
-		return unicode.In(r, unicode.Cc, unicode.Zl, unicode.Zp)
-	}) {
-		message = strconv.Quote(message)
-	}
-	_, err := fmt.Fprintf(out, "  error: %s\n", message)
-	return err
 }
 
 func parseImportSource(value string) (core.ImportSource, error) {

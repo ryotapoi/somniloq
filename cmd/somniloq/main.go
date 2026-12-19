@@ -32,8 +32,10 @@ Flags:
 func main() {
 	code, err := runCommand(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, isatty.IsTerminal(os.Stdin.Fd()))
 	if err != nil {
-
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		writeDiagnostic(os.Stderr, "error: ", err.Error())
+		if _, ok := errors.AsType[*missingConfigError](err); ok {
+			fmt.Fprintln(os.Stderr, configSetupHint)
+		}
 	}
 	os.Exit(code)
 }

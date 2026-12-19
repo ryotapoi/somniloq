@@ -117,7 +117,7 @@ func showCmd(args []string, openDB func() (*core.ReadDB, error), cfg config, out
 				return fmt.Errorf("session not found: %s", ref)
 			}
 			for _, diagnostic := range resolved.Diagnostics {
-				fmt.Fprintln(errOut, diagnostic)
+				writeDiagnostic(errOut, "", diagnostic)
 			}
 			selected := []core.SessionRow{resolved.Self}
 			if expandDescendants {

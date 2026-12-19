@@ -17,6 +17,8 @@ import (
 
 const configSetupHint = "Run somniloq config init, then use --config default."
 
+type missingConfigError struct{ error }
+
 var configNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 type config struct {
@@ -47,7 +49,7 @@ type tomlInput struct {
 
 func configLocation(nameOrPath string) (string, error) {
 	if nameOrPath == "" {
-		return "", fmt.Errorf("missing --config NAME_OR_PATH\n%s", configSetupHint)
+		return "", &missingConfigError{fmt.Errorf("missing --config NAME_OR_PATH")}
 	}
 	if configNamePattern.MatchString(nameOrPath) {
 		nameOrPath = "~/.somniloq/config/" + nameOrPath + ".toml"
@@ -65,7 +67,7 @@ func loadConfig(nameOrPath string) (config, error) {
 	}
 	pathInfo, err := os.Stat(path)
 	if os.IsNotExist(err) {
-		return config{}, fmt.Errorf("missing config %s\n%s", path, configSetupHint)
+		return config{}, &missingConfigError{fmt.Errorf("missing config %s", path)}
 	}
 	if err != nil {
 		return config{}, &ConfigIOError{Err: fmt.Errorf("resolve config %s: %w", path, err)}

@@ -17,7 +17,7 @@ func TestMainDispatchMissingDefaultConfig(t *testing.T) {
 	for _, command := range []string{"import", "search", "show", "projects"} {
 		code, stdout, stderr := runSomniloqMain(t, home, command)
 		explicitCode, explicitOut, explicitErr := runSomniloqMain(t, home, command, "--config", "default")
-		if code != 2 || stdout != "" || !strings.Contains(stderr, "missing config") || !strings.Contains(stderr, configSetupHint) || code != explicitCode || stdout != explicitOut || stderr != explicitErr {
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "missing config") || !strings.HasSuffix(stderr, "\n"+configSetupHint+"\n") || code != explicitCode || stdout != explicitOut || stderr != explicitErr {
 			t.Fatalf("%s: omitted=%d %q %q explicit=%d %q %q", command, code, stdout, stderr, explicitCode, explicitOut, explicitErr)
 		}
 	}

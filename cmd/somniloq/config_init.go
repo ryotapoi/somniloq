@@ -92,7 +92,7 @@ Flags:`)
 	directory, filename := filepath.Split(destination)
 	switch filename {
 	case "", ".", "..":
-		fmt.Fprintf(errOut, "config destination must end with a filename: %s\n", destination)
+		writeDiagnostic(errOut, "config destination must end with a filename: ", destination)
 		return 2, nil
 	}
 	parent, err := core.CanonicalPath(directory, "")
@@ -113,12 +113,12 @@ Flags:`)
 		return 1, fmt.Errorf("resolve database destination: %w", err)
 	}
 	if strings.HasPrefix(resolvedDB, destination+string(filepath.Separator)) {
-		fmt.Fprintf(errOut, "database destination overlaps config path: %s\n", resolvedDB)
+		writeDiagnostic(errOut, "database destination overlaps config path: ", resolvedDB)
 		return 2, nil
 	}
 	for ancestor := destination; ; ancestor = filepath.Dir(ancestor) {
 		if resolvedDB == ancestor {
-			fmt.Fprintf(errOut, "database destination overlaps config path: %s\n", resolvedDB)
+			writeDiagnostic(errOut, "database destination overlaps config path: ", resolvedDB)
 			return 2, nil
 		}
 		if ancestor == filepath.Dir(ancestor) {
@@ -127,7 +127,7 @@ Flags:`)
 	}
 	checkDatabaseDestination := func() (int, error) {
 		if _, err := os.Lstat(resolvedDB); err == nil {
-			fmt.Fprintf(errOut, "database destination already exists: %s\n", resolvedDB)
+			writeDiagnostic(errOut, "database destination already exists: ", resolvedDB)
 			return 2, nil
 		} else if !os.IsNotExist(err) {
 			return 1, fmt.Errorf("check database destination: %w", err)
@@ -157,7 +157,7 @@ Flags:`)
 	}
 	configInfo, err := publishNewConfig(destination, resolvedDB, data)
 	if os.IsExist(err) {
-		fmt.Fprintf(errOut, "config destination already exists: %s\n", destination)
+		writeDiagnostic(errOut, "config destination already exists: ", destination)
 		return 2, nil
 	}
 	if err != nil {
@@ -171,7 +171,7 @@ Flags:`)
 		if err != nil {
 			return 1, err
 		}
-		fmt.Fprintf(errOut, "database destination overlaps config path: %s\n", resolvedDB)
+		writeDiagnostic(errOut, "database destination overlaps config path: ", resolvedDB)
 		return 2, nil
 	}
 	if _, err := fmt.Fprintln(out, destination); err != nil {
