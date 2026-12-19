@@ -58,13 +58,9 @@ func runCommand(args []string, in io.Reader, out, errOut io.Writer, isTTY bool) 
 		}
 	}()
 	fs, cfgValue, version := newRootFlagSet()
-	fs.SetOutput(errOut)
 	fs.Usage = func() { fmt.Fprint(errOut, topLevelUsage); fs.PrintDefaults() }
-	if err := fs.Parse(args); err != nil {
-		if err == flag.ErrHelp {
-			return 0, nil
-		}
-		return 2, nil
+	if code, ok := parseFlags(fs, errOut, args, 2); !ok {
+		return code, nil
 	}
 	if *version {
 		if _, err := fmt.Fprintf(out, "somniloq version %s\n", getVersion()); err != nil {
@@ -97,9 +93,6 @@ func runCommand(args []string, in io.Reader, out, errOut io.Writer, isTTY bool) 
 	}
 	cfg := config{}
 	if !isHelpRequest(command, commandArgs) {
-		if *cfgValue == "" {
-			return 2, fmt.Errorf("missing --config. Run somniloq config init, then use --config default.") //nolint:staticcheck // The CLI displays this error as complete sentences.
-		}
 		cfg, err = loadConfig(*cfgValue)
 		if err != nil {
 			var ioErr *ConfigIOError
@@ -137,6 +130,9 @@ func extractCommandConfig(command string, args []string, value *string) ([]strin
 					return nil, fmt.Errorf("--config requires a value")
 				}
 				*value = args[i]
+			}
+			if *value == "" {
+				return nil, fmt.Errorf("--config %w", errEmptyFlagValue)
 			}
 			continue
 		}

@@ -35,7 +35,7 @@ Examples:
 func projectsCmd(args []string, openDB func() (*core.ReadDB, error), cfg config, out, errOut io.Writer) (int, error) {
 	fs, flags := newProjectsFlagSet()
 	setUsage(fs, "List projects", "somniloq projects [--config NAME_OR_PATH] [flags]", projectsHelpDetails)
-	if code, ok := parseFlags(fs, errOut, args); !ok {
+	if code, ok := parseFlags(fs, errOut, args, 1); !ok {
 		return code, nil
 	}
 
@@ -47,13 +47,6 @@ func projectsCmd(args []string, openDB func() (*core.ReadDB, error), cfg config,
 		writeUsageError(errOut, "unexpected arguments")
 		fmt.Fprintln(errOut, "usage: somniloq projects [--config NAME_OR_PATH] [--since <time>] [--until <time>] [--short] [--format <fmt>]")
 		return 1, nil
-	}
-
-	if *flags.since == "" && flagWasProvided(fs, "since") {
-		return 2, fmt.Errorf("--since requires a non-empty value")
-	}
-	if *flags.until == "" && flagWasProvided(fs, "until") {
-		return 2, fmt.Errorf("--until requires a non-empty value")
 	}
 
 	filter, err := buildSessionFilter(*flags.since, *flags.until, dayBoundary{})

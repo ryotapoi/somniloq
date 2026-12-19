@@ -27,7 +27,6 @@ func newConfigInitFlagSet() (*flag.FlagSet, *string, *string) {
 
 func configInitCmd(args []string, out, errOut io.Writer) (int, error) {
 	fs, output, db := newConfigInitFlagSet()
-	fs.SetOutput(errOut)
 	fs.Usage = func() {
 		fmt.Fprintln(errOut, `Create a TOML configuration only when both the config and database paths are absent.
 
@@ -50,21 +49,17 @@ Flags:`)
 		}
 		if strings.HasPrefix(arg, "-") {
 			flags = append(flags, arg)
-			if arg == "--output" || arg == "-output" || arg == "--db" || arg == "-db" {
-				if i+1 < len(args) {
-					i++
-					flags = append(flags, args[i])
-				}
+			name, hasValue, _ := splitFlagArg(arg)
+			if f := fs.Lookup(name); f != nil && flagConsumesValue(f) && !hasValue && i+1 < len(args) {
+				i++
+				flags = append(flags, args[i])
 			}
 		} else {
 			names = append(names, arg)
 		}
 	}
-	if err := fs.Parse(flags); err != nil {
-		if err == flag.ErrHelp {
-			return 0, nil
-		}
-		return 2, nil
+	if code, ok := parseFlags(fs, errOut, flags, 2); !ok {
+		return code, nil
 	}
 	if fs.NArg() > 0 {
 		fmt.Fprintf(errOut, "config init: unexpected argument %q\n", fs.Arg(0))

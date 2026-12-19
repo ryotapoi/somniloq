@@ -30,13 +30,53 @@ func setUsage(fs *flag.FlagSet, description, usage, details string) {
 	}
 }
 
-func parseFlags(fs *flag.FlagSet, errOut io.Writer, args []string) (code int, ok bool) {
+var errEmptyFlagValue = errors.New("requires a non-empty value")
+
+type nonEmptyFlagValue struct {
+	flag.Value
+	rejected *bool
+}
+
+func (v nonEmptyFlagValue) Set(value string) error {
+	if value == "" {
+		*v.rejected = true
+		return errEmptyFlagValue
+	}
+	return v.Value.Set(value)
+}
+
+func parseFlags(fs *flag.FlagSet, errOut io.Writer, args []string, invalidCode int) (code int, ok bool) {
 	fs.SetOutput(errOut)
+	usage := fs.Usage
+	originalValues := make(map[*flag.Flag]flag.Value)
+	rejectedEmpty := false
+	fs.VisitAll(func(f *flag.Flag) {
+		if flagConsumesValue(f) {
+			originalValues[f] = f.Value
+			f.Value = nonEmptyFlagValue{Value: f.Value, rejected: &rejectedEmpty}
+		}
+	})
+	restoreValues := func() {
+		for f, value := range originalValues {
+			f.Value = value
+		}
+	}
+	fs.Usage = func() {
+		restoreValues()
+		usage()
+	}
+	defer func() {
+		restoreValues()
+		fs.Usage = usage
+	}()
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0, false
 		}
-		return 1, false
+		if rejectedEmpty {
+			return 2, false
+		}
+		return invalidCode, false
 	}
 	return 0, true
 }

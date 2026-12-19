@@ -16,8 +16,8 @@ func TestProjectsRejectsEmptyTimeFlagsBeforeDB(t *testing.T) {
 				t.Fatal("DB opened for an empty time flag")
 				return nil, nil
 			}, config{}, &out, &errOut)
-			if code != 2 || err == nil || !strings.Contains(err.Error(), flag) || out.Len() != 0 {
-				t.Fatalf("exit code = %d, error = %v, stdout = %q; want 2, an error naming %s, and empty stdout", code, err, out.String(), flag)
+			if code != 2 || err != nil || !strings.Contains(errOut.String(), flag[1:]) || out.Len() != 0 {
+				t.Fatalf("exit code = %d, error = %v, stdout = %q, stderr = %q; want 2, a diagnostic naming %s, and empty stdout", code, err, out.String(), errOut.String(), flag)
 			}
 		})
 	}

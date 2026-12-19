@@ -24,7 +24,7 @@
 | TSV のヘッダーの列順を記録し、出力元を登録する | `cmd/somniloq/testdata/tsv-output.golden`、`TestTSVOutputGolden` |
 | 新規 DB の `user_version` と schema を記録する | `internal/core/testdata/db-schema.golden` と `TestDBSchemaGolden` |
 | 全 source の REF 形式を `IdentityREF` の出力で固定する | `internal/core/testdata/ref-format.golden` と `TestREFFormatGolden` |
-| 値を取るフラグは空値を「指定なし」として扱わず拒否する | `cmd/somniloq/empty_flag_value_test.go` |
+| 値を取るフラグに明示した空値は終了 2 で拒否する | `parseFlags`、`extractCommandConfig`、`TestEveryValueFlagRejectsEmptyValue` |
 | Codex は有効な `session_meta` の前の message を本文にも診断件数にも含めず、空行を含めた物理行で本文を識別する | `TestCodexImport_IncrementalPreservesMetadataAndPhysicalLines` |
 | Cursor Agent は同じ adapter で複数ファイルを処理しても、本人・発言番号・物理行をファイル間で持ち越さない | `TestProcessFileKeepsSessionAndMessageNumbersPerFile` |
 | 保持上限を超える行の診断を組み立てない | `TestSnapshotFailuresAllocateOnlyForRetainedDiagnostics` |

@@ -62,7 +62,7 @@ func TestResolveSessionREFAcceptsCrossSourceRefs(t *testing.T) {
 }
 
 func TestSearchSessionRejectsInvalidAndMissingREF(t *testing.T) {
-	for _, ref := range []string{"", "same-id", fixtureREF(core.SourceCodex, "absent")} {
+	for _, ref := range []string{"same-id", fixtureREF(core.SourceCodex, "absent")} {
 		db := newCrossSourceSessionTestDB(t)
 		var out, errOut bytes.Buffer
 		code, err := searchCmd([]string{"--session", ref, "query"}, staticDB(db), config{}, &out, &errOut)

@@ -83,10 +83,7 @@ func newImportFlagSet() (*flag.FlagSet, importFlags) {
 func importConfiguredCmd(args []string, openDB func(*core.OperationLock, bool) (*core.ImportDB, error), cfg config, in io.Reader, out, errOut io.Writer, isTTY bool) (int, error) {
 	fs, f := newImportFlagSet()
 	setUsage(fs, "Import Claude Code, Codex, and Cursor Agent session logs from JSONL files", "somniloq import [--config NAME_OR_PATH] [--source "+importSourcePipeList()+"] [flags]", importHelpDetails)
-	if code, ok := parseFlags(fs, errOut, args); !ok {
-		if code != 0 {
-			code = 2
-		}
+	if code, ok := parseFlags(fs, errOut, args, 2); !ok {
 		return code, nil
 	}
 	if fs.NArg() != 0 {
@@ -101,9 +98,6 @@ func importConfiguredCmd(args []string, openDB func(*core.OperationLock, bool) (
 	}
 
 	for i, path := range *f.inputs {
-		if path == "" {
-			return 2, fmt.Errorf("--input requires a non-empty path")
-		}
 		(*f.inputs)[i], err = core.CanonicalPath(path, filepath.Dir(cfg.Path))
 		if err != nil {
 			return 2, fmt.Errorf("invalid --input: %w", err)

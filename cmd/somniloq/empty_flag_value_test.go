@@ -1,51 +1,51 @@
 package main
 
 import (
-	"bytes"
 	"flag"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
-
-	"github.com/ryotapoi/somniloq/internal/core"
 )
 
 func TestEveryValueFlagRejectsEmptyValue(t *testing.T) {
-	type runner func(args []string, out, errOut *bytes.Buffer) (int, error)
-	commands := []struct {
-		name       string
-		positional []string
-		run        runner
-	}{
-		{"import", []string{"--yes"}, func(args []string, out, errOut *bytes.Buffer) (int, error) {
-			return importConfiguredCmd(args, openImportDB, config{DB: filepath.Join(t.TempDir(), "sessions.db"), Inputs: []core.Input{{Source: core.SourceCodex, Root: t.TempDir()}}}, strings.NewReader(""), out, errOut, false)
-		}},
-		{"show", []string{fixtureREF(core.SourceCodex, "a")}, func(args []string, out, errOut *bytes.Buffer) (int, error) {
-			return showCmd(args, staticDB(newShowFilterDB(t)), config{}, out, errOut)
-		}},
-		{"search", []string{"a"}, func(args []string, out, errOut *bytes.Buffer) (int, error) {
-			return searchCmd(args, staticDB(newShowFilterDB(t)), config{}, out, errOut)
-		}},
-		{"projects", nil, func(args []string, out, errOut *bytes.Buffer) (int, error) {
-			return projectsCmd(args, staticDB(newShowFilterDB(t)), config{}, out, errOut)
-		}},
+	home := t.TempDir()
+	configPath := writeConfigFixture(t, home, minimalTOMLConfig)
+	if code, _, stderr := runSomniloqMain(t, home, "import", "--config", configPath); code != 0 {
+		t.Fatalf("initialize test database: exit %d, stderr %q", code, stderr)
 	}
-	for _, command := range commands {
-		var out, errOut bytes.Buffer
-		if code, err := command.run(command.positional, &out, &errOut); code != 0 || err != nil {
-			t.Fatalf("%s %v: code=%d err=%v stderr=%s", command.name, command.positional, code, err, errOut.String())
+
+	check := func(t *testing.T, name string, args []string) {
+		t.Helper()
+		code, stdout, stderr := runSomniloqMain(t, t.TempDir(), args...)
+		if code != 2 || stdout != "" || !strings.Contains(stderr, "-"+name) || !strings.Contains(stderr, "non-empty value") {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q; want exit 2, empty stdout, and an empty-value diagnostic naming %s", args, code, stdout, stderr, name)
 		}
-		configCommandFlagSet(command.name).VisitAll(func(f *flag.Flag) {
+	}
+	checkFlags := func(prefix []string, fs *flag.FlagSet) {
+		fs.VisitAll(func(f *flag.Flag) {
 			if !flagConsumesValue(f) {
 				return
 			}
-			t.Run(command.name+" --"+f.Name, func(t *testing.T) {
-				var out, errOut bytes.Buffer
-				args := append([]string{"--" + f.Name, ""}, command.positional...)
-				if code, _ := command.run(args, &out, &errOut); code == 0 {
-					t.Errorf("--%s \"\" exited 0; reject the empty value instead of treating it as absent", f.Name)
-				}
+			t.Run(fs.Name()+"/"+f.Name, func(t *testing.T) {
+				check(t, f.Name, slices.Concat(prefix, []string{"--" + f.Name, ""}))
+				check(t, f.Name, slices.Concat(prefix, []string{"--" + f.Name + "="}))
 			})
 		})
 	}
+
+	root, _, _ := newRootFlagSet()
+	checkFlags(nil, root)
+	configInit, _, _ := newConfigInitFlagSet()
+	checkFlags([]string{"config", "init"}, configInit)
+	for command := range configuredCommands {
+		checkFlags([]string{"--config", configPath, command}, configCommandFlagSet(command))
+		t.Run(command+"/config", func(t *testing.T) {
+			check(t, "config", []string{command, "--config="})
+		})
+	}
+
+	t.Run("repeated flags", func(t *testing.T) {
+		check(t, "project", []string{"--config", configPath, "search", "--project=", "--project", "example"})
+		check(t, "config", []string{"search", "--config=", "--config", configPath})
+	})
 }

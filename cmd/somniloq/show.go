@@ -34,13 +34,9 @@ Examples:
 func showCmd(args []string, openDB func() (*core.ReadDB, error), cfg config, out, errOut io.Writer) (int, error) {
 	fs, f := newShowFlagSet()
 	setUsage(fs, "Show original messages", showUsageLine, showHelpDetails)
-	fs.SetOutput(errOut)
 	args = showFlagArgs(fs, args)
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0, nil
-		}
-		return 2, nil
+	if code, ok := parseFlags(fs, errOut, args, 2); !ok {
+		return code, nil
 	}
 	if fs.NArg() == 0 {
 		return 2, fmt.Errorf("at least one REF is required; usage: %s", showUsageLine)
@@ -49,9 +45,6 @@ func showCmd(args []string, openDB func() (*core.ReadDB, error), cfg config, out
 		return 2, err
 	}
 	if *f.role != "" && *f.role != "user" && *f.role != "assistant" {
-		return 2, errors.New("--role must be user or assistant")
-	}
-	if flagWasProvided(fs, "role") && *f.role == "" {
 		return 2, errors.New("--role must be user or assistant")
 	}
 	lo, hi := 0, 0
@@ -72,9 +65,6 @@ func showCmd(args []string, openDB func() (*core.ReadDB, error), cfg config, out
 	boundary, err := resolveDayBoundary(*f.dayBoundary, cfg)
 	if err != nil {
 		return 2, err
-	}
-	if flagWasProvided(fs, "day-boundary") && *f.dayBoundary == "" {
-		return 2, errors.New("--day-boundary requires HH:MM")
 	}
 	var since, until *time.Time
 	for _, bound := range []struct {

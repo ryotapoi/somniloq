@@ -93,9 +93,6 @@ func searchCandidateFilter(f searchFlags, cfg config) (core.SearchCandidates, er
 		}
 	}
 	for _, path := range *f.inputs {
-		if path == "" {
-			return c, fmt.Errorf("--input requires a non-empty path")
-		}
 		p, err := core.CanonicalPath(path, filepath.Dir(cfg.Path))
 		if err != nil {
 			return c, err
@@ -117,10 +114,7 @@ type searchGroupJSON = page[core.SearchGroup]
 func searchCmd(args []string, openDB func() (*core.ReadDB, error), cfg config, out, errOut io.Writer) (int, error) {
 	fs, f := newSearchFlagSet()
 	setUsage(fs, "Search saved work groups or all matches in a selected conversation", searchUsageLine, searchHelpDetails)
-	if code, ok := parseFlags(fs, errOut, args); !ok {
-		if code != 0 {
-			code = 2
-		}
+	if code, ok := parseFlags(fs, errOut, args, 2); !ok {
 		return code, nil
 	}
 	if fs.NArg() > 1 {
@@ -216,24 +210,6 @@ func buildSearchFilter(fs *flag.FlagSet, f searchFlags, boundary dayBoundary, de
 	}
 	if flagWasProvided(fs, "time-mode") && *f.since == "" && *f.until == "" {
 		return filter, mode, fmt.Errorf("--time-mode requires --since or --until")
-	}
-	for _, name := range []string{"since", "until", "imported-since", "day-boundary", "project"} {
-		var value string
-		switch name {
-		case "project":
-			value = *f.project
-		case "since":
-			value = *f.since
-		case "until":
-			value = *f.until
-		case "imported-since":
-			value = *f.importedSince
-		case "day-boundary":
-			value = *f.dayBoundary
-		}
-		if flagWasProvided(fs, name) && value == "" {
-			return filter, mode, fmt.Errorf("--%s requires a non-empty value", name)
-		}
 	}
 	for _, bound := range []struct {
 		value  string
