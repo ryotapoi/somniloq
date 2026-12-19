@@ -42,7 +42,6 @@
 | repository 解決で先頭がハイフンの相対 cwd を扱い、Git の stderr を CLI に漏らさない | `TestResolveRepoPath_HyphenPrefixedRelativeCWD`、`TestResolveRepoPath_DoesNotForwardGitStderr` |
 | day boundary は時 00〜23・分 00〜59 だけを受け付ける | `cmd/somniloq/search_test.go`、`cmd/somniloq/show_filters_test.go` の拒否の表 |
 | `search --input` の相対 path は設定ファイルの directory を基準にする | `cmd/somniloq/search_test.go` の `TestSearchInputPathIsRelativeToConfigDirectory` |
-| `import`・`show`・`search`・`projects` の各フラグは help、README.md、README.ja.md のすべてに載せる | `cmd/somniloq/flag_docs_test.go` |
 | Go ファイルは既定設定の goimports の整形と import の並びにする | `scripts/verify.sh` の `goimports -l` |
 | Go コードを固定版の staticcheck で検査する | `scripts/verify.sh` の `lint`、`.golangci.yml` |
 | lint の抑制は特定の linter を指定し、理由を付けて置く | `.golangci.yml` の nolintlint |
