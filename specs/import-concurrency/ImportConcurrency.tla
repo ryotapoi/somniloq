@@ -25,7 +25,6 @@ InitialDB == [body |-> Empty, cursors |-> EmptyCursors, at |-> 0]
 End(i) == runs[i].phase \in {"done", "failed", "busy"}
 Active(i) == runs[i].phase # "new" /\ ~End(i)
 Full(i) == runs[i].mode = "full"
-FinishedRun(i, phase) == [InitialRun EXCEPT !.phase = phase, !.mode = runs[i].mode]
 Earlier(todo) ==
     IF Sibling \in todo /\ (firstPath = Sibling \/ Base \notin todo) THEN Sibling ELSE Base
 Versions(cursors) == [p \in Paths |-> cursors[p].version]
@@ -66,7 +65,7 @@ Start(i) ==
     /\ i # Probe \/ (\A j \in Pair: End(j))
     /\ \E mode \in (IF i = Probe THEN {"delta"} ELSE Modes):
         IF \E j \in Actors: Active(j)
-        THEN /\ runs' = [runs EXCEPT ![i].phase = "busy", ![i].mode = mode]
+        THEN /\ runs' = [runs EXCEPT ![i].phase = "busy"]
              /\ events' = {"Busy"}
                  \cup With("MixedModeBusy", \E j \in Pair: Active(j) /\ runs[j].mode # mode)
                  \cup With("BusyWhileReporting", \E j \in Actors: Reporting(j))
@@ -84,29 +83,20 @@ Scan(i) ==
     /\ runs[i].phase = "scan"
     /\ runs' = [runs EXCEPT ![i] =
         [@ EXCEPT !.paths = CurrentInput, !.todo = CurrentInput,
-         !.phase = IF ~Full(i) THEN "capture" ELSE IF Codex THEN "index" ELSE "read"]]
+         !.phase = IF Full(i) THEN "read" ELSE "capture"]]
     /\ firstPath' \in IF firstPath = None /\ CurrentInput = Paths THEN Paths ELSE {firstPath}
-    /\ UNCHANGED <<fs, clock, db, published, events, audit>>
+    /\ events' = {}
+    /\ UNCHANGED <<fs, clock, db, published, audit>>
 
 \* GetImportState supplies prior hashes for delta change detection.
+\* The operation lock keeps db unchanged until this run commits.
 Capture(i) ==
     /\ runs[i].phase = "capture"
-    /\ LET p == Earlier(runs[i].todo)
-           rest == runs[i].todo \ {p}
-       IN runs' = [runs EXCEPT ![i] =
-           [@ EXCEPT !.previous[p] = db.cursors[p],
-            !.phase = IF rest # {} THEN "capture" ELSE IF Codex THEN "index" ELSE "read",
-            !.todo = IF rest # {} THEN rest ELSE runs[i].paths]]
-    /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
-
-\* codex.Adapter.BuildImportIndex reads each file for its stable owner ID.
-Index(i) ==
-    /\ runs[i].phase = "index"
-    /\ LET rest == runs[i].todo \ {Earlier(runs[i].todo)}
-       IN runs' = [runs EXCEPT ![i] =
-           [@ EXCEPT !.todo = IF rest = {} /\ Full(i) THEN runs[i].paths ELSE rest,
-            !.phase = IF rest # {} THEN "index" ELSE IF Full(i) THEN "read" ELSE "missing"]]
-    /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
+    /\ runs' = [runs EXCEPT ![i] =
+        [@ EXCEPT !.previous = [p \in Paths |-> IF p \in runs[i].paths THEN db.cursors[p] ELSE Absent],
+         !.phase = IF Codex THEN "missing" ELSE "read"]]
+    /\ events' = {}
+    /\ UNCHANGED <<fs, clock, db, published, audit, firstPath>>
 
 \* Codex delta: codexImportHasMissingSavedPath queries saved paths before hashing.
 FindMissing(i) ==
@@ -116,7 +106,8 @@ FindMissing(i) ==
        IN runs' = [runs EXCEPT ![i] =
            [@ EXCEPT !.missing = missing, !.todo = runs[i].paths,
             !.phase = IF hashable THEN "hash" ELSE "read"]]
-    /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
+    /\ events' = {}
+    /\ UNCHANGED <<fs, clock, db, published, audit, firstPath>>
 
 \* Codex delta's HashFile fast path, including short-circuit on first mismatch.
 Hash(i) ==
@@ -129,7 +120,8 @@ Hash(i) ==
            [@ EXCEPT !.seen[p] = fs[p],
             !.todo = IF equal THEN rest ELSE r.paths,
             !.phase = IF ~equal THEN "read" ELSE IF rest = {} THEN "skip" ELSE "hash"]]
-    /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
+    /\ events' = {}
+    /\ UNCHANGED <<fs, clock, db, published, audit, firstPath>>
 
 \* BuildGroups / BuildSnapshots: each path supplies bytes independently.
 \* Codex full fixes each rollout prefix before beginning the transaction.
@@ -141,7 +133,8 @@ Read(i) ==
            [@ EXCEPT !.seen[p] = fs[p],
             !.todo = rest,
             !.phase = IF rest # {} THEN "read" ELSE IF Full(i) THEN "ready" ELSE "compare"]]
-    /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
+    /\ events' = {}
+    /\ UNCHANGED <<fs, clock, db, published, audit, firstPath>>
 
 \* Codex compares hashes again after loading; Claude compares file hashes and
 \* calls claudeOwnerUnchanged before Begin. With fixed metadata, only its
@@ -155,22 +148,11 @@ Compare(i) ==
            [@ EXCEPT !.skipped = skip,
             !.replace = ~skip /\ (Codex \/ r.seen # db.body),
             !.phase = IF skip /\ Codex THEN "skip" ELSE "ready"]]
-    /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
-
-Begin(i) ==
-    /\ runs[i].phase = "ready"
-    /\ runs' = [runs EXCEPT ![i].phase = "write"]
-    /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
-
-\* Codex full deletes and replays the prepared prefixes in one transaction.
-\* In this append-only model replay sees the same versions already fixed by Read.
-Write(i) ==
-    /\ runs[i].phase = "write"
-    /\ runs' = [runs EXCEPT ![i].phase = "staged"]
-    /\ UNCHANGED <<fs, clock, db, published, events, audit, firstPath>>
+    /\ events' = {}
+    /\ UNCHANGED <<fs, clock, db, published, audit, firstPath>>
 
 Rollback(i) ==
-    /\ runs[i].phase \in {"write", "staged"}
+    /\ runs[i].phase = "ready"
     /\ runs' = [runs EXCEPT ![i].phase = "rolled-back"]
     /\ events' = {"Rollback"}
     /\ UNCHANGED <<fs, clock, db, published, audit, firstPath>>
@@ -199,10 +181,12 @@ TimeAfter(i) ==
     IF Mutation = "session-time" /\ (\E p \in Paths: runs[i].seen[p] > db.body[p]) THEN 0
     ELSE IF Full(i) \/ runs[i].replace THEN runs[i].at ELSE db.at
 
-\* writeTx.Commit in db.go, after persistCodexGroup / PersistMessage and
-\* UpsertImportState. Deletions and writes become visible together.
+\* Begin through writeTx.Commit in db.go, after persistCodexGroup / PersistMessage
+\* and UpsertImportState. Deletions and writes become visible together.
+\* Codex full deletes and replays the prepared prefixes in one transaction.
+\* In this append-only model replay sees the same versions already fixed by Read.
 Commit(i) ==
-    /\ runs[i].phase = "staged"
+    /\ runs[i].phase = "ready"
     /\ LET r == runs[i]
            body == BodyAfter(i)
            cursors == CursorsAfter(i)
@@ -228,7 +212,7 @@ Commit(i) ==
 Report(i) ==
     /\ Reporting(i)
     /\ LET phase == runs[i].phase
-       IN /\ runs' = [runs EXCEPT ![i] = FinishedRun(i, IF phase = "rolled-back" THEN "failed" ELSE "done")]
+       IN /\ runs' = [runs EXCEPT ![i] = [InitialRun EXCEPT !.phase = IF phase = "rolled-back" THEN "failed" ELSE "done"]]
           /\ events' = IF phase = "skip"
                         THEN {"Skipped"} \cup With("MissingBodyOnSkip",
                              \E p \in Paths: db.body[p] < Max(published[p], runs[i].seen[p]))
@@ -251,9 +235,9 @@ Emit(tag) ==
 Next ==
     /\ audit = None
     /\ \/ \E p \in Paths: Grow(p)
-       \/ \E i \in Actors: Start(i) \/ Scan(i) \/ Capture(i) \/ Index(i)
-             \/ FindMissing(i) \/ Hash(i) \/ Read(i) \/ Compare(i) \/ Begin(i)
-             \/ Write(i) \/ Rollback(i) \/ Commit(i) \/ Report(i)
+       \/ \E i \in Actors: Start(i) \/ Scan(i) \/ Capture(i)
+             \/ FindMissing(i) \/ Hash(i) \/ Read(i) \/ Compare(i)
+             \/ Rollback(i) \/ Commit(i) \/ Report(i)
        \/ \E tag \in events: Emit(tag)
 
 BodyPreserved == audit # "BodyRegression"

@@ -20,15 +20,15 @@ description: 同じ操作 lock を使う Codex・Claude Code の差分 import �
 
 以下の対応は、この表を更新した commit のツリーで照合した。
 
-差分 import の `Capture` で取得した前回の取り込み位置は、Codex では `Hash` と `Compare`、Claude Code では `Compare` の変更判定に使う。両 source の `--full` は `Capture` を省く。`Begin` 以降、DB 上の取り込み位置への操作は保存と削除に限る。対象の Go コードを変えるときは、対応と既知の差を見直し、照合した commit を記録する。
+差分 import の `Capture` で取得した前回の取り込み位置は、Codex では `Hash` と `Compare`、Claude Code では `Compare` の変更判定に使う。両 source の `--full` は `Capture` を省く。transaction の開始以降、DB 上の取り込み位置への操作は保存と削除に限る。操作 lock により、run の途中で DB を変えるのはその run の `Commit` だけなので、DB だけを読む `Capture` は 1 つの動作にし、transaction 内の書き込みは `Commit` にまとめる。ファイルを読む `Hash` と `Read` は `Grow` が割り込みうるため path ごとに分ける。対象の Go コードを変えるときは、対応と既知の差を見直し、照合した commit を記録する。
 
 | モデルの動作 | 照合先 |
 |---|---|
 | `Start` | `cmd/somniloq/config.go` の `loadConfig` と、その設定値を source に変換する `internal/core/types.go` の `ParseSourceCLIName`、`cmd/somniloq/main.go` の import dispatch と `openImportDB`、`cmd/somniloq/import.go` の `importConfiguredCmd`、`internal/core/operation_lock*.go` の `LockOperation`、`OpenImportDB`、`lockOperationFile`、`internal/core/import.go` の `Import`、`importWithClock`、`currentImportTime`、`importRunners`。入力の分離は `internal/core/input.go` の `InputKey` と `EnsureInput`。 |
 | `Report` | `importConfiguredCmd` が lock を保持したまま出力する取り込み結果と診断。返されたコマンドエラーを `cmd/somniloq/main.go` の `main` が表示するのは lock の解放後で、モデルの範囲外。 |
-| `Scan`、`Index`、`Read` | `internal/ingest/codex` の `ScanFiles`、`BuildImportIndex`、`ImportPass.BuildGroups` と `readRollout`、`internal/ingest/claudecode` の `ScanFiles` と `BuildSnapshots`。`Grow` は入力側の追加・追記を表す。 |
+| `Scan`、`Read` | `internal/ingest/codex` の `ScanFiles`、`ImportPass.BuildGroups` と `readRollout`、`internal/ingest/claudecode` の `ScanFiles` と `BuildSnapshots`。Codex の `BuildImportIndex` が owner ID を得るための読み取りは、本文の版も取り込み位置も決めないため動作を置かない。`Grow` は入力側の追加・追記を表す。 |
 | `Capture`、`FindMissing`、`Hash`、`Compare` | `internal/core/db_import_state.go` の `GetImportState`、`internal/core/import_codex.go` の `importCodexGroups` と `codexImportHasMissingSavedPath`、`internal/ingest/codex` の `HashFile`、`internal/core/import_claude.go` の `importClaudeSnapshots` と `claudeOwnerUnchanged` |
-| `Begin`、`Write`、`Commit`、`Rollback` | `internal/core/db_write.go` の `importWriter.begin` と `internal/core/db.go` の書き込み型 `DB` の `Begin`、`writeTx.Commit`、`writeTx.Rollback`。`writeCodexOwner`、`replaceCodexInput`、`writeClaudeSnapshot` が行う保存・削除を commit 時にまとめて反映する。Codex の `--full` は `prepareCodexInput` で書き込み前に各 rollout の prefix を確定する。`replaceCodexInput` は対象入力の旧データを削除し、`PreparedOwner.Replay` で確定済みの長さと hash を照合して本文を復元する。追記だけを扱うモデルでは replay は `Read` で確定した版を使うため、`Write` にまとめる。 |
+| `Commit`、`Rollback` | `internal/core/db_write.go` の `importWriter.begin` と `internal/core/db.go` の書き込み型 `DB` の `Begin`、`writeTx.Commit`、`writeTx.Rollback`。`writeCodexOwner`、`replaceCodexInput`、`writeClaudeSnapshot` が行う保存・削除を commit 時にまとめて反映する。Codex の `--full` は `prepareCodexInput` で書き込み前に各 rollout の prefix を確定する。`replaceCodexInput` は対象入力の旧データを削除し、`PreparedOwner.Replay` で確定済みの長さと hash を照合して本文を復元する。transaction の開始から commit までの書き込みは commit 時にだけ見えるため、`Commit` にまとめる。追記だけを扱うモデルでは replay は `Read` で確定した版を使う。 |
 
 ## 実行
 
