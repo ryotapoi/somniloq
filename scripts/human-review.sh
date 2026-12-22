@@ -70,6 +70,33 @@ changes() {
     comm -13 <(lines "$old") <(lines "$current") | sed "s/^/+ $kind /"
 }
 
+name_status() {
+    local paths
+    paths=$(git diff --no-renames --name-only "$base" -- "$@")
+    git diff --find-renames=100% --name-status "$base" | awk -F '\t' '
+        FILENAME == ARGV[1] { listed[$0]; next }
+        $2 in listed || $3 in listed
+    ' <(lines "$paths") -
+}
+
+show_exact_renames() {
+    awk -F '\t' '
+        FILENAME == ARGV[1] {
+            rename[$2] = $0
+            dir = $2
+            if (!sub(/\/[^\/]*$/, "", dir)) dir = "."
+            if ($2 ~ /[.]go$/) package_renames[dir] = package_renames[dir] $0 "\n"
+            next
+        }
+        /^- OS file / && substr($0, length("- OS file ") + 1) in rename {
+            print rename[substr($0, length("- OS file ") + 1)]
+            next
+        }
+        { print }
+        /^- package / { printf "%s", package_renames[substr($0, length("- package ") + 1)] }
+    ' <(lines "$exact_renames") -
+}
+
 rule_test_paths() {
     local rules=docs/enforced-rules.md
     {
@@ -93,6 +120,7 @@ print_section() {
     fi
 }
 
+exact_renames=$(git -c core.quotePath=false diff --find-renames=100% --diff-filter=R --name-status "$base")
 platforms=$(go tool dist list)
 old_packages=$(tag_go_files | package_dirs)
 new_packages=$(working_go_files | package_dirs)
@@ -100,9 +128,11 @@ old_os_files=$(tag_go_files | os_files)
 new_os_files=$(working_go_files | os_files)
 
 surfaces=$(
-    git diff --no-renames --name-status "$base" -- '*.golden' go.mod examples/skills/
-    changes package "$old_packages" "$new_packages"
-    changes 'OS file' "$old_os_files" "$new_os_files"
+    name_status '*.golden' go.mod examples/skills/
+    {
+        changes package "$old_packages" "$new_packages"
+        changes 'OS file' "$old_os_files" "$new_os_files"
+    } | show_exact_renames
 )
 
 check_paths=(scripts/ .github/workflows/ docs/enforced-rules.md specs/ .agents/skills/ .golangci.yml tools/)
@@ -110,19 +140,34 @@ referenced_tests=$(rule_test_paths)
 while IFS= read -r path; do
     check_paths+=("$path")
 done < <(lines "$referenced_tests")
-checks=$(git --literal-pathspecs diff --no-renames --name-status "$base" -- "${check_paths[@]}")
+checks=$(GIT_LITERAL_PATHSPECS=1 name_status "${check_paths[@]}")
 
-exceptions=$(git -c core.quotePath=false diff --no-renames --no-ext-diff --no-textconv --no-color \
-    --src-prefix=a/ --dst-prefix=b/ --unified=0 "$base" -- '*.go' |
-    awk '
+exception_pattern='[.]Skip(f|Now)?[(]|// *nolint'
+renamed_exceptions=
+changed_go_files=('*.go')
+while IFS=$'\t' read -r status from to; do
+    if [[ "$from" != *.go ]]; then
+        continue
+    fi
+    changed_go_files+=(":(exclude,literal)$from" ":(exclude,literal)$to")
+    if git grep -qE -e "$exception_pattern" "$base" -- ":(literal)$from"; then
+        renamed_exceptions+="$status"$'\t'"$from"$'\t'"$to"$'\n'
+    fi
+done < <(lines "$exact_renames")
+
+changed_exceptions=$(git -c core.quotePath=false diff --no-renames --no-ext-diff --no-textconv --no-color \
+    --src-prefix=a/ --dst-prefix=b/ --unified=0 "$base" -- "${changed_go_files[@]}" |
+    awk -v exception="$exception_pattern" '
         /^--- a\// { path = substr($0, 7); next }
         /^\+\+\+ b\// { path = substr($0, 7); next }
         /^(---|\+\+\+) / { next }
-        /^[-+]/ && /\.Skip(f|Now)?\(|\/\/ *nolint/ {
+        /^[-+]/ && $0 ~ exception {
             if (path != printed) { print path; printed = path }
             print
         }
     ')
+
+exceptions=$(printf '%s%s' "$renamed_exceptions" "$changed_exceptions")
 
 print_section 'Surfaces' "$surfaces"
 print_section 'Checks' "$checks"
