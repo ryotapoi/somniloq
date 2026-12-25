@@ -20,7 +20,7 @@ InitialBody == [Empty EXCEPT ![Base] = 1]
 InitialCursors == [EmptyCursors EXCEPT ![Base] = [version |-> 1, at |-> 1]]
 InitialRun == [phase |-> "new", mode |-> None, at |-> 0, paths |-> {},
                todo |-> {}, previous |-> EmptyCursors, seen |-> Empty,
-               missing |-> FALSE, replace |-> FALSE, skipped |-> FALSE]
+               replace |-> FALSE, skipped |-> FALSE]
 InitialDB == [body |-> Empty, cursors |-> EmptyCursors, at |-> 0]
 End(i) == runs[i].phase \in {"done", "failed", "busy"}
 Active(i) == runs[i].phase # "new" /\ ~End(i)
@@ -92,20 +92,10 @@ Scan(i) ==
 \* The operation lock keeps db unchanged until this run commits.
 Capture(i) ==
     /\ runs[i].phase = "capture"
-    /\ runs' = [runs EXCEPT ![i] =
-        [@ EXCEPT !.previous = [p \in Paths |-> IF p \in runs[i].paths THEN db.cursors[p] ELSE Absent],
-         !.phase = IF Codex THEN "missing" ELSE "read"]]
-    /\ events' = {}
-    /\ UNCHANGED <<fs, clock, db, published, audit, firstPath>>
-
-\* Codex delta: codexImportHasMissingSavedPath queries saved paths before hashing.
-FindMissing(i) ==
-    /\ runs[i].phase = "missing"
-    /\ LET missing == \E p \in Paths \ runs[i].paths: db.cursors[p] # Absent
-           hashable == ~missing /\ \A p \in runs[i].paths: runs[i].previous[p] # Absent
+    /\ LET previous == [p \in Paths |-> IF p \in runs[i].paths THEN db.cursors[p] ELSE Absent]
+           hashable == Codex /\ \A p \in runs[i].paths: previous[p] # Absent
        IN runs' = [runs EXCEPT ![i] =
-           [@ EXCEPT !.missing = missing, !.todo = runs[i].paths,
-            !.phase = IF hashable THEN "hash" ELSE "read"]]
+           [@ EXCEPT !.previous = previous, !.phase = IF hashable THEN "hash" ELSE "read"]]
     /\ events' = {}
     /\ UNCHANGED <<fs, clock, db, published, audit, firstPath>>
 
@@ -158,7 +148,7 @@ Rollback(i) ==
     /\ UNCHANGED <<fs, clock, db, published, audit, firstPath>>
 
 \* The local SQL statements are summarized by their committed effect.
-\* Codex delta retains unlisted origins only if the earlier query found one.
+\* Codex delta retains bodies whose origin is not listed.
 \* Claude delta rewrites an owner but advances only the changed file cursors.
 BodyAfter(i) ==
     LET r == runs[i] IN
@@ -166,7 +156,7 @@ BodyAfter(i) ==
     ELSE IF Full(i) THEN r.seen
     ELSE IF ~r.replace THEN db.body
     ELSE [p \in Paths |->
-        IF Codex /\ r.missing /\ p \notin r.paths THEN db.body[p] ELSE r.seen[p]]
+        IF Codex /\ p \notin r.paths THEN db.body[p] ELSE r.seen[p]]
 
 CursorsAfter(i) ==
     LET r == runs[i] IN
@@ -236,7 +226,7 @@ Next ==
     /\ audit = None
     /\ \/ \E p \in Paths: Grow(p)
        \/ \E i \in Actors: Start(i) \/ Scan(i) \/ Capture(i)
-             \/ FindMissing(i) \/ Hash(i) \/ Read(i) \/ Compare(i)
+             \/ Hash(i) \/ Read(i) \/ Compare(i)
              \/ Rollback(i) \/ Commit(i) \/ Report(i)
        \/ \E tag \in events: Emit(tag)
 

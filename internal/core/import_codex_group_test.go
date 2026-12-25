@@ -625,7 +625,7 @@ func TestCodexImportSkipsUnchangedGroupBeforeRepositoryResolution(t *testing.T) 
 	}
 }
 
-func TestCodexImportDoesNotEarlySkipWhenSavedRolloutIsMissing(t *testing.T) {
+func TestCodexImportSkipsUnchangedOwnerWhenAnotherRolloutIsMissing(t *testing.T) {
 	db := testDB(t)
 	root := testTempDir(t)
 	for _, owner := range []string{"a", "b"} {
@@ -646,7 +646,7 @@ func TestCodexImportDoesNotEarlySkipWhenSavedRolloutIsMissing(t *testing.T) {
 		return ""
 	}), false)
 	must(t, err)
-	if len(result.Errors) != 0 || calls != 1 {
+	if len(result.Errors) != 0 || result.FilesSkipped != 1 || calls != 0 {
 		t.Fatalf("result=%+v resolver calls=%d", result, calls)
 	}
 	state, err := db.GetImportState(id, missing)

@@ -40,17 +40,12 @@ func importCodexGroups(writer importWriter, inputID int64, root string, adapter 
 		snapshot := prepareCodexInput(root, pass, groups)
 		return replaceCodexInput(writer, inputID, root, snapshot, result)
 	}
-	missingSavedPath, err := codexImportHasMissingSavedPath(db, inputID, expected)
-	if err != nil {
-		result.FilesFailed = len(files)
-		return result, err
-	}
 	var diagnostics codexImportDiagnostics
 	defer diagnostics.publish(result)
 	hashBuffer := make([]byte, 32*1024)
 	for _, index := range groups {
 		paths := index.Paths()
-		unchanged := !missingSavedPath && len(paths) > 0
+		unchanged := len(paths) > 0
 		var hashErr error
 		for _, path := range paths {
 			if expected[path] == nil {
@@ -207,28 +202,6 @@ func codexReplacementLosesSavedRollout(groups []codex.Group, expected map[string
 
 func hasCodexSnapshot(g codex.Group) bool {
 	return len(g.States) > 0 || len(g.EmptyPaths) > 0
-}
-
-func codexImportHasMissingSavedPath(db *DB, inputID int64, scanned map[string]*ImportState) (bool, error) {
-	rows, err := db.db.Query("SELECT jsonl_path FROM import_state WHERE input_id=?", inputID)
-	if err != nil {
-		return false, fmt.Errorf("list import state: %w", err)
-	}
-	defer rows.Close()
-	missing := false
-	for rows.Next() {
-		var path string
-		if err := rows.Scan(&path); err != nil {
-			return false, fmt.Errorf("list import state: %w", err)
-		}
-		if _, ok := scanned[path]; !ok {
-			missing = true
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return false, fmt.Errorf("list import state: %w", err)
-	}
-	return missing, nil
 }
 
 type codexInputSnapshot struct {
