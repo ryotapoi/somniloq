@@ -434,61 +434,27 @@ func TestCodexCanonicalGroupRebuildAndConflictRollback(t *testing.T) {
 	}
 }
 
-func TestCodexChildFirstParentLaterInputIsolationAndUnresolved(t *testing.T) {
+func TestCodexUnresolvedBodyIsSavedWithoutActivity(t *testing.T) {
 	db := testDB(t)
-	a, b := testTempDir(t), testTempDir(t)
-	data, err := os.ReadFile(filepath.Join("..", "ingest", "testdata", "v0.14.0", "codex", "input-b", "root.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	os.WriteFile(filepath.Join(b, "root.jsonl"), data, 0600)
-	runCodexImport(t, db, b, false)
-	for _, name := range []string{"child.jsonl", "grandchild.jsonl", "missing-ordinal.jsonl", "no-boundary.jsonl"} {
-		copyCodexFixture(t, a, name)
-	}
-	r := runCodexImport(t, db, a, false)
+	root := testTempDir(t)
+	copyCodexFixture(t, root, "missing-ordinal.jsonl")
+	r := runCodexImport(t, db, root, false)
 	if len(r.UnparsedDiagnostics) != 1 {
 		t.Fatalf("unresolved diagnostics=%+v", r)
 	}
-	id, _ := db.EnsureInput(Input{Source: SourceCodex, Root: a})
-	child, err := db.GetSession(id, SourceCodex, "child")
-	if err != nil || child.ParentSessionID != "root" {
-		t.Fatalf("child=%+v %v", child, err)
-	}
-	parent, err := db.GetSession(id, SourceCodex, "root")
-	if err != nil || parent != nil {
-		t.Fatalf("cross input parent %+v %v", parent, err)
-	}
-	messages, err := db.GetMessages(id, SourceCodex, "child")
-	if err != nil || len(messages) != 2 || messages[0].Content != "Child answer" {
-		t.Fatalf("child body=%+v %v", messages, err)
-	}
+	id, err := db.EnsureInput(Input{Source: SourceCodex, Root: root})
+	must(t, err)
 	var unresolved int
-	db.db.QueryRow("SELECT COUNT(*) FROM messages WHERE input_id=? AND session_id='unknown-owner' AND membership='unresolved' AND number=0", id).Scan(&unresolved)
+	must(t, db.db.QueryRow("SELECT COUNT(*) FROM messages WHERE input_id=? AND session_id='unknown-owner' AND membership='unresolved' AND number=0", id).Scan(&unresolved))
 	if unresolved != 1 {
 		t.Fatal("unresolved original not preserved")
 	}
-	unknown, _ := db.GetSession(id, SourceCodex, "unknown-owner")
-	unknownBody, err := db.GetMessages(id, SourceCodex, "unknown-owner")
-	if err != nil || unknown.StartedAt != "" || len(unknownBody) != 0 {
-		t.Fatalf("unresolved activity %+v %+v %v", unknown, unknownBody, err)
-	}
-	copyCodexFixture(t, a, "root.jsonl")
-	runCodexImport(t, db, a, false)
-	later, _ := db.GetSession(id, SourceCodex, "child")
-	got, _ := db.GetMessages(id, SourceCodex, "child")
-	if later.REF != child.REF || !reflect.DeepEqual(got, messages) {
-		t.Fatal("parent arrival changed child")
-	}
-	parent, _ = db.GetSession(id, SourceCodex, "root")
-	if parent == nil {
-		t.Fatal("same input parent missing")
-	}
-	old, _ := db.GetMessages(id, SourceCodex, "old-child")
-	for _, m := range old {
-		if m.Timestamp != "" {
-			t.Fatal("unknown timestamp filled")
-		}
+	session, err := db.GetSession(id, SourceCodex, "unknown-owner")
+	must(t, err)
+	messages, err := db.GetMessages(id, SourceCodex, "unknown-owner")
+	must(t, err)
+	if session == nil || session.StartedAt != "" || len(messages) != 0 {
+		t.Fatalf("unresolved activity: session=%+v messages=%+v", session, messages)
 	}
 }
 
@@ -687,48 +653,6 @@ func TestCodexImportDoesNotEarlySkipWhenSavedRolloutIsMissing(t *testing.T) {
 	must(t, err)
 	if !reflect.DeepEqual(state, oldState) {
 		t.Fatalf("removed rollout state changed: %+v", state)
-	}
-}
-
-func TestCodexRootSourceStringVariantsNormalAndFull(t *testing.T) {
-	for _, source := range []string{"cli", "vscode", "exec", "mcp"} {
-		t.Run(source, func(t *testing.T) {
-			db := testDB(t)
-			root := testTempDir(t)
-			data := `{"type":"session_meta","timestamp":"2026-10-01T00:00:00Z","payload":{"id":"root","source":"` + source + `","cwd":"/fixtures/project","cli_version":"root-version"}}` + "\n" +
-				`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Root source variant"}]} }` + "\n"
-			path := filepath.Join(root, "root.jsonl")
-			if err := os.WriteFile(path, []byte(data), 0600); err != nil {
-				t.Fatal(err)
-			}
-			var ref string
-			for _, full := range []bool{false, true} {
-				result := runCodexImport(t, db, root, full)
-				if result.UnparsedLines != 0 || len(result.UnparsedDiagnostics) != 0 || result.FilesImported != 1 {
-					t.Fatalf("full=%v result=%+v", full, result)
-				}
-				inputID, _ := db.EnsureInput(Input{Source: SourceCodex, Root: root})
-				session, err := db.GetSession(inputID, SourceCodex, "root")
-				if err != nil || session == nil {
-					t.Fatalf("full=%v session=%+v err=%v", full, session, err)
-				}
-				if session.CWD != "/fixtures/project" || session.ParentREF != "" || session.ParentIdentity != "" {
-					t.Fatalf("root metadata %+v", session)
-				}
-				if ref != "" && ref != session.REF {
-					t.Fatal("full changed REF")
-				}
-				ref = session.REF
-				resolved, err := db.LookupSessionREF(ref)
-				if err != nil || resolved == nil || resolved.SessionID != "root" {
-					t.Fatalf("REF=%+v err=%v", resolved, err)
-				}
-				messages, err := db.GetMessages(inputID, SourceCodex, "root")
-				if err != nil || len(messages) != 1 || messages[0].Content != "Root source variant" || messages[0].Number != 1 || messages[0].Timestamp != "" {
-					t.Fatalf("messages=%+v err=%v", messages, err)
-				}
-			}
-		})
 	}
 }
 

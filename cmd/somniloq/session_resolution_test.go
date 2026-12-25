@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -37,31 +36,6 @@ func newCrossSourceSessionTestDB(t *testing.T) *fixtureDB {
 	return db
 }
 
-func TestResolveSessionREFAcceptsCrossSourceRefs(t *testing.T) {
-	db, err := staticDB(newCrossSourceSessionTestDB(t))()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	err = db.ReadSnapshot(func(snapshot *core.Snapshot) error {
-		for _, source := range []core.Source{core.SourceClaudeCode, core.SourceCodex} {
-			ref := testRootREF(source, "same-id")
-			resolved, code, err := resolveSessionREF(snapshot, ref, io.Discard)
-			if code != 0 || err != nil || resolved == nil || resolved.Self.REF != ref {
-				t.Fatalf("resolve: %d %v", code, err)
-			}
-		}
-		_, code, err := resolveSessionREF(snapshot, fixtureREF(core.SourceCodex, "absent"), io.Discard)
-		if code != 2 || err == nil {
-			t.Fatalf("missing REF: %d %v", code, err)
-		}
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestSearchSessionRejectsInvalidAndMissingREF(t *testing.T) {
 	for _, ref := range []string{"same-id", fixtureREF(core.SourceCodex, "absent")} {
 		db := newCrossSourceSessionTestDB(t)
@@ -70,47 +44,6 @@ func TestSearchSessionRejectsInvalidAndMissingREF(t *testing.T) {
 		if code != 2 || err == nil || out.Len() != 0 {
 			t.Fatalf("search %q: %d %v %q", ref, code, err, out.String())
 		}
-	}
-}
-
-func TestSearchSessionFixtureAndOwnShow(t *testing.T) {
-	root, err := filepath.Abs("../../internal/ingest/testdata/v0.14.0/claude-code/input-a")
-	if err != nil {
-		t.Fatal(err)
-	}
-	open := func() (*core.ReadDB, error) {
-		dbPath := filepath.Join(t.TempDir(), "history.db")
-		result, err := importTestLogs(dbPath, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceClaudeCode, Root: root}}})
-		if err != nil || len(result.Errors) > 0 {
-			t.Fatalf("import: %+v %v", result, err)
-		}
-		return core.OpenDBRead(dbPath)
-	}
-	child := core.IdentityREF(core.InputKey(core.SourceClaudeCode, root), core.SourceClaudeCode, `["cc-root","child"]`)
-	grand := core.IdentityREF(core.InputKey(core.SourceClaudeCode, root), core.SourceClaudeCode, `["cc-root","grandchild"]`)
-	var out, errOut bytes.Buffer
-	code, err := searchCmd([]string{"--session", child, "--format", "json", "result"}, open, config{}, &out, &errOut)
-	if code != 0 || err != nil {
-		t.Fatalf("search: %d %v", code, err)
-	}
-	var page searchDetailJSON
-	if err := json.Unmarshal(out.Bytes(), &page); err != nil {
-		t.Fatal(err)
-	}
-	hits := page.Items
-	if len(hits) != 2 {
-		t.Fatalf("hits: %+v", hits)
-	}
-	for _, hit := range hits {
-		if hit.REF != child && hit.REF != grand {
-			t.Fatalf("ancestor/sibling: %+v", hit)
-		}
-	}
-	out.Reset()
-	errOut.Reset()
-	code, err = showCmd([]string{"--format", "json", child}, open, config{}, &out, &errOut)
-	if code != 0 || err != nil || !strings.Contains(out.String(), "Child result") || strings.Contains(out.String(), "Grandchild result") || strings.Contains(out.String(), "Root prompt") {
-		t.Fatalf("own show: %d %v %s", code, err, out.String())
 	}
 }
 
@@ -127,7 +60,7 @@ func TestResolveSessionREFReadFailure(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	ref := testRootREF(core.SourceCodex, "same-id")
+	ref := fixtureREF(core.SourceCodex, "same-id")
 	var diagnostics bytes.Buffer
 	resolved, code, err := resolveSessionREF(finished, ref, &diagnostics)
 	if resolved != nil || code != 1 || !errors.Is(err, sql.ErrTxDone) || diagnostics.Len() != 0 {

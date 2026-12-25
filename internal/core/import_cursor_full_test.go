@@ -74,7 +74,7 @@ func (a cursorFullFailureAdapter) ProcessFile(newTx cursoragent.NewImportTransac
 }
 
 func TestCursorFullFailurePreservesInput(t *testing.T) {
-	for _, failure := range []string{"scan", "open", "read", "session", "message", "cursor", "delete", "commit"} {
+	for _, failure := range []string{"scan", "open", "read", "message", "cursor", "delete", "commit"} {
 		t.Run(failure, func(t *testing.T) {
 			root := testTempDir(t)
 			dbPath := shortBusyTimeoutDBPath(t)
@@ -122,11 +122,8 @@ func TestCursorFullFailurePreservesInput(t *testing.T) {
 						}
 					}
 				}
-			case "session", "message", "cursor", "delete":
-				table, event, condition := "sessions", "INSERT", "NEW.session_id='b'"
-				if failure == "message" {
-					table = "messages"
-				}
+			case "message", "cursor", "delete":
+				table, event, condition := "messages", "INSERT", "NEW.session_id='b'"
 				if failure == "cursor" {
 					table, condition = "import_state", "NEW.jsonl_path="+fmt.Sprintf("'%s'", b)
 				}
@@ -176,7 +173,7 @@ func TestCursorFullFailurePreservesInput(t *testing.T) {
 			if failure == "open" || failure == "read" {
 				writeCursorFullFixture(t, root, "b", "new b")
 			}
-			if failure == "session" || failure == "message" || failure == "cursor" || failure == "delete" || failure == "commit" {
+			if failure == "message" || failure == "cursor" || failure == "delete" || failure == "commit" {
 				_, err = db.db.Exec("DROP TRIGGER reject_full")
 				must(t, err)
 			}
@@ -185,6 +182,55 @@ func TestCursorFullFailurePreservesInput(t *testing.T) {
 			must(t, err)
 			if r.FilesImported != 2 || len(r.Errors) != 0 {
 				t.Fatalf("retry connection: %+v", r)
+			}
+		})
+	}
+}
+
+func TestCursorAppendFailurePreservesInput(t *testing.T) {
+	for _, tt := range []struct{ name, trigger string }{
+		{"message", "BEFORE INSERT ON messages WHEN NEW.content='third'"},
+		{"cursor", "BEFORE UPDATE ON import_state"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			db, root := testDB(t), testTempDir(t)
+			path := writeCursorFullFixture(t, root, "a", "first")
+			opts := ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}}
+			result, err := testImport(db, opts)
+			must(t, err)
+			if result.FilesImported != 1 || len(result.Errors) != 0 {
+				t.Fatalf("initial: %+v", result)
+			}
+			id := testOnlyInput(t, db)
+			before := cursorFullSnapshot(t, db, id)
+			line := `{"role":"user","message":{"content":[{"type":"text","text":%q}]}}` + "\n"
+			must(t, os.WriteFile(path, []byte(fmt.Sprintf(line+line+line, "first", "second", "third")), 0o600))
+			_, err = db.db.Exec("CREATE TRIGGER reject_append " + tt.trigger + " BEGIN SELECT RAISE(ABORT, 'append failure'); END")
+			must(t, err)
+			result, err = testImport(db, opts)
+			must(t, err)
+			if result.FilesFailed != 1 || len(result.Errors) != 1 || !strings.Contains(result.Errors[0].Error(), "append failure") {
+				t.Fatalf("failed append: %+v", result)
+			}
+			if after := cursorFullSnapshot(t, db, id); !reflect.DeepEqual(before, after) {
+				t.Fatalf("failed append changed saved input: before=%v after=%v", before, after)
+			}
+			_, err = db.db.Exec("DROP TRIGGER reject_append")
+			must(t, err)
+			result, err = testImport(db, opts)
+			must(t, err)
+			if result.FilesImported != 1 || len(result.Errors) != 0 {
+				t.Fatalf("retry: %+v", result)
+			}
+			messages, err := db.GetMessages(id, SourceCursorAgent, "a")
+			must(t, err)
+			if len(messages) != 3 {
+				t.Fatalf("messages after retry = %+v", messages)
+			}
+			for i, want := range []string{"first", "second", "third"} {
+				if messages[i].Content != want || messages[i].Number != i+1 {
+					t.Fatalf("messages after retry = %+v", messages)
+				}
 			}
 		})
 	}

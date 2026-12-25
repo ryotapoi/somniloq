@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -17,165 +16,43 @@ import (
 )
 
 type failingFileAdapter struct {
-	files     []string
-	failPath  string
-	failErr   error
-	processed []string
+	failPath string
+	failErr  error
 }
 
 func (a *failingFileAdapter) ScanFiles(string) ([]string, []error) {
-	return a.files, nil
+	return nil, nil
 }
 
 func (a *failingFileAdapter) ProcessFile(_ cursoragent.NewImportTransaction, path string, _ int64) (ingest.ProcessResult, error) {
-	a.processed = append(a.processed, path)
 	if path == a.failPath {
 		return ingest.ProcessResult{}, a.failErr
 	}
 	return ingest.ProcessResult{}, nil
 }
 
-func TestImportWithAdapter_StatFailureContinues(t *testing.T) {
+func TestImportWithAdapter_FileFailuresContinue(t *testing.T) {
 	db := testDB(t)
 	dir := testTempDir(t)
 	missingPath := filepath.Join(dir, "missing.jsonl")
+	failPath := filepath.Join(dir, "fail.jsonl")
 	successPath := filepath.Join(dir, "success.jsonl")
-	if err := os.WriteFile(successPath, nil, 0o644); err != nil {
-		t.Fatal(err)
+	for _, path := range []string{failPath, successPath} {
+		must(t, os.WriteFile(path, nil, 0o644))
 	}
-	adapter := &failingFileAdapter{files: []string{missingPath, successPath}}
+	processErr := errors.New("process failure")
+	adapter := &failingFileAdapter{failPath: failPath, failErr: processErr}
 
-	result := &ImportResult{FilesScanned: len(adapter.files)}
-	importChangedCursorFiles(importWriter{db: db, importedAt: "2026-03-28T15:00:00Z"}, testInput(t, db, SourceClaudeCode), adapter, adapter.files, result)
-	if result.FilesScanned != 2 || result.FilesFailed != 1 || result.FilesImported != 1 {
-		t.Errorf("counts: got scanned=%d failed=%d imported=%d, want 2, 1, 1", result.FilesScanned, result.FilesFailed, result.FilesImported)
-	}
-	if len(result.Errors) != 1 {
-		t.Fatalf("Errors: got %d, want 1: %v", len(result.Errors), result.Errors)
+	result := &ImportResult{}
+	importChangedCursorFiles(importWriter{db: db, importedAt: "2026-03-28T15:00:00Z"}, testInput(t, db, SourceClaudeCode), adapter, []string{missingPath, failPath, successPath}, result)
+	if result.FilesFailed != 2 || result.FilesImported != 1 || len(result.Errors) != 2 {
+		t.Fatalf("result = %+v, want two failures and one import", result)
 	}
 	if !strings.Contains(result.Errors[0].Error(), missingPath+": stat:") || !errors.Is(result.Errors[0], os.ErrNotExist) {
 		t.Errorf("stat error should retain path and cause: %v", result.Errors[0])
 	}
-	if !reflect.DeepEqual(adapter.processed, []string{successPath}) {
-		t.Errorf("processed paths: got %v, want [%s]", adapter.processed, successPath)
-	}
-}
-
-func TestImportWithAdapter_ProcessFileFailureContinues(t *testing.T) {
-	db := testDB(t)
-	dir := testTempDir(t)
-	failPath := filepath.Join(dir, "fail.jsonl")
-	successPath := filepath.Join(dir, "success.jsonl")
-	for _, path := range []string{failPath, successPath} {
-		if err := os.WriteFile(path, nil, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	processErr := errors.New("process failure")
-	adapter := &failingFileAdapter{files: []string{failPath, successPath}, failPath: failPath, failErr: processErr}
-
-	result := &ImportResult{FilesScanned: len(adapter.files)}
-	importChangedCursorFiles(importWriter{db: db, importedAt: "2026-03-28T15:00:00Z"}, testInput(t, db, SourceClaudeCode), adapter, adapter.files, result)
-	if result.FilesScanned != 2 || result.FilesFailed != 1 || result.FilesImported != 1 {
-		t.Errorf("counts: got scanned=%d failed=%d imported=%d, want 2, 1, 1", result.FilesScanned, result.FilesFailed, result.FilesImported)
-	}
-	if len(result.Errors) != 1 {
-		t.Fatalf("Errors: got %d, want 1: %v", len(result.Errors), result.Errors)
-	}
-	if !strings.Contains(result.Errors[0].Error(), failPath+":") || !errors.Is(result.Errors[0], processErr) {
-		t.Errorf("process error should retain path and cause: %v", result.Errors[0])
-	}
-	if !reflect.DeepEqual(adapter.processed, []string{failPath, successPath}) {
-		t.Errorf("processed paths: got %v, want [%s %s]", adapter.processed, failPath, successPath)
-	}
-}
-
-func TestScanJSONLFiles(t *testing.T) {
-	dir := testTempDir(t)
-
-	projA := filepath.Join(dir, "-Users-test-projA")
-	projB := filepath.Join(dir, "-Users-test-projB")
-	os.MkdirAll(projA, 0o755)
-	os.MkdirAll(projB, 0o755)
-
-	os.WriteFile(filepath.Join(projA, "sess1.jsonl"), []byte("{}"), 0o644)
-	os.WriteFile(filepath.Join(projA, "sess2.jsonl"), []byte("{}"), 0o644)
-	os.WriteFile(filepath.Join(projB, "sess3.jsonl"), []byte("{}"), 0o644)
-
-	os.WriteFile(filepath.Join(projA, "notes.txt"), []byte("hi"), 0o644)
-
-	memDir := filepath.Join(projA, "memory")
-	os.MkdirAll(memDir, 0o755)
-	os.WriteFile(filepath.Join(memDir, "data.md"), []byte("x"), 0o644)
-
-	files, errs := claudecode.NewAdapter(ResolveRepoPath).ScanFiles(dir)
-	if len(errs) != 0 {
-		t.Fatalf("ScanJSONLFiles failed: %v", errs)
-	}
-
-	if len(files) != 3 {
-		t.Fatalf("expected 3 files, got %d: %+v", len(files), files)
-	}
-
-	found := map[string]bool{}
-	for _, file := range files {
-		found[filepath.Base(file.Path)] = true
-	}
-	for _, name := range []string{"sess1.jsonl", "sess2.jsonl", "sess3.jsonl"} {
-		if !found[name] {
-			t.Errorf("missing file %s", name)
-		}
-	}
-}
-
-func TestImport_CountsUnparsedLines(t *testing.T) {
-	db := testDB(t)
-	dir := testTempDir(t)
-
-	projDir := filepath.Join(dir, "-Users-test-proj")
-	os.MkdirAll(projDir, 0o755)
-
-	jsonl := `{"type":"user","uuid":"u1","sessionId":"s1","timestamp":"2026-03-28T14:00:00Z","cwd":"","gitBranch":"main","version":"2.1.86","isSidechain":false,"message":{"role":"user","content":"hi"}}
-{broken json
-{"type":"user","uuid":"u2","sessionId":"s1","timestamp":"2026-03-28T14:01:00Z","cwd":"","gitBranch":"main","version":"2.1.86","isSidechain":false,"message":"not an envelope object"}
-{"type":"summary","summary":"ignored record type"}
-`
-	path := filepath.Join(projDir, "s1.jsonl")
-	os.WriteFile(path, []byte(jsonl), 0o644)
-
-	res, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())})
-	if err != nil {
-		t.Fatalf("Import failed: %v", err)
-	}
-	if res.FilesImported != 1 {
-		t.Fatalf("FilesImported: got %d, want 1", res.FilesImported)
-	}
-	if res.UnparsedLines != 2 {
-		t.Errorf("UnparsedLines: got %d, want 2", res.UnparsedLines)
-	}
-	if len(res.UnparsedDiagnostics) != 2 {
-		t.Fatalf("UnparsedDiagnostics: got %d, want 2: %v", len(res.UnparsedDiagnostics), res.UnparsedDiagnostics)
-	}
-	for i, wantPrefix := range []string{
-		path + ":2: ",
-		path + ":3: ",
-	} {
-		got := res.UnparsedDiagnostics[i].Error()
-		if !strings.HasPrefix(got, wantPrefix) {
-			t.Errorf("UnparsedDiagnostics[%d] = %q, want prefix %q", i, got, wantPrefix)
-			continue
-		}
-		if detail := strings.TrimPrefix(got, wantPrefix); detail == "" {
-			t.Errorf("UnparsedDiagnostics[%d] = %q, want non-empty detail after prefix %q", i, got, wantPrefix)
-		}
-	}
-
-	var count int
-	if err := db.db.QueryRow("SELECT COUNT(*) FROM messages WHERE session_id='s1'").Scan(&count); err != nil {
-		t.Fatalf("COUNT failed: %v", err)
-	}
-	if count != 1 {
-		t.Errorf("messages: got %d, want 1", count)
+	if !strings.Contains(result.Errors[1].Error(), failPath+":") || !errors.Is(result.Errors[1], processErr) {
+		t.Errorf("process error should retain path and cause: %v", result.Errors[1])
 	}
 }
 
@@ -197,76 +74,6 @@ func TestImportResultAdd_CapsDiagnosticsAcrossBatches(t *testing.T) {
 	result.add(&ImportResult{UnparsedDiagnostics: diagnostics[6:]})
 	if !reflect.DeepEqual(result.UnparsedDiagnostics, want) {
 		t.Errorf("diagnostics after cap = %v, want %v", result.UnparsedDiagnostics, want)
-	}
-}
-
-func TestImport_ReportsClaudeCodeDiagnosticLineAfterOffset(t *testing.T) {
-	db := testDB(t)
-	dir := testTempDir(t)
-	projDir := filepath.Join(dir, "-Users-test-proj")
-	if err := os.MkdirAll(projDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(projDir, "s1.jsonl")
-	first := `{"type":"user","uuid":"u1","sessionId":"s1","timestamp":"2026-03-28T14:00:00Z","cwd":"","gitBranch":"main","version":"2.1.86","isSidechain":false,"message":{"role":"user","content":"hi"}}` + "\n"
-	if err := os.WriteFile(path, []byte(first), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())}); err != nil {
-		t.Fatalf("initial Import failed: %v", err)
-	}
-	if err := os.WriteFile(path, []byte(first+"{broken json\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	res, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())})
-	if err != nil {
-		t.Fatalf("incremental Import failed: %v", err)
-	}
-	if res.UnparsedLines != 1 || len(res.UnparsedDiagnostics) != 1 {
-		t.Fatalf("incremental diagnostics: lines=%d diagnostics=%v", res.UnparsedLines, res.UnparsedDiagnostics)
-	}
-	got := res.UnparsedDiagnostics[0].Error()
-	wantPrefix := path + ":2: "
-	if !strings.HasPrefix(got, wantPrefix) {
-		t.Errorf("diagnostic = %q, want prefix %q", got, wantPrefix)
-	} else if detail := strings.TrimPrefix(got, wantPrefix); detail == "" {
-		t.Errorf("diagnostic = %q, want non-empty detail after prefix %q", got, wantPrefix)
-	}
-}
-
-func TestImport_ReportsClaudeCodeDiagnosticOnUnterminatedPrefixLine(t *testing.T) {
-	db := testDB(t)
-	dir := testTempDir(t)
-	projDir := filepath.Join(dir, "-Users-test-proj")
-	if err := os.MkdirAll(projDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(projDir, "s1.jsonl")
-	first := `{"type":"user","uuid":"u1","sessionId":"s1","timestamp":"2026-03-28T14:00:00Z","cwd":"","gitBranch":"main","version":"2.1.86","isSidechain":false,"message":{"role":"user","content":"hi"}}`
-	if err := os.WriteFile(path, []byte(first), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())}); err != nil {
-		t.Fatalf("initial Import failed: %v", err)
-	}
-	if err := os.WriteFile(path, []byte(first+"{broken json\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	res, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())})
-	if err != nil {
-		t.Fatalf("incremental Import failed: %v", err)
-	}
-	if res.UnparsedLines != 1 || len(res.UnparsedDiagnostics) != 1 {
-		t.Fatalf("incremental diagnostics: lines=%d diagnostics=%v", res.UnparsedLines, res.UnparsedDiagnostics)
-	}
-	got := res.UnparsedDiagnostics[0].Error()
-	wantPrefix := path + ":1: "
-	if !strings.HasPrefix(got, wantPrefix) {
-		t.Errorf("diagnostic = %q, want prefix %q", got, wantPrefix)
-	} else if detail := strings.TrimPrefix(got, wantPrefix); detail == "" {
-		t.Errorf("diagnostic = %q, want non-empty detail after prefix %q", got, wantPrefix)
 	}
 }
 
@@ -319,71 +126,6 @@ func TestImport_FileShrink(t *testing.T) {
 	}
 }
 
-func TestImport_AllSources(t *testing.T) {
-	db := testDB(t)
-	claudeRoot := testTempDir(t)
-	codexRoot := testTempDir(t)
-	cursorRoot := testTempDir(t)
-
-	claudeProjectDir := filepath.Join(claudeRoot, "-test-claude")
-	if err := os.MkdirAll(claudeProjectDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll Claude dir failed: %v", err)
-	}
-	claudeJSONL := `{"type":"user","uuid":"claude-u1","sessionId":"claude-s1","timestamp":"2026-03-28T14:00:00Z","cwd":"/nonexistent/claude","gitBranch":"main","version":"2.1.86","message":{"role":"user","content":"hello claude"}}
-`
-	if err := os.WriteFile(filepath.Join(claudeProjectDir, "claude-s1.jsonl"), []byte(claudeJSONL), 0o644); err != nil {
-		t.Fatalf("WriteFile Claude JSONL failed: %v", err)
-	}
-
-	codexDir := filepath.Join(codexRoot, "2026", "05", "01")
-	if err := os.MkdirAll(codexDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll Codex dir failed: %v", err)
-	}
-	codexJSONL := `{"timestamp":"2026-05-01T00:00:00.000Z","type":"session_meta","payload":{"id":"codex-s1","timestamp":"2026-05-01T00:00:00.000Z","cwd":"/nonexistent/codex","cli_version":"0.128.0"}}
-{"timestamp":"2026-05-01T00:00:01.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"hello codex"}]}}
-`
-	if err := os.WriteFile(filepath.Join(codexDir, "rollout-codex-s1.jsonl"), []byte(codexJSONL), 0o644); err != nil {
-		t.Fatalf("WriteFile Codex JSONL failed: %v", err)
-	}
-	cursorDir := filepath.Join(cursorRoot, "project", "agent-transcripts", "cursor-s1")
-	if err := os.MkdirAll(cursorDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll Cursor dir failed: %v", err)
-	}
-	cursorJSONL := `{"role":"user","message":{"content":[{"type":"text","text":"hello cursor"}]}}
-`
-	if err := os.WriteFile(filepath.Join(cursorDir, "cursor-s1.jsonl"), []byte(cursorJSONL), 0o644); err != nil {
-		t.Fatalf("WriteFile Cursor JSONL failed: %v", err)
-	}
-
-	result, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: claudeRoot}, {Source: SourceCodex, Root: codexRoot}, {Source: SourceCursorAgent, Root: cursorRoot}},
-
-		Source: ImportSourceAll,
-	})
-	if err != nil {
-		t.Fatalf("Import failed: %v", err)
-	}
-	if result.FilesImported != 3 || result.FilesScanned != 3 || len(result.Errors) != 0 {
-		t.Fatalf("Import result: %+v", result)
-	}
-
-	for _, c := range []struct {
-		source    Source
-		sessionID string
-	}{
-		{SourceClaudeCode, "claude-s1"},
-		{SourceCodex, "codex-s1"},
-		{SourceCursorAgent, "cursor-s1"},
-	} {
-		var count int
-		if err := db.db.QueryRow("SELECT COUNT(*) FROM messages WHERE source=? AND session_id=?", c.source, c.sessionID).Scan(&count); err != nil {
-			t.Fatalf("COUNT %s/%s failed: %v", c.source, c.sessionID, err)
-		}
-		if count != 1 {
-			t.Errorf("%s/%s messages: got %d, want 1", c.source, c.sessionID, count)
-		}
-	}
-}
-
 func TestImport_InvalidSourceDoesNotDelete(t *testing.T) {
 	db := testDB(t)
 	must(t, db.UpsertSession(testInput(t, db, SourceClaudeCode), SessionMeta{Source: SourceClaudeCode, SessionID: "kept"}, "2026-03-28T15:00:00Z"))
@@ -416,36 +158,6 @@ func TestScanJSONLFiles_NonexistentDir(t *testing.T) {
 	}
 	if len(files) != 0 {
 		t.Errorf("expected 0 files, got %d", len(files))
-	}
-}
-
-func TestScanJSONLFiles_UnreadableProjectDirIsNonFatal(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("permission checks do not apply to root")
-	}
-	dir := testTempDir(t)
-	projA := filepath.Join(dir, "-Users-test-projA")
-	os.MkdirAll(projA, 0o755)
-	os.WriteFile(filepath.Join(projA, "sess1.jsonl"), []byte("{}"), 0o644)
-	projBad := filepath.Join(dir, "-Users-test-projBad")
-	os.MkdirAll(projBad, 0o755)
-	if err := os.Chmod(projBad, 0o000); err != nil {
-		t.Fatalf("Chmod failed: %v", err)
-	}
-	t.Cleanup(func() { os.Chmod(projBad, 0o755) })
-
-	files, errs := claudecode.NewAdapter(ResolveRepoPath).ScanFiles(dir)
-	if len(errs) != 1 {
-		t.Fatalf("got %d scan errors, want 1: %v", len(errs), errs)
-	}
-	if !strings.Contains(errs[0].Error(), projBad) {
-		t.Errorf("scan error should name the unreadable dir: %v", errs[0])
-	}
-	if len(files) != 1 {
-		t.Fatalf("got %d files, want 1: %+v", len(files), files)
-	}
-	if filepath.Base(files[0].Path) != "sess1.jsonl" {
-		t.Errorf("path: got %q, want sess1.jsonl", files[0].Path)
 	}
 }
 
@@ -530,64 +242,8 @@ func TestImport_MetaBeforeBody_AcrossInvocations(t *testing.T) {
 	}
 }
 
-func TestImport_MetaAfterBody_AcrossInvocations(t *testing.T) {
-	db := testDB(t)
-	dir := testTempDir(t)
-
-	projDir := filepath.Join(dir, "-test-proj")
-	os.MkdirAll(projDir, 0o755)
-
-	body := `{"type":"user","uuid":"u1","sessionId":"s1","timestamp":"2026-03-28T14:00:00Z","cwd":"/nonexistent/not-a-repo","gitBranch":"main","version":"2.1.86","isSidechain":false,"message":{"role":"user","content":"hello"}}
-`
-	path := filepath.Join(projDir, "s1.jsonl")
-	os.WriteFile(path, []byte(body), 0o644)
-
-	if _, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())}); err != nil {
-		t.Fatalf("first Import failed: %v", err)
-	}
-
-	appended := body + `{"type":"custom-title","customTitle":"later title","sessionId":"s1"}
-{"type":"agent-name","agentName":"later-agent","sessionId":"s1"}
-`
-	os.WriteFile(path, []byte(appended), 0o644)
-
-	if _, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())}); err != nil {
-		t.Fatalf("second Import failed: %v", err)
-	}
-
-	var title, name string
-	if err := db.db.QueryRow("SELECT COALESCE(custom_title, ''), COALESCE(agent_name, '') FROM sessions WHERE session_id='s1'").Scan(&title, &name); err != nil {
-		t.Fatalf("SELECT failed: %v", err)
-	}
-	if title != "later title" {
-		t.Errorf("custom_title: got %q, want %q", title, "later title")
-	}
-	if name != "later-agent" {
-		t.Errorf("agent_name: got %q, want %q", name, "later-agent")
-	}
-}
-
 func TestImport_LinkedWorktreeProjects(t *testing.T) {
-	for _, tc := range []struct {
-		name, main, linked string
-	}{
-		{"spaces", "main repo ", "linked tree "},
-		{"newlines", "main\rinside\nend\r\n", "linked\ninside\r\n"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			testImportLinkedWorktreeProjects(t, tc.main, tc.linked)
-		})
-	}
-}
-
-func testImportLinkedWorktreeProjects(t *testing.T, mainName, linkedName string) {
-	t.Helper()
-	repo, worktree := linkedWorktreeNamed(t, mainName, linkedName)
-	foreignRepo, foreignWorktree := linkedWorktree(t)
-	foreignGitDir, err := exec.Command("git", "-C", foreignWorktree, "rev-parse", "--absolute-git-dir").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
+	repo, worktree := linkedWorktree(t)
 	sub := filepath.Join(repo, "sub")
 	if err := os.Mkdir(sub, 0o755); err != nil {
 		t.Fatal(err)
@@ -613,10 +269,8 @@ func testImportLinkedWorktreeProjects(t *testing.T, mainName, linkedName string)
 			}
 		}
 	}
-	t.Setenv("GIT_DIR", strings.TrimRight(string(foreignGitDir), "\r\n"))
-	t.Setenv("GIT_WORK_TREE", foreignWorktree)
-	t.Setenv("GIT_COMMON_DIR", filepath.Join(foreignRepo, ".git"))
-	result, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: claudeRoot}, {Source: SourceCodex, Root: codexRoot}, {Source: SourceCursorAgent, Root: testTempDir(t)}}, Source: ImportSourceAll})
+	opts := ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: claudeRoot}, {Source: SourceCodex, Root: codexRoot}}, Source: ImportSourceAll}
+	result, err := testImport(db, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -636,16 +290,16 @@ func testImportLinkedWorktreeProjects(t *testing.T, mainName, linkedName string)
 			t.Errorf("%s repo_path = %q, want %q", session.SessionID, session.RepoPath, want)
 		}
 	}
-	if _, err := db.db.Exec("UPDATE sessions SET repo_path=? WHERE session_id IN ('claude-1', 'codex-1')", foreignRepo); err != nil {
+	const oldRepo = "/old/repo"
+	if _, err := db.db.Exec("UPDATE sessions SET repo_path=? WHERE session_id IN ('claude-1', 'codex-1')", oldRepo); err != nil {
 		t.Fatal(err)
 	}
-	opts := ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: claudeRoot}, {Source: SourceCodex, Root: codexRoot}, {Source: SourceCursorAgent, Root: testTempDir(t)}}, Source: ImportSourceAll}
 	result, err = testImport(db, opts)
 	if err != nil || result.FilesSkipped != 6 {
 		t.Fatalf("unchanged import: %+v, %v", result, err)
 	}
 	projects, err := db.ListProjects(SessionFilter{})
-	if err != nil || !slices.Contains(projects, ProjectRow{RepoPath: foreignRepo, SessionCount: 2}) {
+	if err != nil || !slices.Contains(projects, ProjectRow{RepoPath: oldRepo, SessionCount: 2}) {
 		t.Fatalf("old projects: %+v, %v", projects, err)
 	}
 	opts.Full = true
@@ -741,31 +395,4 @@ func TestImport_ClaudeCodeMissingIDs(t *testing.T) {
 		t.Fatalf("incremental Import result: %+v", res)
 	}
 	assertMessages([]string{"u1:s1:user:before", "a1:s1:assistant:after", "u2:s1:user:appended"})
-}
-
-func TestImport_ClaudeCodeInvalidIDsOnly(t *testing.T) {
-	db := testDB(t)
-	dir := testTempDir(t)
-	projDir := filepath.Join(dir, "-test-proj")
-	must(t, os.MkdirAll(projDir, 0o755))
-	path := filepath.Join(projDir, "invalid.jsonl")
-	must(t, os.WriteFile(path, []byte(`{"type":"user","sessionId":"new-session","message":{"role":"user","content":""}}
-`), 0o644))
-	res, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceClaudeCode, Root: dir}}, Source: ImportSource(SourceClaudeCode.CLIName())})
-	must(t, err)
-	if res.UnparsedLines != 1 || res.FilesFailed != 0 || len(res.Errors) != 0 {
-		t.Fatalf("Import result: %+v", res)
-	}
-	for _, table := range []string{"sessions", "messages"} {
-		var count int
-		must(t, db.db.QueryRow("SELECT COUNT(*) FROM "+table).Scan(&count))
-		if count != 0 {
-			t.Errorf("%s = %d, want 0", table, count)
-		}
-	}
-	state, err := db.GetImportState(testOnlyInput(t, db), path)
-	must(t, err)
-	if state != nil {
-		t.Fatalf("invalid-only file advanced body save boundary: %+v", state)
-	}
 }

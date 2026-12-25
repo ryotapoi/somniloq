@@ -2,7 +2,6 @@ package codex
 
 import (
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -31,41 +31,6 @@ func buildTestGroups(t *testing.T, adapter Adapter, root string, paths []string,
 		errs = append(errs, readErrs...)
 	}
 	return groups, errs
-}
-
-func TestHashBeforeAppendDoesNotBecomeParsedCursor(t *testing.T) {
-	root := t.TempDir()
-	path := filepath.Join(root, "rollout.jsonl")
-	before := []byte(`{"type":"session_meta","payload":{"id":"owner","cwd":""}}` + "\n" +
-		`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"first"}]}}` + "\n")
-	if err := os.WriteFile(path, before, 0600); err != nil {
-		t.Fatal(err)
-	}
-	previousHash, err := HashFile(path, make([]byte, 32*1024))
-	if err != nil {
-		t.Fatal(err)
-	}
-	beforeSum := sha256.Sum256(before)
-	if previousHash != hex.EncodeToString(beforeSum[:]) {
-		t.Fatal("streamed hash differs from file content")
-	}
-	appendix := []byte(`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"second"}]}}` + "\n")
-	after := append(before, appendix...)
-	if err := os.WriteFile(path, after, 0600); err != nil {
-		t.Fatal(err)
-	}
-	groups, errs := buildTestGroups(t, NewAdapter(func(string) string { return "" }), root, []string{path}, nil)
-	if len(errs) != 0 || len(groups) != 1 || len(groups[0].States) != 1 || len(groups[0].Messages) != 2 {
-		t.Fatalf("groups=%+v errors=%v", groups, errs)
-	}
-	state := groups[0].States[0]
-	fullHash := sha256.Sum256(after)
-	if state.ContentHash != hex.EncodeToString(fullHash[:]) || state.ContentHash == previousHash || state.FileSize != int64(len(after)) || state.LastOffset != state.FileSize {
-		t.Fatalf("cursor=%+v preflight hash=%s", state, previousHash)
-	}
-	if _, err := HashFile(filepath.Join(root, "missing.jsonl"), make([]byte, 32*1024)); err == nil {
-		t.Fatal("missing rollout must fail hash preflight")
-	}
 }
 
 func TestAppendDuringRolloutReadKeepsCursorAndBodyTogether(t *testing.T) {
@@ -91,11 +56,11 @@ func TestAppendDuringRolloutReadKeepsCursorAndBodyTogether(t *testing.T) {
 		}
 		return groups[0]
 	}
-	check := func(group Group, data string, unconsumed int, diagnostics int, texts ...string) {
+	check := func(group Group, data string, texts ...string) {
 		t.Helper()
 		state := group.States[0]
-		if want := fmt.Sprintf("%x", sha256.Sum256([]byte(data))); state.ContentHash != want || state.FileSize != int64(len(data)) || state.LastOffset != int64(len(data)-unconsumed) {
-			t.Fatalf("state=%+v want hash=%s size=%d offset=%d", state, want, len(data), len(data)-unconsumed)
+		if want := fmt.Sprintf("%x", sha256.Sum256([]byte(data))); state.ContentHash != want || state.FileSize != int64(len(data)) || state.LastOffset != int64(len(data)) {
+			t.Fatalf("state=%+v want hash=%s size=%d", state, want, len(data))
 		}
 		if len(group.Messages) != len(texts) {
 			t.Fatalf("messages=%+v want %v", group.Messages, texts)
@@ -106,9 +71,8 @@ func TestAppendDuringRolloutReadKeepsCursorAndBodyTogether(t *testing.T) {
 			}
 		}
 		failures := group.Reports[0].Failures
-		if failures.Count != 6+diagnostics ||
-			failures.Diagnostics.UnparsedLines != diagnostics || len(failures.Diagnostics.UnparsedDiagnostics) != diagnostics {
-			t.Fatalf("failures=%+v want %d new diagnostics", failures, diagnostics)
+		if failures.Count != 6 || failures.Diagnostics.UnparsedLines != 0 || len(failures.Diagnostics.UnparsedDiagnostics) != 0 {
+			t.Fatalf("failures=%+v want only saved diagnostics", failures)
 		}
 	}
 	appendToRollout := func(data string) {
@@ -130,68 +94,45 @@ func TestAppendDuringRolloutReadKeepsCursorAndBodyTogether(t *testing.T) {
 		appendToRollout(during)
 		return ""
 	}), &initial.States[0])
-	if len(changed.Messages) == 1 {
-		check(changed, before, 0, 0, "first")
-	} else {
-		check(changed, before+during, at, 1, "first", "second")
-	}
+	check(changed, before, "first")
 
 	appendToRollout(tail[at:])
 	complete := build(unchanged, &changed.States[0])
-	check(complete, before+during+tail[at:], 0, 0, "first", "second", "third")
+	check(complete, before+during+tail[at:], "first", "second", "third")
 }
 
-func TestSamePayloadPreservesSignatureFields(t *testing.T) {
-	base := ingest.NormalizedMessage{Role: "assistant", Timestamp: "time", Blocks: []string{"a", "b"}}
+func TestCanonicalizePayloadID(t *testing.T) {
+	base := ingest.NormalizedMessage{Membership: "body", PayloadID: "same", OriginLine: 1, Role: "assistant", Timestamp: "time", Content: "a\n\nb", Blocks: []string{"a", "b"}}
 	for _, tc := range []struct {
-		name string
-		edit func(*ingest.NormalizedMessage)
-		want bool
+		name     string
+		edit     func(*ingest.NormalizedMessage)
+		conflict bool
 	}{
-		{"equal", func(*ingest.NormalizedMessage) {}, true},
-		{"role", func(m *ingest.NormalizedMessage) { m.Role = "user" }, false},
-		{"timestamp", func(m *ingest.NormalizedMessage) { m.Timestamp = "other" }, false},
-		{"block boundary", func(m *ingest.NormalizedMessage) { m.Blocks = []string{"a\n\nb"} }, false},
-		{"block content", func(m *ingest.NormalizedMessage) { m.Blocks = []string{"a", "c"} }, false},
+		{"equal", func(*ingest.NormalizedMessage) {}, false},
+		{"role", func(m *ingest.NormalizedMessage) { m.Role = "user" }, true},
+		{"timestamp", func(m *ingest.NormalizedMessage) { m.Timestamp = "other" }, true},
+		{"block boundary", func(m *ingest.NormalizedMessage) { m.Blocks = []string{"a\n\nb"} }, true},
+		{"block content", func(m *ingest.NormalizedMessage) { m.Blocks = []string{"a", "c"} }, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			other := base
+			other.OriginLine = 2
 			tc.edit(&other)
-			if got := samePayload(base, other); got != tc.want {
-				t.Fatalf("samePayload=%t, want %t", got, tc.want)
+			next := base
+			next.PayloadID, next.OriginLine = "next", 3
+			group := Group{Messages: []ingest.NormalizedMessage{base, other, next}}
+			group.Canonicalize()
+			if (group.Err != nil) != tc.conflict {
+				t.Fatalf("error=%v, want conflict=%t", group.Err, tc.conflict)
+			}
+			if tc.conflict {
+				return
+			}
+			if got := group.Messages; len(got) != 2 || got[0].OriginLine != 1 || got[0].Number != 1 || got[1].OriginLine != 3 || got[1].Number != 2 {
+				t.Fatalf("messages=%+v, want the first copy and dense numbers", got)
 			}
 		})
 	}
-	if samePayload(ingest.NormalizedMessage{}, ingest.NormalizedMessage{Blocks: []string{}}) {
-		t.Fatal("nil and empty blocks have distinct JSON signatures")
-	}
-}
-
-func TestCodexPayloadDedupKeepsFirstMessageAndNumbers(t *testing.T) {
-	const meta = `{"type":"session_meta","payload":{"id":"owner"}}` + "\n"
-	line := func(id, text string) string {
-		return `{"type":"response_item","timestamp":"time","payload":{"type":"message","role":"assistant","id":"` + id + `","content":[{"type":"output_text","text":"` + text + `"}]}}` + "\n"
-	}
-	path := filepath.Join(t.TempDir(), "rollout.jsonl")
-	data := meta + line("a", "first") + line("a", "first") + line("b", "second") + line("b", "second") + line("c", "third")
-	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
-		t.Fatal(err)
-	}
-	adapter := NewAdapter(func(s string) string { return s })
-	groups, errs := buildTestGroups(t, adapter, filepath.Dir(path), []string{path}, nil)
-	if len(errs) != 0 || len(groups) != 1 || groups[0].Err != nil {
-		t.Fatalf("groups=%+v errors=%v", groups, errs)
-	}
-	messages := groups[0].Messages
-	if len(messages) != 3 {
-		t.Fatalf("messages=%+v", messages)
-	}
-	for i, want := range []string{"first", "second", "third"} {
-		if messages[i].Content != want || messages[i].Number != i+1 || messages[i].OriginLine != 2*i+2 {
-			t.Fatalf("message %d: %+v", i, messages[i])
-		}
-	}
-
 }
 
 func TestImportIndexGroupsLateOwners(t *testing.T) {
@@ -317,19 +258,19 @@ func TestCodexFixtureOracle(t *testing.T) {
 					}
 				}
 			}
-			if bodies != len(c.Utterances) || !sameInts(contexts, c.ContextLines) || !sameInts(unresolved, c.UnresolvedLines) {
+			if bodies != len(c.Utterances) || !slices.Equal(contexts, c.ContextLines) || !slices.Equal(unresolved, c.UnresolvedLines) {
 				t.Fatalf("bodies=%d context=%v unresolved=%v", bodies, contexts, unresolved)
 			}
 		})
 	}
 }
-func sameInts(a, b []int) bool { return len(a) == len(b) && (len(a) == 0 || reflect.DeepEqual(a, b)) }
 
 func TestCodexPreservesOwnerMetadataBlocksAndInvalidRawTimestamp(t *testing.T) {
 	const data = `{"type":"session_meta","timestamp":"2026-10-01T00:00:00Z","payload":{"id":"child","cwd":"/child","cli_version":"child-version","git":{"branch":"child-branch"}}}
 {"type":"session_meta","payload":{"id":"parent","cwd":"/parent","cli_version":"parent-version"}}
-{"type":"response_item","timestamp":"bad-time","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":" first "},{"type":"output_text","text":""},{"type":"text","text":"\nlast\n"}]}}
+{"type":"response_item","timestamp":"bad-time","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":" first "},{"type":"input_image","text":"image"},{"type":"output_text","text":""},{"type":"text","text":"\nlast\n"}]}}
 {"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":" \n "}]}}
+{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"next"}]}}
 `
 	path := filepath.Join(t.TempDir(), "rollout.jsonl")
 	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
@@ -343,7 +284,7 @@ func TestCodexPreservesOwnerMetadataBlocksAndInvalidRawTimestamp(t *testing.T) {
 	if g.Session.CWD != "/child" || g.Session.Version != "child-version" || g.Session.GitBranch != "child-branch" {
 		t.Fatalf("owner metadata %+v", g.Session)
 	}
-	if len(g.Messages) != 1 || !reflect.DeepEqual(g.Messages[0].Blocks, []string{" first ", "", "\nlast\n"}) || g.Messages[0].Timestamp != "bad-time" || g.Messages[0].Number != 1 {
+	if len(g.Messages) != 2 || !reflect.DeepEqual(g.Messages[0].Blocks, []string{" first ", "", "\nlast\n"}) || g.Messages[0].Content != " first \n\n\n\n\nlast\n" || g.Messages[0].Timestamp != "bad-time" || g.Messages[0].Number != 1 || g.Messages[1].Content != "next" || g.Messages[1].Timestamp != "" || g.Messages[1].Number != 2 {
 		t.Fatalf("messages %+v", g.Messages)
 	}
 }

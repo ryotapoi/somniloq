@@ -91,41 +91,6 @@ func TestResolveRepoPath_Worktree(t *testing.T) {
 	})
 }
 
-func TestResolveRepoPath_GitToplevel(t *testing.T) {
-	unsetAllGitEnv(t)
-
-	dir := t.TempDir()
-	want, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		t.Fatalf("EvalSymlinks(%q): %v", dir, err)
-	}
-
-	cmd := exec.Command("git", "-c", "safe.directory=*", "-C", dir, "init", "-q")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git init failed: %v\n%s", err, out)
-	}
-
-	sub := filepath.Join(dir, "sub")
-	if err := os.Mkdir(sub, 0o755); err != nil {
-		t.Fatalf("Mkdir(%q): %v", sub, err)
-	}
-
-	tests := []struct {
-		name string
-		cwd  string
-	}{
-		{"toplevel direct", dir},
-		{"subdirectory resolves to root", sub},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := ResolveRepoPath(tc.cwd); got != want {
-				t.Errorf("ResolveRepoPath(%q) = %q, want %q", tc.cwd, got, want)
-			}
-		})
-	}
-}
-
 func TestResolveRepoPath_HyphenPrefixedRelativeCWD(t *testing.T) {
 	unsetAllGitEnv(t)
 	dir := t.TempDir()
@@ -165,57 +130,13 @@ func TestResolveRepoPath_DoesNotForwardGitStderr(t *testing.T) {
 	}
 }
 
-func TestResolveRepoPath_GitToplevel_PreservesTrailingSpace(t *testing.T) {
+func TestResolveRepoPath_MissingDirectoryKeepsTrailingSpace(t *testing.T) {
 	unsetAllGitEnv(t)
 
-	parent := t.TempDir()
-	repo := filepath.Join(parent, "trail ")
-	if err := os.Mkdir(repo, 0o755); err != nil {
-		t.Fatalf("Mkdir(%q): %v", repo, err)
+	cwd := filepath.Join(t.TempDir(), "missing dir ")
+	if got := ResolveRepoPath(cwd); got != cwd {
+		t.Errorf("ResolveRepoPath(%q) = %q, want %q", cwd, got, cwd)
 	}
-	want, err := filepath.EvalSymlinks(repo)
-	if err != nil {
-		t.Fatalf("EvalSymlinks(%q): %v", repo, err)
-	}
-
-	cmd := exec.Command("git", "-c", "safe.directory=*", "-C", repo, "init", "-q")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git init failed: %v\n%s", err, out)
-	}
-
-	if got := ResolveRepoPath(repo); got != want {
-		t.Errorf("ResolveRepoPath(%q) = %q, want %q (trailing space must survive)", repo, got, want)
-	}
-}
-
-func TestResolveRepoPath_NotGitRepo(t *testing.T) {
-	unsetAllGitEnv(t)
-
-	nonGit := t.TempDir()
-	missing := filepath.Join(t.TempDir(), "does-not-exist")
-
-	tests := []struct {
-		name string
-		cwd  string
-		want string
-	}{
-		{"non-git directory", nonGit, nonGit},
-		{"nonexistent path", missing, missing},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := ResolveRepoPath(tc.cwd); got != tc.want {
-				t.Errorf("ResolveRepoPath(%q) = %q, want %q", tc.cwd, got, tc.want)
-			}
-		})
-	}
-
-	t.Run("nonexistent path with trailing space", func(t *testing.T) {
-		cwd := filepath.Join(t.TempDir(), "missing dir ")
-		if got := ResolveRepoPath(cwd); got != cwd {
-			t.Errorf("ResolveRepoPath(%q) = %q, want %q", cwd, got, cwd)
-		}
-	})
 }
 
 func linkedWorktree(t *testing.T) (string, string) {

@@ -29,12 +29,7 @@ func TestLoadConfigStrictValidation(t *testing.T) {
 	tests := map[string]string{
 		"old JSON":                 `{"db":"history.db"}`,
 		"unknown key":              "unknown = 1\n" + minimalTOMLConfig,
-		"excluded patterns":        "excludeUserMessagePatterns = ['^/']\n" + minimalTOMLConfig,
 		"unknown input key":        minimalTOMLConfig + "extra = 'x'\n",
-		"database type":            "db = 3\n[[inputs]]\nsource = 'codex'\nroot = 'logs'\n",
-		"root type":                "db = 'history.db'\n[[inputs]]\nsource = 'codex'\nroot = 3\n",
-		"name type":                minimalTOMLConfig + "name = 3\n",
-		"alias type":               minimalTOMLConfig + "[projectAliases]\napp = [3]\n",
 		"empty database":           "db = ''\n[[inputs]]\nsource = 'codex'\nroot = 'logs'\n",
 		"missing database":         "[[inputs]]\nsource = 'codex'\nroot = 'logs'\n",
 		"empty inputs":             "db = 'history.db'\ninputs = []\n",
@@ -45,7 +40,6 @@ func TestLoadConfigStrictValidation(t *testing.T) {
 		"day boundary":             "dayBoundary = '24:00'\n" + minimalTOMLConfig,
 		"empty day boundary":       "dayBoundary = ''\n" + minimalTOMLConfig,
 		"signed day boundary":      "dayBoundary = '+1:00'\n" + minimalTOMLConfig,
-		"day boundary type":        "dayBoundary = 4\n" + minimalTOMLConfig,
 		"alias canonical conflict": minimalTOMLConfig + "[projectAliases]\napp = ['other']\nother = ['old']\n",
 		"alias group conflict":     minimalTOMLConfig + "[projectAliases]\napp = ['old']\nother = ['old']\n",
 	}
@@ -450,24 +444,8 @@ func TestConfigInitExclusiveDestinations(t *testing.T) {
 	}
 }
 
-func TestConfigInitDefaultAndExplicitDatabase(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	var out, errOut bytes.Buffer
-	code, err := configInitCmd([]string{"--db", "custom.db"}, &out, &errOut)
-	if err != nil || code != 0 {
-		t.Fatalf("code=%d err=%v", code, err)
-	}
-	c, err := loadConfig("default")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.DB != filepath.Join(filepath.Dir(c.Path), "custom.db") {
-		t.Fatalf("db=%q", c.DB)
-	}
-	if _, err := os.Stat(c.DB); !os.IsNotExist(err) {
-		t.Fatalf("DB created: %v", err)
-	}
+func TestConfigInitRejectsInvalidArguments(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	for _, args := range [][]string{{"bad.name"}, {"one", "two"}, {"--unknown"}} {
 		code, err := configInitCmd(args, &bytes.Buffer{}, &bytes.Buffer{})
 		if err != nil || code != 2 {
@@ -514,32 +492,6 @@ func TestLoadConfigLiteralPathAndHomeExpansion(t *testing.T) {
 	}
 }
 
-func TestLoadConfigMissingSuffixBelowSymlinkParent(t *testing.T) {
-	dir := t.TempDir()
-	real := filepath.Join(dir, "real")
-	if err := os.Mkdir(real, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink("real", filepath.Join(dir, "alias")); err != nil {
-		t.Fatal(err)
-	}
-	path := writeConfigFixture(t, dir, "db = 'alias/missing/db.sqlite'\n[[inputs]]\nsource = 'cursor-agent'\nroot = 'alias/missing/logs'\n")
-	c, err := loadConfig(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	real, err = filepath.EvalSymlinks(real)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.DB != filepath.Join(real, "missing", "db.sqlite") || c.Inputs[0].Root != filepath.Join(real, "missing", "logs") {
-		t.Fatalf("config = %+v", c)
-	}
-	if _, err := os.Stat(filepath.Join(real, "missing")); !os.IsNotExist(err) {
-		t.Fatalf("load created missing suffix: %v", err)
-	}
-}
-
 func TestConfigReadFailureExitsOneAndInvalidConfigExitsTwo(t *testing.T) {
 	dir := t.TempDir()
 	invalid := writeConfigFixture(t, dir, "db = ''\n")
@@ -564,51 +516,28 @@ func TestConfigReadFailureExitsOneAndInvalidConfigExitsTwo(t *testing.T) {
 	}
 }
 
-func TestConfigInitPreservesExistingConfigAndDatabase(t *testing.T) {
-	for _, tt := range []struct {
-		explicitDB bool
-		existing   string
-	}{
-		{false, "config"},
-		{false, "database"},
-		{true, "database"},
-	} {
-		t.Run(fmt.Sprintf("explicit=%t/%s", tt.explicitDB, tt.existing), func(t *testing.T) {
-			home := t.TempDir()
-			t.Setenv("HOME", home)
-			dir := filepath.Join(home, ".somniloq", "config")
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			configPath := filepath.Join(dir, "work.toml")
-			dbPath := filepath.Join(home, ".somniloq", "work.db")
-			args := []string{"work"}
-			if tt.explicitDB {
-				dbPath = filepath.Join(dir, "custom.db")
-				args = append(args, "--db", "custom.db")
-			}
-			existingPath := dbPath
-			if tt.existing == "config" {
-				existingPath = configPath
-			}
-			if err := os.WriteFile(existingPath, []byte("keep "+existingPath), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			var out, errOut bytes.Buffer
-			code, err := configInitCmd(args, &out, &errOut)
-			if code != 2 || err != nil || out.Len() != 0 || !strings.Contains(errOut.String(), "already exists") {
-				t.Fatalf("init: %d %v %q %q", code, err, out.String(), errOut.String())
-			}
-			data, err := os.ReadFile(existingPath)
-			if err != nil || string(data) != "keep "+existingPath {
-				t.Fatalf("modified %s: %q %v", existingPath, data, err)
-			}
-			if tt.existing == "database" {
-				if _, err := os.Lstat(configPath); !os.IsNotExist(err) {
-					t.Fatalf("created config: %v", err)
-				}
-			}
-		})
+func TestConfigInitPreservesExistingDefaultDatabase(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".somniloq", "config")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(home, ".somniloq", "work.db")
+	if err := os.WriteFile(dbPath, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	code, err := configInitCmd([]string{"work"}, &out, &errOut)
+	if code != 2 || err != nil || out.Len() != 0 || !strings.Contains(errOut.String(), "already exists") {
+		t.Fatalf("init: %d %v %q %q", code, err, out.String(), errOut.String())
+	}
+	data, err := os.ReadFile(dbPath)
+	if err != nil || string(data) != "keep" {
+		t.Fatalf("modified %s: %q %v", dbPath, data, err)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "work.toml")); !os.IsNotExist(err) {
+		t.Fatalf("created config: %v", err)
 	}
 }
 

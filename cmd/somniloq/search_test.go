@@ -40,14 +40,14 @@ func TestSearchListPages(t *testing.T) {
 	}{
 		{"all", nil, 25, 25, 0, nil, false, nil},
 		{"offset only", []string{"--offset", "20"}, 25, 5, 20, nil, false, nil},
-		{"explicit limit", []string{"--limit", "2"}, 25, 2, 0, newInt(2), true, newInt(2)},
-		{"limited offset", []string{"--limit", "2", "--offset", "20"}, 25, 2, 20, newInt(2), true, newInt(22)},
-		{"limited remainder", []string{"--limit", "20", "--offset", "20"}, 25, 5, 20, newInt(20), false, nil},
-		{"zero limit", []string{"--limit", "0"}, 25, 0, 0, newInt(0), true, nil},
+		{"explicit limit", []string{"--limit", "2"}, 25, 2, 0, intPointer(2), true, intPointer(2)},
+		{"limited offset", []string{"--limit", "2", "--offset", "20"}, 25, 2, 20, intPointer(2), true, intPointer(22)},
+		{"limited remainder", []string{"--limit", "20", "--offset", "20"}, 25, 5, 20, intPointer(20), false, nil},
+		{"zero limit", []string{"--limit", "0"}, 25, 0, 0, intPointer(0), true, nil},
 		{"end", []string{"--offset", "25"}, 25, 0, 25, nil, false, nil},
 		{"past end", []string{"--offset", "99"}, 25, 0, 99, nil, false, nil},
 		{"no matches", []string{"--project", "missing"}, 0, 0, 0, nil, false, nil},
-		{"filtered page", []string{"--time-mode", "last", "--since", "2026-10-01T00:20:00Z", "--limit", "2", "--offset", "1"}, 5, 2, 1, newInt(2), true, newInt(3)},
+		{"filtered page", []string{"--time-mode", "last", "--since", "2026-10-01T00:20:00Z", "--limit", "2", "--offset", "1"}, 5, 2, 1, intPointer(2), true, intPointer(3)},
 	} {
 		for _, format := range []string{"json", "tsv"} {
 			t.Run(c.name+"/"+format, func(t *testing.T) {
@@ -125,7 +125,7 @@ func TestSearchListPages(t *testing.T) {
 
 }
 func TestSearchListValidationBeforeDB(t *testing.T) {
-	for _, args := range [][]string{{""}, {"(?=foo)"}, {"--limit", "-1"}, {"--offset", "-1"}, {"--format", "xml"}, {"--source", "all"}, {"--source", "claude_code"}, {"--input", ""}, {"--day-boundary", "25:00"}, {"--day-boundary", "00:60"}, {"--since", "bad"}, {"--since", "2026-10-01T00:00:00-24:00"}, {"--until", "2026-10-01T00:00:00+09:60"}, {"--imported-since", "2026-10-01T00:00:00.123+24:00"}, {"--all", "-e", ""}, {"one", "two"}, {"--unknown"}, {"--time-mode", "bad"}, {"--time-mode", "active"}, {"--time-mode", ""}, {"--since", ""}, {"--until", ""}, {"--day-boundary", ""}, {"--imported-since", ""}, {"--since", "7d"}, {"--since", "2026-10-01T12:00"}, {"--imported-since", "2026-10-01"}, {"--imported-since", "bad"}, {"--since", "2026-10-02", "--until", "2026-10-01"}, {"--since", "2026-10-01T00:00:00Z", "--until", "2026-10-01T00:00:00Z"}, {"--session", "REF", "--time-mode", "last", "--since", "2026-10-01", "needle"}} {
+	for _, args := range [][]string{{""}, {"(?=foo)"}, {"--limit", "-1"}, {"--offset", "-1"}, {"--format", "xml"}, {"--source", "all"}, {"--source", "claude_code"}, {"--day-boundary", "25:00"}, {"--day-boundary", "00:60"}, {"--since", "bad"}, {"--since", "2026-10-01T00:00:00-24:00"}, {"--until", "2026-10-01T00:00:00+09:60"}, {"--imported-since", "2026-10-01T00:00:00.123+24:00"}, {"one", "two"}, {"--unknown"}, {"--time-mode", "bad"}, {"--time-mode", "active"}, {"--since", "7d"}, {"--since", "2026-10-01T12:00"}, {"--imported-since", "2026-10-01"}, {"--imported-since", "bad"}, {"--since", "2026-10-02", "--until", "2026-10-01"}, {"--since", "2026-10-01T00:00:00Z", "--until", "2026-10-01T00:00:00Z"}, {"--session", "REF", "--time-mode", "last", "--since", "2026-10-01", "needle"}} {
 		var out, diag bytes.Buffer
 		code, err := searchCmd(args, func() (*core.ReadDB, error) { t.Fatal("DB opened", args); return nil, nil }, config{}, &out, &diag)
 		if code != 2 || out.Len() != 0 {
@@ -140,7 +140,7 @@ func TestSearchListTSVNullAndArrays(t *testing.T) {
 	var out bytes.Buffer
 	page := searchGroupJSON{
 		Items:        []core.SearchGroup{{REF: "r\x1b", Source: core.SourceCodex, Members: []string{"r\u009b"}, MatchedMembers: []string{"r\x7f"}, MemberCount: 1}},
-		pageMetadata: pageMetadata{Total: 1, Count: 1, Limit: newInt(20)},
+		pageMetadata: pageMetadata{Total: 1, Count: 1, Limit: intPointer(20)},
 	}
 	if err := writeSearchGroupTSV(&out, page); err != nil {
 		t.Fatal(err)
@@ -166,13 +166,9 @@ func TestSearchTimeParsingAndBoundaryOverride(t *testing.T) {
 		if err := fs.Parse(c.args); err != nil {
 			t.Fatal(err)
 		}
-		boundary, err := resolveDayBoundary(*f.dayBoundary, config{DayBoundary: "04:00"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		filter, _, err := buildSearchFilter(fs, f, boundary, false)
-		if err != nil || filter.Since != c.since || filter.Until != c.until {
-			t.Fatal(filter, err)
+		request, err := newSearchRequest(fs, f, config{DayBoundary: "04:00"}, false)
+		if err != nil || request.filter.Since != c.since || request.filter.Until != c.until {
+			t.Fatal(request.filter, err)
 		}
 	}
 }

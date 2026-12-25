@@ -1,36 +1,12 @@
 package codex
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/ryotapoi/somniloq/internal/ingest"
 )
-
-func TestAdapter_BuildGroupsMalformedSessionMetaContinues(t *testing.T) {
-	const contents = `{"type":"session_meta","payload":[]}
-{"timestamp":"2026-07-12T00:00:00Z","type":"session_meta","payload":{"id":"s1","cwd":"/repo"}}
-{"timestamp":"2026-07-12T00:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}}
-`
-	path := filepath.Join(t.TempDir(), "rollout.jsonl")
-	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
-	groups, errs := buildTestGroups(t, NewAdapter(func(string) string { return "/repo" }), filepath.Dir(path), []string{path}, nil)
-	if len(errs) != 0 || len(groups) != 1 || groups[0].Err != nil {
-		t.Fatalf("groups=%+v errors=%v", groups, errs)
-	}
-	g := groups[0]
-	if len(g.Reports) != 1 || g.Reports[0].Failures.Count != 1 {
-		t.Fatalf("reports=%+v, want one malformed metadata failure", g.Reports)
-	}
-	if g.Session.SessionID != "s1" || len(g.Messages) != 1 || g.Messages[0].Content != "hello" {
-		t.Fatalf("group=%+v, want recovered owner and message", g)
-	}
-}
 
 func TestAdapter_RejectsEmptySessionIDsAcrossRollouts(t *testing.T) {
 	const message = `{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}}` + "\n"
@@ -64,62 +40,36 @@ func TestAdapter_RejectsEmptySessionIDsAcrossRollouts(t *testing.T) {
 	}
 }
 
-func TestAdapter_MissingRecordTimestampRemainsUnknown(t *testing.T) {
-	const contents = `{"timestamp":"2026-07-12T00:00:00Z","type":"session_meta","payload":{"id":"s1","cwd":"/repo"}}
-{"timestamp":"2026-07-12T00:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"first"}]}}
-{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"second"}]}}
+func TestAdapter_ReportsMalformedRecordsAndKeepsOwner(t *testing.T) {
+	const contents = `{"type":"session_meta","payload":[]}
+{"type":"session_meta","payload":{"id":"child","cwd":"/child"}}
+{"type":"session_meta","payload":{"id":"parent","cwd":"/parent"}}
+{"type":"session_meta","payload":{"id":"parent","source":{"subagent":{"thread_spawn":{"parent_thread_id":123}}}}}
+{"type":"session_meta","payload":{"id":""}}
+{"type":"session_meta","payload":{"id":"parent","cwd":123}}
+{"type":"response_item","payload":[]}
+{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}}
 `
 	path := filepath.Join(t.TempDir(), "rollout.jsonl")
 	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
 	}
-
-	groups, errs := buildTestGroups(t, NewAdapter(func(string) string { return "/repo" }), filepath.Dir(path), []string{path}, nil)
-	if len(errs) != 0 || len(groups) != 1 || groups[0].Err != nil {
+	groups, errs := buildTestGroups(t, NewAdapter(func(cwd string) string { return cwd }), filepath.Dir(path), []string{path}, nil)
+	if len(errs) != 0 || len(groups) != 1 || groups[0].Err != nil || len(groups[0].Reports) != 1 {
 		t.Fatalf("groups=%+v errors=%v", groups, errs)
 	}
-	messages := groups[0].Messages
-	if groups[0].Reports[0].Failures.Count != 0 || len(messages) != 2 {
-		t.Fatalf("group=%+v, want two parsed messages", groups[0])
+	g := groups[0]
+	if g.Session.SessionID != "child" || g.Session.CWD != "/child" || len(g.Messages) != 1 || g.Messages[0].SessionID != "child" || g.Messages[0].Content != "hello" {
+		t.Fatalf("group=%+v, want the first valid owner and its message", g)
 	}
-	if got, want := messages[0].Timestamp, "2026-07-12T00:00:01Z"; got != want {
-		t.Errorf("first message timestamp = %q, want %q", got, want)
+	diagnostics := g.Reports[0].Failures.Diagnostics.UnparsedDiagnostics
+	lines := []int{1, 4, 5, 6, 7}
+	if len(diagnostics) != len(lines) {
+		t.Fatalf("diagnostics=%v, want lines %v", diagnostics, lines)
 	}
-	if got := messages[1].Timestamp; got != "" {
-		t.Errorf("second message timestamp = %q, want unknown", got)
-	}
-}
-
-func TestFileHandler_HandleLineReportsMalformedPayloads(t *testing.T) {
-	tests := []struct {
-		name string
-		line string
-	}{
-		{
-			name: "session meta payload",
-			line: `{"type":"session_meta","payload":[]}`,
-		},
-		{
-			name: "response item payload",
-			line: `{"type":"response_item","payload":[]}`,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			h := &fileHandler{
-				path: "/tmp/rollout.jsonl",
-			}
-
-			var failures ingest.SnapshotFailures
-			message, malformed := h.HandleLine([]byte(tt.line), &failures)
-			if message != nil || !malformed {
-				t.Errorf("HandleLine = (%+v, %t), want no message and malformed", message, malformed)
-			}
-			diagnostics := failures.Diagnostics.UnparsedDiagnostics
-			if len(diagnostics) != 1 || !strings.HasPrefix(diagnostics[0].Error(), h.path+":1:") {
-				t.Errorf("diagnostics = %v, want one with path and physical line prefix", diagnostics)
-			}
-		})
+	for i, line := range lines {
+		if !strings.HasPrefix(diagnostics[i].Error(), fmt.Sprintf("%s:%d: ", path, line)) {
+			t.Errorf("diagnostic %d=%v, want line %d", i, diagnostics[i], line)
+		}
 	}
 }

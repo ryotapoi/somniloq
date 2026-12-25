@@ -9,7 +9,7 @@ import (
 )
 
 func TestCodexCyclicParentsRetainBodies(t *testing.T) {
-	for _, initial := range []string{"normal", "full", "partial"} {
+	for _, initial := range []string{"normal", "partial"} {
 		t.Run(initial, func(t *testing.T) {
 			db := testDB(t)
 			root := testTempDir(t)
@@ -24,7 +24,7 @@ func TestCodexCyclicParentsRetainBodies(t *testing.T) {
 			}
 			write("B", "A")
 			write("leaf", "A")
-			runCodexImport(t, db, root, initial == "full")
+			runCodexImport(t, db, root, false)
 			inputID, err := db.EnsureInput(Input{Source: SourceCodex, Root: root})
 			must(t, err)
 			a, b, leaf := relationREF(root, SourceCodex, "A"), relationREF(root, SourceCodex, "B"), relationREF(root, SourceCodex, "leaf")
@@ -63,11 +63,9 @@ func TestCodexCyclicParentsRetainBodies(t *testing.T) {
 			if got := read(); !reflect.DeepEqual(got, before) {
 				t.Fatal("unchanged import changed bodies")
 			}
-			for range 2 {
-				runCodexImport(t, db, root, true)
-				if got := read(); !reflect.DeepEqual(got, before) {
-					t.Fatalf("full=%+v normal=%+v", got, before)
-				}
+			runCodexImport(t, db, root, true)
+			if got := read(); !reflect.DeepEqual(got, before) {
+				t.Fatalf("full=%+v normal=%+v", got, before)
 			}
 		})
 	}

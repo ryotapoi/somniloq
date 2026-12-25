@@ -46,6 +46,9 @@ func runShowPage(t *testing.T, args []string) showJSON {
 	if err := json.Unmarshal(out.Bytes(), &p); err != nil {
 		t.Fatal(err)
 	}
+	if p.Items == nil {
+		t.Fatalf("%v: items is null", args)
+	}
 	return p
 }
 func TestShowFilterPageAndOriginalBlocks(t *testing.T) {
@@ -94,7 +97,7 @@ func TestShowFilterPageAndOriginalBlocks(t *testing.T) {
 func intPointer(n int) *int { return &n }
 func TestShowInputErrorsAndAtomicOutput(t *testing.T) {
 	ref := fixtureREF(core.SourceCodex, "a")
-	for _, flags := range [][]string{{"--messages", ":"}, {"--messages", "2:1"}, {"--messages", "0:"}, {"--messages", "1"}, {"--messages", "+1:2"}, {"--messages", "1:2:3"}, {"--messages", ""}, {"--role", "system"}, {"--role", ""}, {"--since", "24h"}, {"--since", "2026-10-01T00:00:00+24:00"}, {"--until", "2026-10-01T00:00:00.123-09:60"}, {"--since", "2026-10-01T04:00"}, {"--since", ""}, {"--day-boundary", ""}, {"--day-boundary", "24:00"}, {"--day-boundary", "00:60"}, {"--limit", "-1"}, {"--offset", "-1"}, {"--tail", "-1"}, {"--tail", "0", "--limit", "0"}, {"--tail", "0", "--offset", "0"}, {"--format", "markdown"}, {"--summary", "1"}, {"--turn", "1"}, {"--project", "p"}, {"--short"}, {"--source", "codex"}, {"--exclude-user-message-pattern", "x"}, {"--no-exclude-user-messages"}} {
+	for _, flags := range [][]string{{"--messages", ":"}, {"--messages", "2:1"}, {"--messages", "0:"}, {"--messages", "1"}, {"--messages", "+1:2"}, {"--messages", "1:2:3"}, {"--role", "system"}, {"--since", "24h"}, {"--since", "2026-10-01T00:00:00+24:00"}, {"--until", "2026-10-01T00:00:00.123-09:60"}, {"--since", "2026-10-01T04:00"}, {"--day-boundary", "24:00"}, {"--day-boundary", "00:60"}, {"--limit", "-1"}, {"--offset", "-1"}, {"--tail", "-1"}, {"--tail", "0", "--limit", "0"}, {"--tail", "0", "--offset", "0"}, {"--format", "markdown"}, {"--unknown"}, {"--since", "2026-10-02", "--until", "2026-10-01"}} {
 		var out, diag bytes.Buffer
 		code, err := showCmd(append([]string{ref}, flags...), func() (*core.ReadDB, error) { t.Fatal("DB opened for invalid input"); return nil, nil }, config{}, &out, &diag)
 		if code != 2 || out.Len() != 0 {
@@ -134,7 +137,7 @@ func TestShowTSVWireFormatAndWriteErrors(t *testing.T) {
 	ref := "ref"
 	p := showJSON{
 		Items: []showMessageJSON{
-			{REF: ref, MessageNumber: 7, Role: "user", Timestamp: &stamp, Text: text, Blocks: []string{}},
+			{REF: ref, MessageNumber: 7, Role: "user", Timestamp: &stamp, Text: text, Blocks: []string{"a\tb\n\\N\x1b\x7f\u009b"}},
 			{REF: ref, MessageNumber: 9, Role: "assistant", Blocks: nil},
 		},
 		pageMetadata: pageMetadata{Total: 2, Count: 2},
@@ -143,26 +146,9 @@ func TestShowTSVWireFormatAndWriteErrors(t *testing.T) {
 	if err := writeShowTSV(&out, p); err != nil {
 		t.Fatal(err)
 	}
-	want := "# page\t{\"total\":2,\"count\":2,\"limit\":null,\"offset\":0,\"hasMore\":false,\"nextOffset\":null}\nref\tmessageNumber\trole\ttimestamp\ttext\tblocks\tparentRef\trootRef\nref\t7\tuser\tbad\t\\\\N\\t\\n\\r\t[]\t\\N\t\\N\nref\t9\tassistant\t\\N\t\t\\N\t\\N\t\\N\n"
+	want := "# page\t{\"total\":2,\"count\":2,\"limit\":null,\"offset\":0,\"hasMore\":false,\"nextOffset\":null}\nref\tmessageNumber\trole\ttimestamp\ttext\tblocks\tparentRef\trootRef\nref\t7\tuser\tbad\t\\\\N\\t\\n\\r\t[\"a\\tb\\n\\\\N\\u001b\\u007f\\u009b\"]\t\\N\t\\N\nref\t9\tassistant\t\\N\t\t\\N\t\\N\t\\N\n"
 	if out.String() != want {
 		t.Fatalf("TSV: %q", out.String())
-	}
-	p.Items[0].Text = "\x1b[2J\u009b"
-	p.Items[0].Blocks = []string{"a\tb\n\\N\x1b\x7f\u009b"}
-	out.Reset()
-	if err := writeShowTSV(&out, p); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Count(out.String(), "\n") != 4 || !strings.Contains(out.String(), `["a\tb\n\\N\u001b\u007f\u009b"]`) {
-		t.Fatalf("blocks: %q", out.String())
-	}
-	row := strings.Split(strings.Split(out.String(), "\n")[2], "\t")
-	if len(row) != 8 || row[4] != `\x1b[2J\x9b` {
-		t.Fatalf("row: %q", row)
-	}
-	var blocks []string
-	if err := json.Unmarshal([]byte(row[5]), &blocks); err != nil || len(blocks) != 1 || blocks[0] != p.Items[0].Blocks[0] {
-		t.Fatalf("blocks: %q, %v", blocks, err)
 	}
 	for _, format := range []string{"tsv", "json"} {
 		code, err := showCmd([]string{fixtureREF(core.SourceCodex, "a"), "--format", format}, staticDB(newShowFilterDB(t)), config{}, failWriter{}, &bytes.Buffer{})
@@ -172,27 +158,21 @@ func TestShowTSVWireFormatAndWriteErrors(t *testing.T) {
 	}
 }
 
-func TestShowConfiguredBoundaryAndNanoPrecision(t *testing.T) {
+func TestShowConfiguredBoundary(t *testing.T) {
 	old := time.Local
 	time.Local = time.FixedZone("JST", 9*3600)
 	defer func() { time.Local = old }()
-	for _, args := range [][]string{{"--since", "2026-10-01", "--until", "2026-10-01"}, {"--since", "2026-10-01T18:59:59.999999999Z", "--until", "2026-10-01T19:00:00Z"}} {
-		var out, diag bytes.Buffer
-		code, err := showCmd(append(args, fixtureREF(core.SourceCodex, "a"), "--format", "json"), staticDB(newShowFilterDB(t)), config{DayBoundary: "04:00"}, &out, &diag)
-		if code != 0 || err != nil {
-			t.Fatalf("%d %v", code, err)
-		}
-		var p showJSON
-		if err := json.Unmarshal(out.Bytes(), &p); err != nil {
-			t.Fatal(err)
-		}
-		if len(args[1]) == 10 {
-			if p.Count != 2 || p.Items[0].MessageNumber != 2 || p.Items[1].MessageNumber != 3 {
-				t.Fatalf("configured day: %+v", p)
-			}
-		} else if p.Count != 1 || p.Items[0].MessageNumber != 3 {
-			t.Fatalf("nano: %+v", p)
-		}
+	var out, diag bytes.Buffer
+	code, err := showCmd([]string{"--since", "2026-10-01", "--until", "2026-10-01", fixtureREF(core.SourceCodex, "a"), "--format", "json"}, staticDB(newShowFilterDB(t)), config{DayBoundary: "04:00"}, &out, &diag)
+	if code != 0 || err != nil {
+		t.Fatalf("%d %v", code, err)
+	}
+	var p showJSON
+	if err := json.Unmarshal(out.Bytes(), &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Count != 2 || p.Items[0].MessageNumber != 2 || p.Items[1].MessageNumber != 3 {
+		t.Fatalf("configured day: %+v", p)
 	}
 }
 

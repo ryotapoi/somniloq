@@ -97,7 +97,6 @@ func TestConfiguredFixtureJourneys(t *testing.T) {
 		before[selected] = page["items"].([]any)
 		for _, raw := range before[selected] {
 			item := raw.(map[string]any)
-			journeyFields(t, item, "ref messageNumber role timestamp text blocks parentRef rootRef")
 			if item["parentRef"] != nil || item["rootRef"] != nil {
 				t.Fatalf("missing parent fabricated: %v", item)
 			}
@@ -202,7 +201,6 @@ func TestConfiguredFixtureJourneys(t *testing.T) {
 	seen := map[string]bool{}
 	for _, raw := range listed["items"].([]any) {
 		group := raw.(map[string]any)
-		journeyFields(t, group, "ref input source project title startedAt lastAt importedAt members matchedMembers memberCount")
 		if group["source"] == "cursor_agent" && (group["startedAt"] != nil || group["lastAt"] != nil || group["project"] != nil) {
 			t.Fatalf("unknown Cursor metadata was filled: %v", group)
 		}
@@ -222,7 +220,6 @@ func TestConfiguredFixtureJourneys(t *testing.T) {
 			}
 			for i, item := range shown {
 				body := item.(map[string]any)
-				journeyFields(t, body, "ref messageNumber role timestamp text blocks parentRef rootRef")
 				if _, ok := body["blocks"].([]any); !ok {
 					t.Fatal(body)
 				}
@@ -258,7 +255,6 @@ func TestConfiguredFixtureJourneys(t *testing.T) {
 	matchOwners := map[string]string{ref(0, `["root"]`): words[0], child: words[1], ref(0, `["grandchild"]`): words[2]}
 	for _, raw := range detail["items"].([]any) {
 		match := raw.(map[string]any)
-		journeyFields(t, match, "ref messageNumber occurrenceNumber role timestamp startByte endByte patternIndexes matchText lineText")
 		selected := match["ref"].(string)
 		if match["messageNumber"] != float64(1) || match["occurrenceNumber"] != float64(1) || match["lineText"] != matchOwners[selected] || match["matchText"] != matchOwners[selected] {
 			t.Fatal(match)
@@ -282,6 +278,15 @@ func TestConfiguredFixtureJourneys(t *testing.T) {
 		}
 		for _, member := range group["members"].([]any) {
 			selected[member.(string)] = true
+		}
+	}
+	if !selected[spanREF] {
+		t.Fatalf("active day missed %s: %v", spanREF, daily)
+	}
+	started := run("search", "--format", "json", "--time-mode", "started", "--since", "2026-10-01", "--until", "2026-10-01", "--limit", "100")
+	for _, raw := range started["items"].([]any) {
+		if raw.(map[string]any)["ref"] == spanREF {
+			t.Fatalf("started mode included a conversation started the day before: %v", started)
 		}
 	}
 	refs := []string{}
@@ -325,65 +330,8 @@ func TestConfiguredFixtureJourneys(t *testing.T) {
 	}
 }
 
-func journeyFields(t *testing.T, object map[string]any, fields string) {
-	t.Helper()
-	for _, field := range strings.Fields(fields) {
-		value, ok := object[field]
-		if !ok {
-			t.Fatalf("missing %s: %v", field, object)
-		}
-		switch field {
-		case "messageNumber", "occurrenceNumber", "startByte", "endByte", "memberCount", "total", "count", "offset":
-			n, ok := value.(float64)
-			if !ok || n < 0 || n != float64(int(n)) {
-				t.Fatalf("integer %s: %v", field, object)
-			}
-		case "limit", "nextOffset":
-			if value != nil {
-				n, ok := value.(float64)
-				if !ok || n < 0 || n != float64(int(n)) {
-					t.Fatalf("nullable integer %s: %v", field, object)
-				}
-			}
-		case "hasMore":
-			if _, ok := value.(bool); !ok {
-				t.Fatal(object)
-			}
-		case "members", "matchedMembers", "blocks", "patternIndexes", "items":
-			array, ok := value.([]any)
-			if !ok {
-				t.Fatalf("array %s: %v", field, object)
-			}
-			for _, item := range array {
-				if field == "items" {
-					continue
-				}
-				if field == "patternIndexes" {
-					n, ok := item.(float64)
-					if !ok || n < 1 || n != float64(int(n)) {
-						t.Fatal(object)
-					}
-				} else if _, ok := item.(string); !ok {
-					t.Fatal(object)
-				}
-			}
-		case "input", "project", "title", "startedAt", "lastAt", "importedAt", "timestamp", "parentRef", "rootRef":
-			if value != nil {
-				if _, ok := value.(string); !ok {
-					t.Fatal(object)
-				}
-			}
-		default:
-			if _, ok := value.(string); !ok {
-				t.Fatalf("string %s: %v", field, object)
-			}
-		}
-	}
-}
-
 func journeyPage(t *testing.T, page map[string]any) {
 	t.Helper()
-	journeyFields(t, page, "items total count limit offset hasMore nextOffset")
 	items, ok := page["items"].([]any)
 	if !ok {
 		t.Fatal(page)

@@ -76,23 +76,15 @@ func TestInvalidSavedTimestampsRemainReadable(t *testing.T) {
 }
 
 func TestSessionUpsertInvalidTimestampsDoNotDisplaceValidRange(t *testing.T) {
-	for _, invalidFirst := range []bool{true, false} {
-		t.Run(map[bool]string{true: "invalid-first", false: "valid-first"}[invalidFirst], func(t *testing.T) {
-			db := testDB(t)
-			invalid := SessionMeta{Source: SourceClaudeCode, SessionID: "mixed", StartedAt: "bad-start", EndedAt: "bad-end"}
-			valid := SessionMeta{Source: SourceClaudeCode, SessionID: "mixed", StartedAt: "2026-03-28T09:00:00Z", EndedAt: "2026-03-28T09:30:00Z"}
-			sequence := []SessionMeta{invalid, invalid, valid, invalid}
-			if !invalidFirst {
-				sequence = []SessionMeta{valid, invalid, valid}
-			}
-			for _, s := range sequence {
-				must(t, db.UpsertSession(testInput(t, db, s.Source), s, "2026-03-28T10:00:00Z"))
-			}
-			row, err := db.GetSession(testInput(t, db, SourceClaudeCode), SourceClaudeCode, "mixed")
-			must(t, err)
-			if row.StartedAt != valid.StartedAt || row.EndedAt != valid.EndedAt {
-				t.Fatalf("range = %+v", row)
-			}
-		})
+	db := testDB(t)
+	invalid := SessionMeta{Source: SourceClaudeCode, SessionID: "mixed", StartedAt: "bad-start", EndedAt: "bad-end"}
+	valid := SessionMeta{Source: SourceClaudeCode, SessionID: "mixed", StartedAt: "2026-03-28T09:00:00Z", EndedAt: "2026-03-28T09:30:00Z"}
+	for _, s := range []SessionMeta{invalid, invalid, valid, invalid} {
+		must(t, db.UpsertSession(testInput(t, db, s.Source), s, "2026-03-28T10:00:00Z"))
+	}
+	row, err := db.GetSession(testInput(t, db, SourceClaudeCode), SourceClaudeCode, "mixed")
+	must(t, err)
+	if row.StartedAt != valid.StartedAt || row.EndedAt != valid.EndedAt {
+		t.Fatalf("range = %+v", row)
 	}
 }

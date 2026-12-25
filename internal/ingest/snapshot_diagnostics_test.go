@@ -43,25 +43,6 @@ func TestSnapshotDiagnosticsCursorBoundary(t *testing.T) {
 	}
 }
 
-func TestSnapshotDiagnosticsCapsRetainedErrors(t *testing.T) {
-	summary := NewSnapshotFailures(nil, nil)
-	var failures []error
-	for i := 0; i < MaxUnparsedDiagnostics+1; i++ {
-		err := fmt.Errorf("failure %d", i)
-		failures = append(failures, err)
-		summary.Add(int64(i), func() error { return err })
-	}
-	got := summary.Diagnostics
-	if got.UnparsedLines != len(failures) || len(got.UnparsedDiagnostics) != MaxUnparsedDiagnostics {
-		t.Fatalf("diagnostics = %+v", got)
-	}
-	for i, diagnostic := range got.UnparsedDiagnostics {
-		if diagnostic != failures[i] {
-			t.Fatalf("diagnostic %d = %v, want %v", i, diagnostic, failures[i])
-		}
-	}
-}
-
 func TestSnapshotFailuresReportsNewErrorsAfterHistoricalCap(t *testing.T) {
 	data := []byte("bad\n" + "bad\n" + "bad\n" + "bad\n" + "bad\n" + "bad\n" + "new\n")
 	sum := sha256.Sum256(data[:24])

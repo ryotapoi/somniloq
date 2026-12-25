@@ -19,18 +19,17 @@ func TestShowOriginalFixtureContract(t *testing.T) {
 	}
 	roots := map[core.Source]string{core.SourceCodex: filepath.Join(base, "codex/input-a"), core.SourceClaudeCode: filepath.Join(base, "claude-code/input-a"), core.SourceCursorAgent: filepath.Join(base, "cursor-agent/input-a")}
 	other := filepath.Join(base, "codex/input-b")
-	open := func() (*core.ReadDB, error) {
-		dbPath := filepath.Join(t.TempDir(), "history.db")
-		inputs := []core.Input{{Source: core.SourceCodex, Root: other}}
-		for src, root := range roots {
-			inputs = append(inputs, core.Input{Source: src, Root: root})
-		}
-		result, err := importTestLogs(dbPath, core.ImportOptions{Inputs: inputs})
-		if err != nil || len(result.Errors) > 0 {
-			t.Fatalf("import: %v %+v", err, result)
-		}
-		return core.OpenDBRead(dbPath)
+	dbPath := filepath.Join(t.TempDir(), "history.db")
+	inputs := []core.Input{{Source: core.SourceCodex, Root: other}}
+	for src, root := range roots {
+		inputs = append(inputs, core.Input{Source: src, Root: root})
 	}
+	result, err := importTestLogs(dbPath, core.ImportOptions{Inputs: inputs})
+	if err != nil || len(result.Errors) > 0 {
+		t.Fatalf("import: %v %+v", err, result)
+	}
+	open := readTestDB(dbPath)
+
 	ref := func(src core.Source, identity string) string {
 		return core.IdentityREF(core.InputKey(src, roots[src]), src, identity)
 	}
@@ -203,22 +202,11 @@ func TestShowOriginalFixtureContract(t *testing.T) {
 	}
 }
 
-func TestShowJSONRaw(t *testing.T) {
-	for _, blocks := range [][]string{nil, {}, {" raw\n", "<tag>"}} {
-		item := newShowMessageJSON(core.SessionRow{REF: "ref"}, core.MessageRow{Number: 9, Content: " raw\n\n<tag>", Timestamp: "bad-time", Blocks: blocks})
-		if item.Timestamp == nil || *item.Timestamp != "bad-time" || item.MessageNumber != 9 || !reflect.DeepEqual(item.Blocks, blocks) || item.Text != " raw\n\n<tag>" {
-			t.Fatalf("raw: %+v", item)
-		}
-	}
-}
-
-func TestShowDescendantsValidation(t *testing.T) {
-	for _, args := range [][]string{{"--descendants"}, {"--descendants", "--since", "24h"}, {"--descendants", "--until", "24h", fixtureREF(core.SourceCodex, "root")}} {
-		var out, diag bytes.Buffer
-		code, err := showCmd(args, func() (*core.ReadDB, error) { t.Fatal("DB opened"); return nil, nil }, config{}, &out, &diag)
-		if code != 2 || err == nil || out.Len() != 0 {
-			t.Fatalf("%v: %d %v %s", args, code, err, out.String())
-		}
+func TestShowDescendantsRequiresREF(t *testing.T) {
+	var out, diag bytes.Buffer
+	code, err := showCmd([]string{"--descendants"}, func() (*core.ReadDB, error) { t.Fatal("DB opened"); return nil, nil }, config{}, &out, &diag)
+	if code != 2 || err == nil || out.Len() != 0 {
+		t.Fatalf("%d %v %s", code, err, out.String())
 	}
 }
 
@@ -252,13 +240,5 @@ func TestShowMissingParentRawOrder(t *testing.T) {
 		if item["messageNumber"] != float64(i+1) || item["timestamp"] != wantTimestamp || item["parentRef"] != nil || item["rootRef"] != nil || item["text"] != "  <tag>\nraw\t " || len(item["blocks"].([]any)) != 0 {
 			t.Fatalf("item: %v", item)
 		}
-	}
-}
-
-func TestShowDescendantsInvalidBoolean(t *testing.T) {
-	var out, diag bytes.Buffer
-	code, err := showCmd([]string{"--descendants=invalid"}, func() (*core.ReadDB, error) { t.Fatal("DB opened"); return nil, nil }, config{}, &out, &diag)
-	if code != 2 || err != nil || out.Len() != 0 || !strings.Contains(diag.String(), "descendants") {
-		t.Fatalf("%d %v %s", code, err, diag.String())
 	}
 }

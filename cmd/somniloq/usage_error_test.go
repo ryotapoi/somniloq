@@ -46,7 +46,7 @@ func TestUsageErrorsKeepExactStderr(t *testing.T) {
 				wantCode = 2
 			}
 			if code != wantCode {
-				t.Fatalf("exit code = %d, want 1", code)
+				t.Fatalf("exit code = %d, want %d", code, wantCode)
 			}
 			if got := errOut.String(); got != tt.want {
 				t.Errorf("stderr = %q, want %q", got, tt.want)

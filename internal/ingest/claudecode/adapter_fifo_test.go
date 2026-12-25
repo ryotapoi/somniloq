@@ -17,7 +17,9 @@ func TestScanFilesOnlyAcceptsRegularLogsWithoutFollowingSymlinks(t *testing.T) {
 	project := filepath.Join(root, "project")
 	agents := filepath.Join(project, "root", "subagents")
 	linkedSession := filepath.Join(project, "linked-session")
-	for _, dir := range []string{agents, linkedSession} {
+	otherProject := filepath.Join(root, "project-b")
+	memory := filepath.Join(project, "memory")
+	for _, dir := range []string{agents, linkedSession, otherProject, memory} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -25,8 +27,9 @@ func TestScanFilesOnlyAcceptsRegularLogsWithoutFollowingSymlinks(t *testing.T) {
 
 	rootLog := filepath.Join(project, "root.jsonl")
 	agentLog := filepath.Join(agents, "agent-real.jsonl")
+	otherLog := filepath.Join(otherProject, "other.jsonl")
 	outsideLog := filepath.Join(outside, "agent-outside.jsonl")
-	for _, path := range []string{rootLog, agentLog, outsideLog} {
+	for _, path := range []string{rootLog, agentLog, otherLog, outsideLog, filepath.Join(project, "notes.txt"), filepath.Join(memory, "notes.jsonl")} {
 		if err := os.WriteFile(path, []byte("{}\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -54,7 +57,7 @@ func TestScanFilesOnlyAcceptsRegularLogsWithoutFollowingSymlinks(t *testing.T) {
 	for _, file := range files {
 		paths = append(paths, file.Path)
 	}
-	want := []string{rootLog, agentLog}
+	want := []string{otherLog, rootLog, agentLog}
 	if !slices.Equal(paths, want) {
 		t.Fatalf("scanned paths = %v, want %v", paths, want)
 	}

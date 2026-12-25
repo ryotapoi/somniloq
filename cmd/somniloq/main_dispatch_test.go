@@ -33,6 +33,12 @@ func TestMainDispatchHelpAndVersionWithoutConfig(t *testing.T) {
 			t.Fatalf("%s help: %d %q", command, code, stderr)
 		}
 	}
+	for _, args := range [][]string{{"--help"}, {"show", "bare", "--help"}} {
+		code, stdout, stderr := runSomniloqMain(t, t.TempDir(), args...)
+		if code != 0 || stdout != "" || !strings.Contains(stderr, "Usage:") {
+			t.Fatalf("%v: %d %q %q", args, code, stdout, stderr)
+		}
+	}
 	code, stdout, _ := runSomniloqMain(t, t.TempDir(), "--version")
 	if code != 0 || !strings.Contains(stdout, "somniloq version") {
 		t.Fatalf("version: %d %q", code, stdout)
@@ -63,9 +69,9 @@ func TestMainDispatchConfigInitAndPlacement(t *testing.T) {
 			t.Fatalf("%v: %d %q %q", args, code, stdout, stderr)
 		}
 	}
-	code, _, stderr = runSomniloqMain(t, home, "search", "--config", "missing")
-	if code != 2 || !strings.Contains(stderr, "Run somniloq config init, then use --config default.") {
-		t.Fatalf("missing config: %d %q", code, stderr)
+	code, stdout, _ = runSomniloqMain(t, home, "search", "--config")
+	if code != 2 || stdout != "" {
+		t.Fatalf("missing --config value: %d %q", code, stdout)
 	}
 	code, _, _ = runSomniloqMain(t, home, "--db", "x", "search")
 	if code != 2 {
@@ -165,52 +171,4 @@ func TestSomniloqMainHelper(t *testing.T) {
 	os.Args = append([]string{"somniloq"}, os.Args[sep+1:]...)
 	flag.CommandLine = flag.NewFlagSet(os.Args[0], flag.ExitOnError)
 	main()
-}
-
-func TestRemovedOutlineAndShowHelpAfterREF(t *testing.T) {
-	code, stdout, stderr := runSomniloqMain(t, t.TempDir(), "outline", "--help")
-	if code != 1 || stdout != "" || !strings.Contains(stderr, "unknown command: outline") {
-		t.Fatalf("outline: %d %q %q", code, stdout, stderr)
-	}
-	code, stdout, stderr = runSomniloqMain(t, t.TempDir(), "show", "bare", "--help")
-	if code != 0 || stdout != "" || !strings.Contains(stderr, "--messages") {
-		t.Fatalf("show help: %d %q %q", code, stdout, stderr)
-	}
-}
-
-func TestMainDispatchRejectsSessions(t *testing.T) {
-	code, stdout, stderr := runSomniloqMain(t, t.TempDir(), "sessions")
-	if code != 1 || stdout != "" || !strings.Contains(stderr, "unknown command: sessions") {
-		t.Fatalf("sessions: %d %q %q", code, stdout, stderr)
-	}
-	code, _, stderr = runSomniloqMain(t, t.TempDir(), "--help")
-	if code != 0 || strings.Contains(stderr, "  sessions ") || !strings.Contains(stderr, "  search ") {
-		t.Fatalf("top-level help: %d %q", code, stderr)
-	}
-}
-
-func TestMainDispatchDefaultEquivalence(t *testing.T) {
-	home := t.TempDir()
-	code, _, stderr := runSomniloqMain(t, home, "config", "init")
-	if code != 0 {
-		t.Fatal(stderr)
-	}
-	code, _, stderr = runSomniloqMain(t, home, "import")
-	if code != 0 {
-		t.Fatal(stderr)
-	}
-	for _, args := range [][]string{{"import"}, {"projects"}, {"search", "--format", "json"}, {"show", "bare"}} {
-		code, stdout, stderr := runSomniloqMain(t, home, args...)
-		explicit := append([]string{"--config", "default"}, args...)
-		explicitCode, explicitOut, explicitErr := runSomniloqMain(t, home, explicit...)
-		if code != explicitCode || stdout != explicitOut || stderr != explicitErr || strings.Contains(stderr, "missing config") {
-			t.Fatalf("%v: omitted=%d %q %q explicit=%d %q %q", args, code, stdout, stderr, explicitCode, explicitOut, explicitErr)
-		}
-	}
-	for _, args := range [][]string{{"search", "--config="}, {"--config=", "search"}, {"search", "--config"}} {
-		code, stdout, _ := runSomniloqMain(t, home, args...)
-		if code != 2 || stdout != "" {
-			t.Fatalf("%v: code=%d stdout=%q", args, code, stdout)
-		}
-	}
 }

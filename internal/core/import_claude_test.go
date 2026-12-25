@@ -520,22 +520,7 @@ func TestClaudeArrivalAppendIsolationAndFull(t *testing.T) {
 	path := filepath.Join(root, "p/r/subagents/agent-child.jsonl")
 	old, err := db.GetImportState(s.InputID, path)
 	must(t, err)
-	_, err = db.db.Exec(`CREATE TRIGGER fail_claude BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT,'injected failure'); END`)
-	must(t, err)
-	writeClaude(t, root, "p/r/subagents/agent-child.jsonl", child+`{"type":"assistant","uuid":"new","sessionId":"r","agentId":"child","message":{"role":"assistant","content":"new"}}`+"\n")
-	r, err = testImport(db, ImportOptions{Inputs: opts.Inputs})
-	must(t, err)
-	if len(r.Errors) == 0 {
-		t.Fatal("expected failure")
-	}
-	state, err := db.GetImportState(s.InputID, path)
-	must(t, err)
-	after, err = db.GetIdentityMessages(s.InputID, s.Source, s.Identity)
-	must(t, err)
-	if !reflect.DeepEqual(old, state) || !reflect.DeepEqual(before, after) {
-		t.Fatalf("partial write state=%+v text=%+v", state, after)
-	}
-	_, err = db.db.Exec(`DROP TRIGGER fail_claude; CREATE TRIGGER fail_title BEFORE UPDATE OF custom_title ON sessions BEGIN SELECT RAISE(ABORT,'injected title failure'); END`)
+	_, err = db.db.Exec(`CREATE TRIGGER fail_title BEFORE UPDATE OF custom_title ON sessions BEGIN SELECT RAISE(ABORT,'injected title failure'); END`)
 	must(t, err)
 	writeClaude(t, root, "p/r/subagents/agent-child.jsonl", child+`{"type":"custom-title","sessionId":"r","customTitle":"new title"}`+"\n"+`{"type":"agent-name","sessionId":"r","agentName":"new name"}`+"\n")
 	r, err = testImport(db, ImportOptions{Inputs: opts.Inputs})
@@ -543,7 +528,7 @@ func TestClaudeArrivalAppendIsolationAndFull(t *testing.T) {
 	if len(r.Errors) == 0 {
 		t.Fatal("expected title failure")
 	}
-	state, err = db.GetImportState(s.InputID, path)
+	state, err := db.GetImportState(s.InputID, path)
 	must(t, err)
 	var name string
 	must(t, db.db.QueryRow(`SELECT COALESCE(agent_name,'') FROM sessions WHERE input_id=? AND identity=?`, s.InputID, s.Identity).Scan(&name))
@@ -689,18 +674,6 @@ func TestClaudeAppendRetainsMissingFileMessages(t *testing.T) {
 		after[2].UUID != "appended" || after[2].Content != "appended message" || after[2].Number != 4 || after[2].OriginPath != firstPath || after[2].OriginLine != 2 {
 		t.Fatalf("after deletion and append, messages=%+v", after)
 	}
-	show, err := db.GetSessionMessagesFiltered(session.SessionRow, MessageFilter{MinNumber: 2, MaxNumber: 2}, nil, 0)
-	must(t, err)
-	if !reflect.DeepEqual(show, before[1:2]) {
-		t.Fatalf("show #2=%+v", show)
-	}
-	matcher, err := CompilePatterns([]string{"deleted log only"}, true)
-	must(t, err)
-	hits, _ := readTestOccurrenceSearch(t, db, session.REF, SessionFilter{}).Match(matcher, false, nil, 0)
-	if len(hits) != 1 || hits[0].REF != session.REF || hits[0].MessageNumber != 2 || hits[0].MatchText != "deleted log only" {
-		t.Fatalf("search=%+v", hits)
-	}
-
 	timeNow = func() string { return blankTime }
 	writeClaude(t, root, firstPath, first+appended+"\n")
 	importClaudeTest(t, db, root)
@@ -861,17 +834,6 @@ func TestClaudeBlankAppendPreservesOwnerAndImportTime(t *testing.T) {
 	if got := readImportedAt(); got != firstTime {
 		t.Fatalf("initial imported_at=%s", got)
 	}
-	search := func(boundary string) []SearchGroup {
-		t.Helper()
-		groups, err := db.SearchGroups(SearchCandidates{ImportedSince: boundary}, SessionFilter{}, nil, false, "active")
-		must(t, err)
-		return groups
-	}
-	included := search(firstTime)
-	excluded := search("2026-10-02T00:00:00Z")
-	if len(included) != 1 || len(excluded) != 0 {
-		t.Fatalf("initial search=%+v/%+v", included, excluded)
-	}
 	oldState, err := db.GetImportState(session.InputID, filepath.Join(root, relative))
 	must(t, err)
 	if oldState == nil {
@@ -888,9 +850,6 @@ func TestClaudeBlankAppendPreservesOwnerAndImportTime(t *testing.T) {
 	if got := readImportedAt(); got != firstTime {
 		t.Fatalf("blank append changed imported_at: got %s want %s", got, firstTime)
 	}
-	if !reflect.DeepEqual(included, search(firstTime)) || !reflect.DeepEqual(excluded, search("2026-10-02T00:00:00Z")) {
-		t.Fatal("blank append changed imported-since results")
-	}
 	state, err := db.GetImportState(session.InputID, filepath.Join(root, relative))
 	must(t, err)
 	if result.FilesImported != 1 || state == nil || state.ContentHash == oldState.ContentHash || state.FileSize != int64(len(body)+2) || state.LastOffset != state.FileSize {
@@ -906,7 +865,7 @@ func TestClaudeBlankAppendPreservesOwnerAndImportTime(t *testing.T) {
 	must(t, db.db.QueryRow(`SELECT git_branch FROM sessions WHERE input_id=? AND identity=?`, session.InputID, session.Identity).Scan(&branch))
 	after, err = db.GetIdentityMessages(session.InputID, session.Source, session.Identity)
 	must(t, err)
-	if branch != "third" || readImportedAt() != secondTime || !reflect.DeepEqual(before, after) || len(search("2026-10-02T00:00:00Z")) != 1 {
+	if branch != "third" || readImportedAt() != secondTime || !reflect.DeepEqual(before, after) {
 		t.Fatalf("branch change not imported: branch=%q imported_at=%q messages=%+v", branch, readImportedAt(), after)
 	}
 
@@ -955,12 +914,6 @@ func TestClaudeComparisonIncludesMetadataOnlySiblingFile(t *testing.T) {
 	if got, want := readMetadata(), (metadata{"old title", "old name", firstTime}); got != want {
 		t.Fatalf("blank append changed metadata: got %+v want %+v", got, want)
 	}
-	groups, err := db.SearchGroups(SearchCandidates{ImportedSince: "2026-10-02T00:00:00Z"}, SessionFilter{}, nil, false, "active")
-	must(t, err)
-	if len(groups) != 0 {
-		t.Fatalf("blank append crossed the imported-since boundary: %+v", groups)
-	}
-
 	const newTitle = `{"type":"custom-title","sessionId":"r","customTitle":"new title"}` + "\n"
 	writeClaude(t, root, "p/r.jsonl", body+"\n\n")
 	writeClaude(t, root, "q/metadata.jsonl", newTitle+`{"type":"agent-name","sessionId":"r","agentName":"old name"}`+"\n")

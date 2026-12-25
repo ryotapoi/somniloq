@@ -79,7 +79,7 @@ func TestConcurrentImportProcess(t *testing.T) {
 	if phase == "full" {
 		id, err := db.EnsureInput(input)
 		must(t, err)
-		must(t, db.DeleteInputs([]int64{id}))
+		must(t, db.DeleteInput(id))
 	}
 	r, err := testImport(db, ImportOptions{Inputs: []Input{input}, Source: ImportSource(SourceCursorAgent.CLIName())})
 	must(t, err)

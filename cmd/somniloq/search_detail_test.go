@@ -20,14 +20,13 @@ func TestSearchDetailFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	root := filepath.Join(base, "codex/input-a")
-	open := func() (*core.ReadDB, error) {
-		dbPath := filepath.Join(t.TempDir(), "history.db")
-		r, e := importTestLogs(dbPath, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceCodex, Root: root}, {Source: core.SourceCodex, Root: filepath.Join(base, "codex/input-b")}, {Source: core.SourceCursorAgent, Root: filepath.Join(base, "cursor-agent/input-a")}}})
-		if e != nil || len(r.Errors) > 0 {
-			t.Fatalf("import %v %+v", e, r)
-		}
-		return core.OpenDBRead(dbPath)
+	dbPath := filepath.Join(t.TempDir(), "history.db")
+	r, err := importTestLogs(dbPath, core.ImportOptions{Inputs: []core.Input{{Source: core.SourceCodex, Root: root}, {Source: core.SourceCodex, Root: filepath.Join(base, "codex/input-b")}, {Source: core.SourceCursorAgent, Root: filepath.Join(base, "cursor-agent/input-a")}}})
+	if err != nil || len(r.Errors) > 0 {
+		t.Fatalf("import %v %+v", err, r)
 	}
+	open := readTestDB(dbPath)
+
 	data, err := os.ReadFile(filepath.Join(base, "../v0.14.0-query/expected.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +96,7 @@ func TestSearchDetailFixture(t *testing.T) {
 		{nil, 2, false, nil},
 		{[]string{"--limit", "0"}, 0, true, nil},
 		{[]string{"--offset", "1"}, 1, false, nil},
-		{[]string{"--limit", "1"}, 1, true, newInt(1)},
+		{[]string{"--limit", "1"}, 1, true, intPointer(1)},
 		{[]string{"--offset", "10"}, 0, false, nil},
 		{[]string{"--offset", "1", "--limit", maxInt}, 1, false, nil},
 		{[]string{"--offset", maxInt, "--limit", maxInt}, 0, false, nil},
@@ -219,7 +218,6 @@ func TestSearchDetailFixture(t *testing.T) {
 		t.Fatal(code, e, out.String())
 	}
 }
-func newInt(v int) *int { return &v }
 func TestSearchDetailValidationBeforeDB(t *testing.T) {
 	for _, args := range [][]string{{"--session", "bad"}, {"--session", "bad", ""}, {"--session", "bad", "(?=foo)"}, {"--session", "bad", "--limit", "-1", "foo"}, {"--session", "bad", "--offset", "-1", "foo"}} {
 		var out, diag bytes.Buffer

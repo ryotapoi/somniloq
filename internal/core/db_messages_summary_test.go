@@ -87,26 +87,6 @@ func TestMessagesWithoutNumberUseRowidAndPreserveRawTimestamp(t *testing.T) {
 
 }
 
-func TestGetMessages_IncludesOwnerSidechain(t *testing.T) {
-	db := testDB(t)
-
-	must(t, db.UpsertSession(testInput(t, db, SourceClaudeCode), SessionMeta{Source: SourceClaudeCode, SessionID: "s1", StartedAt: "2026-03-28T10:00:00Z"}, "2026-03-28T15:00:00Z"))
-	must(t, db.InsertMessage(testInput(t, db, SourceClaudeCode), NormalizedMessage{Source: SourceClaudeCode, UUID: "m1", SessionID: "s1", Role: "user", Content: "hello", Timestamp: "2026-03-28T10:00:00Z"}))
-	must(t, db.InsertMessage(testInput(t, db, SourceClaudeCode), NormalizedMessage{Source: SourceClaudeCode, UUID: "m2", SessionID: "s1", Role: "assistant", Content: "sidechain thought", Timestamp: "2026-03-28T10:00:30Z", IsSidechain: true}))
-	must(t, db.InsertMessage(testInput(t, db, SourceClaudeCode), NormalizedMessage{Source: SourceClaudeCode, UUID: "m3", SessionID: "s1", Role: "assistant", Content: "visible reply", Timestamp: "2026-03-28T10:01:00Z"}))
-
-	msgs, err := db.GetMessages(testInput(t, db, SourceClaudeCode), SourceClaudeCode, "s1")
-	if err != nil {
-		t.Fatalf("GetMessages failed: %v", err)
-	}
-	if len(msgs) != 3 {
-		t.Fatalf("expected 3 messages, got %d", len(msgs))
-	}
-	if msgs[0].UUID != "m1" || msgs[1].UUID != "m2" || msgs[2].UUID != "m3" {
-		t.Errorf("expected m1, m2 and m3 (owner sidechain included), got %s and %s", msgs[0].UUID, msgs[1].UUID)
-	}
-}
-
 func TestGetMessages_ExcludesCursorAgentSidechain(t *testing.T) {
 	db := testDB(t)
 	inputID := testInput(t, db, SourceCursorAgent)

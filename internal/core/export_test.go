@@ -29,19 +29,14 @@ func (d *DB) UpsertImportState(inputID int64, state ImportState) error {
 	return upsertImportState(d.db, inputID, state)
 }
 
-func (d *DB) DeleteInputs(inputIDs []int64) error {
-	if len(inputIDs) == 0 {
-		return nil
-	}
+func (d *DB) DeleteInput(inputID int64) error {
 	tx, err := d.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	for _, inputID := range inputIDs {
-		if err := deleteInputData(tx, inputID); err != nil {
-			return err
-		}
+	if err := deleteInputData(tx, inputID); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

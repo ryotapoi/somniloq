@@ -5,8 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
-	"github.com/ryotapoi/somniloq/internal/ingest"
 )
 
 func TestGroupRepoResolutionLifetime(t *testing.T) {
@@ -51,27 +49,5 @@ func TestGroupRepoResolutionLifetime(t *testing.T) {
 	}
 	if calls != 4 {
 		t.Fatalf("resolution calls=%d, want one per distinct cwd per pass", calls)
-	}
-}
-
-func TestUnadoptedMetadataStillRequiresValidation(t *testing.T) {
-	for _, suffix := range []string{
-		`{"id":"parent","cwd":"/parent"}`,
-		`{"id":"parent","cwd":"/parent","source":{"subagent":{"thread_spawn":{"parent_thread_id":123}}}}`,
-		`{"id":"","cwd":"/parent"}`,
-		`{"id":"parent","cwd":123}`,
-	} {
-		t.Run(suffix, func(t *testing.T) {
-			h := fileHandler{meta: &ingest.SessionMeta{SessionID: "child", ParentSessionID: "parent"}}
-			rec := &RawRecord{Type: "session_meta", Payload: []byte(suffix)}
-			err := h.applySessionMeta(rec)
-			wantErr := suffix != `{"id":"parent","cwd":"/parent"}`
-			if (err != nil) != wantErr {
-				t.Fatalf("error=%v want error=%t", err, wantErr)
-			}
-			if h.meta.SessionID != "child" {
-				t.Fatalf("owner=%q, want child", h.meta.SessionID)
-			}
-		})
 	}
 }

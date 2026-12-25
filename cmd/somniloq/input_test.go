@@ -30,10 +30,6 @@ func testInputRoot(source core.Source) string {
 	return "/test/" + string(source)
 }
 
-func testRootREF(source core.Source, sessionID string) string {
-	return rootREF(source, testInputRoot(source), sessionID)
-}
-
 func rootREF(source core.Source, root, sessionID string) string {
 	return core.IdentityREF(core.InputKey(source, root), source, fixtureIdentity(sessionID))
 }

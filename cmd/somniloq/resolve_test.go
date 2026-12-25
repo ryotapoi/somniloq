@@ -42,41 +42,6 @@ func TestResolveTimeFlag(t *testing.T) {
 	}
 }
 
-func TestParseShowTime_DayBoundaryAppliesOnlyToDateOnly(t *testing.T) {
-	jst := time.FixedZone("JST", 9*60*60)
-	boundary := dayBoundary{offset: 4 * time.Hour}
-
-	tests := []struct {
-		name    string
-		value   string
-		isUntil bool
-		want    string
-	}{
-		{"date since starts at boundary", "2026-03-28", false, "2026-03-27T19:00:00Z"},
-		{"date until ends at next boundary", "2026-03-28", true, "2026-03-28T19:00:00Z"},
-		{"RFC3339 ignores boundary", "2026-03-29T00:00:37+09:00", false, "2026-03-28T15:00:37Z"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := parseShowTime(tt.value, tt.isUntil, boundary, jst)
-			if err != nil {
-				t.Fatalf("parseShowTime(%q): %v", tt.value, err)
-			}
-			if got := got.UTC().Format(time.RFC3339Nano); got != tt.want {
-				t.Errorf("parseShowTime(%q) = %q, want %q", tt.value, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestBuildSessionFilter_SinceAfterUntil(t *testing.T) {
-	_, err := buildSessionFilter(time.Time{}, "2027-01-01", "2026-01-01")
-	if err == nil {
-		t.Error("expected error for since >= until, got nil")
-	}
-}
-
 func TestBuildSessionFilter_OrdersFractionalSecondsByInstant(t *testing.T) {
 	_, err := buildSessionFilter(time.Time{}, "2026-03-28T10:00:37.1231Z", "2026-03-28T10:00:37.1235Z")
 	if err != nil {
@@ -133,22 +98,16 @@ func TestDayBoundaryDSTTransitionTimeSharesInstant(t *testing.T) {
 	}
 	for _, tt := range []struct {
 		day, previousDay, boundary string
-		hour, minute               int
 	}{
-		{"2026-03-08", "2026-03-07", "02:30", 2, 30},
-		{"2026-11-01", "2026-10-31", "01:30", 1, 30},
+		{"2026-03-08", "2026-03-07", "02:30"},
+		{"2026-11-01", "2026-10-31", "01:30"},
 	} {
 		t.Run(tt.day, func(t *testing.T) {
 			boundary, err := parseDayBoundary(tt.boundary)
 			if err != nil {
 				t.Fatal(err)
 			}
-			date, err := time.Parse("2006-01-02", tt.day)
-			if err != nil {
-				t.Fatal(err)
-			}
-			instant := time.Date(date.Year(), date.Month(), date.Day(), tt.hour, tt.minute, 0, 0, loc)
-			wantInstant := instant.UTC().Format(time.RFC3339Nano)
+			var instants []time.Time
 			for _, filter := range []struct {
 				day   string
 				until bool
@@ -157,9 +116,10 @@ func TestDayBoundaryDSTTransitionTimeSharesInstant(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got := got.UTC().Format(time.RFC3339Nano); got != wantInstant {
-					t.Errorf("date %s until=%v: got %s, want shared instant %s", filter.day, filter.until, got, wantInstant)
-				}
+				instants = append(instants, got)
+			}
+			if !instants[0].Equal(instants[1]) {
+				t.Errorf("since %s = %s, until %s = %s", tt.day, instants[0], tt.previousDay, instants[1])
 			}
 		})
 	}

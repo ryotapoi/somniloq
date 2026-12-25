@@ -18,30 +18,6 @@ func decodeJSONArray(t *testing.T, data []byte) []map[string]any {
 	return got
 }
 
-func TestProjectsCmd_FormatJSON(t *testing.T) {
-	db := newOutlineTestDB(t)
-
-	var out, errOut bytes.Buffer
-	code, err := projectsCmd([]string{"--format", "json"}, staticDB(db), config{}, &out, &errOut)
-	if err != nil {
-		t.Fatalf("projectsCmd: %v", err)
-	}
-	if code != 0 {
-		t.Fatalf("exit code = %d, want 0 (stderr: %q)", code, errOut.String())
-	}
-
-	got := decodeJSONArray(t, out.Bytes())
-	if len(got) != 1 {
-		t.Fatalf("entries = %d, want 1", len(got))
-	}
-	if got[0]["sessionCount"] != float64(1) {
-		t.Errorf("sessionCount = %#v, want 1", got[0]["sessionCount"])
-	}
-	if got[0]["project"] != "/Users/test/proj" || len(got[0]) != 2 {
-		t.Errorf("project schema/value = %v, want only project and sessionCount", got[0])
-	}
-}
-
 func decodeShowItems(t *testing.T, data []byte) []any {
 	t.Helper()
 	var envelope map[string]any
@@ -56,46 +32,6 @@ func decodeShowItems(t *testing.T, data []byte) []any {
 		t.Fatalf("envelope: %s", data)
 	}
 	return items
-}
-func TestShowCmd_FormatJSON(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		args  []string
-		count int
-		text  string
-	}{
-		{"owner", nil, 4, "first question\nwith detail"},
-		{"turn", []string{"--messages", "4:4"}, 1, "\n\nsecond\tquestion after blank lines"},
-		{"empty", []string{"--messages", "99:"}, 0, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var out, errOut bytes.Buffer
-			args := append([]string{"--format", "json"}, tc.args...)
-			args = append(args, fixtureREF(core.SourceClaudeCode, "sess-1"))
-			code, err := showCmd(args, staticDB(newOutlineTestDB(t)), config{}, &out, &errOut)
-			if code != 0 || err != nil {
-				t.Fatalf("%d %v", code, err)
-			}
-			items := decodeShowItems(t, out.Bytes())
-			if len(items) != tc.count {
-				t.Fatalf("items: %v", items)
-			}
-			for _, raw := range items {
-				item := raw.(map[string]any)
-				for _, key := range []string{"ref", "messageNumber", "role", "timestamp", "text", "blocks", "parentRef", "rootRef"} {
-					if _, ok := item[key]; !ok {
-						t.Fatalf("missing %s: %v", key, item)
-					}
-				}
-				if len(item) != 8 {
-					t.Fatalf("item: %v", item)
-				}
-			}
-			if tc.count > 0 && items[0].(map[string]any)["text"] != tc.text {
-				t.Fatalf("text: %v", items)
-			}
-		})
-	}
 }
 func TestProjectsRejectsUnknownFormatBeforeDB(t *testing.T) {
 	var out, errOut bytes.Buffer

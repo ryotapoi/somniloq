@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"reflect"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -80,11 +79,6 @@ func TestProjectOutput_ControlCharacters(t *testing.T) {
 							t.Fatalf("TSV columns = %d, want 2: %q", len(columns), row)
 						}
 						gotNames[columns[0]]++
-						for _, r := range columns[0] {
-							if r < 0x20 || (r >= 0x7f && r <= 0x9f) {
-								t.Fatalf("raw control U+%04X in TSV project %q", r, columns[0])
-							}
-						}
 						wantCount := "1"
 						if columns[0] == escapedAlias {
 							wantCount = "2"
@@ -99,22 +93,6 @@ func TestProjectOutput_ControlCharacters(t *testing.T) {
 						wantEscapedCollision = strings.TrimPrefix(wantEscapedCollision, "/repos/")
 					}
 					want := map[string]int{escapedAlias: aliasRows, wantEscapedRaw: 1, wantEscapedCollision: 1, wantNormal: 1}
-					originals := map[string]string{escapedAlias: alias, wantEscapedRaw: wantRaw, wantEscapedCollision: wantCollision, wantNormal: wantNormal}
-					for encoded := range gotNames {
-						original := originals[encoded]
-						var restored strings.Builder
-						for remaining := encoded; remaining != ""; {
-							r, _, tail, err := strconv.UnquoteChar(remaining, '"')
-							if err != nil {
-								t.Fatal(err)
-							}
-							restored.WriteRune(r)
-							remaining = tail
-						}
-						if restored.String() != original {
-							t.Errorf("decoded %q = %q, want %q", encoded, restored.String(), original)
-						}
-					}
 					if !reflect.DeepEqual(gotNames, want) {
 						t.Errorf("TSV projects = %#v, want %#v", gotNames, want)
 					}

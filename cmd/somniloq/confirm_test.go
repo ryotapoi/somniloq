@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"errors"
-	"io"
 	"strings"
 	"testing"
 )
@@ -61,27 +60,16 @@ func (r *readError) Read(p []byte) (int, error) {
 
 func TestConfirmYesNo_IOErrors(t *testing.T) {
 	readErr := errors.New("read failed")
-	tests := []struct {
-		name string
-		in   io.Reader
-		out  io.Writer
-		want error
-	}{
-		{"read", &readError{err: readErr}, &bytes.Buffer{}, readErr},
-		{"data and read error", &readError{data: "y\\n", err: readErr}, &bytes.Buffer{}, readErr},
-	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			confirmed, err := confirmYesNo(tt.in, tt.out, "Continue? [y/N] ")
-			if confirmed {
-				t.Error("confirmation succeeded after I/O error")
-			}
-			if !errors.Is(err, tt.want) {
-				t.Errorf("error = %v, want %v", err, tt.want)
-			}
-		})
-	}
+	t.Run("data and read error", func(t *testing.T) {
+		confirmed, err := confirmYesNo(&readError{data: "y\n", err: readErr}, &bytes.Buffer{}, "Continue? [y/N] ")
+		if confirmed {
+			t.Error("confirmation succeeded after I/O error")
+		}
+		if !errors.Is(err, readErr) {
+			t.Errorf("error = %v, want %v", err, readErr)
+		}
+	})
 
 	t.Run("prompt write does not read", func(t *testing.T) {
 		in := &readError{err: readErr}

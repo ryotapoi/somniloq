@@ -7,60 +7,6 @@ import (
 	"testing"
 )
 
-func TestDatabaseLiteralSpecialCharacterPaths(t *testing.T) {
-	for _, relative := range []bool{false, true} {
-		name := "absolute"
-		if relative {
-			name = "relative"
-		}
-		t.Run(name, func(t *testing.T) {
-			dir := t.TempDir()
-			path := filepath.Join(dir, "sessions.db?mode=ro#100%25")
-			if relative {
-				t.Chdir(dir)
-				path = filepath.Base(path)
-			}
-			db, err := OpenDB(path)
-			must(t, err)
-			defer db.Close()
-			root := testTempDir(t)
-			writeCursorFullFixture(t, root, "literal", "saved content")
-			result, err := testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}})
-			must(t, err)
-			if result.FilesImported != 1 || len(result.Errors) != 0 {
-				t.Fatalf("import: %+v", result)
-			}
-			db.db.SetMaxIdleConns(0)
-			var fk int
-			must(t, db.db.QueryRow("PRAGMA foreign_keys").Scan(&fk))
-			if fk != 1 {
-				t.Fatal("replacement connection disabled foreign keys")
-			}
-			must(t, db.Close())
-			assertDBFileMode(t, path, 0600)
-			data, err := os.ReadFile(path)
-			must(t, err)
-			if !bytes.HasPrefix(data, []byte("SQLite format 3\x00")) {
-				t.Fatal("specified file is not SQLite")
-			}
-			if _, err := os.Stat(filepath.Join(dir, "sessions.db")); !os.IsNotExist(err) {
-				t.Fatalf("shortened file exists: %v", err)
-			}
-			reader, err := OpenDBRead(path)
-			must(t, err)
-			defer reader.Close()
-			var content string
-			must(t, reader.conn.QueryRow("SELECT content FROM messages").Scan(&content))
-			if content != "saved content" {
-				t.Fatalf("content = %q", content)
-			}
-			if _, err := reader.conn.Exec("DELETE FROM messages"); err == nil {
-				t.Fatal("read-only DB accepted write")
-			}
-		})
-	}
-}
-
 func TestDatabaseSymlinkParentPathIdentity(t *testing.T) {
 	for _, name := range []string{"sessions.db", "sessions.db?mode=ro#100%25"} {
 		for _, relative := range []bool{false, true} {

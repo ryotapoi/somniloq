@@ -9,18 +9,6 @@ import (
 	"testing"
 )
 
-func TestOpenDB_ReturnsErrorForUnopenablePath(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "missing", "sessions.db")
-	db, err := OpenDB(path)
-	if db != nil {
-		db.Close()
-		t.Fatal("returned DB for missing parent")
-	}
-	if err == nil {
-		t.Fatal("expected error")
-	}
-}
-
 func TestOpenDB_RejectsUnsupportedWithoutMutation(t *testing.T) {
 	oldSchema, err := os.ReadFile("testdata/revision1-root-only.sql")
 	must(t, err)

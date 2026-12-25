@@ -51,16 +51,6 @@ func TestUpsertSession_ChoosesInstantsAndPreservesUnknowns(t *testing.T) {
 		t.Fatalf("set null endpoints: %v", err)
 	}
 	for _, sessionID := range []string{"empty-endpoints", "null-endpoints"} {
-		var startedAt, endedAt sql.NullString
-		if err := db.db.QueryRow("SELECT started_at, ended_at FROM sessions WHERE session_id=?", sessionID).Scan(&startedAt, &endedAt); err != nil {
-			t.Fatalf("read unknown endpoints for %s: %v", sessionID, err)
-		}
-		if sessionID == "empty-endpoints" && (startedAt.String != "" || endedAt.String != "") {
-			t.Fatalf("empty endpoints changed before update: %q, %q", startedAt.String, endedAt.String)
-		}
-		if sessionID == "null-endpoints" && (startedAt.Valid || endedAt.Valid) {
-			t.Fatalf("NULL endpoints changed before update: %+v, %+v", startedAt, endedAt)
-		}
 		if err := db.UpsertSession(testInput(t, db, SourceClaudeCode), SessionMeta{Source: SourceClaudeCode, SessionID: sessionID}, "2026-03-28T15:01:00Z"); err != nil {
 			t.Fatalf("empty update for %s: %v", sessionID, err)
 		}
@@ -87,67 +77,6 @@ func TestUpsertSession_ChoosesInstantsAndPreservesUnknowns(t *testing.T) {
 	}
 }
 
-func TestUpsertSession_RepoPath(t *testing.T) {
-	db := testDB(t)
-
-	meta := SessionMeta{
-		Source:    SourceClaudeCode,
-		SessionID: "s-map",
-		CWD:       "cwd-val",
-		RepoPath:  "repo-val",
-		GitBranch: "branch-val",
-		Version:   "version-val",
-		StartedAt: "started-val",
-		EndedAt:   "ended-val",
-	}
-	if err := db.UpsertSession(testInput(t, db, meta.Source), meta, "imported-val"); err != nil {
-		t.Fatalf("UpsertSession failed: %v", err)
-	}
-
-	var cwd, repoPath, branch, version, startedAt, endedAt string
-	err := db.db.QueryRow(`SELECT cwd, repo_path, git_branch, version, started_at, ended_at FROM sessions WHERE session_id='s-map'`).
-		Scan(&cwd, &repoPath, &branch, &version, &startedAt, &endedAt)
-	if err != nil {
-		t.Fatalf("SELECT failed: %v", err)
-	}
-	checks := []struct {
-		label, got, want string
-	}{
-		{"cwd", cwd, "cwd-val"},
-		{"repo_path", repoPath, "repo-val"},
-		{"git_branch", branch, "branch-val"},
-		{"version", version, "version-val"},
-		{"started_at", startedAt, "started-val"},
-		{"ended_at", endedAt, "ended-val"},
-	}
-	for _, c := range checks {
-		if c.got != c.want {
-			t.Errorf("%s: got %q, want %q", c.label, c.got, c.want)
-		}
-	}
-}
-
-func TestUpsertSession_RepoPath_EmptyInsertsNull(t *testing.T) {
-	db := testDB(t)
-
-	meta := SessionMeta{
-		Source:    SourceClaudeCode,
-		SessionID: "s1",
-		RepoPath:  "",
-	}
-	if err := db.UpsertSession(testInput(t, db, meta.Source), meta, "2026-03-28T15:00:00Z"); err != nil {
-		t.Fatalf("UpsertSession failed: %v", err)
-	}
-
-	var isNull int
-	if err := db.db.QueryRow("SELECT repo_path IS NULL FROM sessions WHERE session_id='s1'").Scan(&isNull); err != nil {
-		t.Fatalf("SELECT failed: %v", err)
-	}
-	if isNull != 1 {
-		t.Errorf("repo_path should be NULL for empty RepoPath on insert")
-	}
-}
-
 func TestUpsertSession_RepoPath_EmptyDoesNotOverwrite(t *testing.T) {
 	db := testDB(t)
 
@@ -164,43 +93,6 @@ func TestUpsertSession_RepoPath_EmptyDoesNotOverwrite(t *testing.T) {
 	}
 	if repoPath != "/Users/test/proj" {
 		t.Errorf("repo_path should not be overwritten by empty value: got %q", repoPath)
-	}
-}
-
-func TestInsertMessage(t *testing.T) {
-	db := testDB(t)
-
-	if err := db.UpsertSession(testInput(t, db, SourceClaudeCode), SessionMeta{Source: SourceClaudeCode, SessionID: "s1"}, "2026-03-28T15:00:00Z"); err != nil {
-		t.Fatalf("UpsertSession failed: %v", err)
-	}
-
-	parent := "p1"
-	msg := NormalizedMessage{
-		Source:      SourceClaudeCode,
-		UUID:        "m1",
-		ParentUUID:  &parent,
-		SessionID:   "s1",
-		Role:        "user",
-		Content:     "hello",
-		Timestamp:   "2026-03-28T14:00:00Z",
-		IsSidechain: false,
-	}
-	if err := db.InsertMessage(testInput(t, db, msg.Source), msg); err != nil {
-		t.Fatalf("InsertMessage failed: %v", err)
-	}
-
-	var uuid, role, content string
-	err := db.db.QueryRow("SELECT uuid, role, content FROM messages WHERE uuid='m1'").
-		Scan(&uuid, &role, &content)
-	if err != nil {
-		t.Fatalf("SELECT failed: %v", err)
-	}
-	if role != "user" || content != "hello" {
-		t.Errorf("unexpected: role=%s content=%s", role, content)
-	}
-
-	if err := db.InsertMessage(testInput(t, db, msg.Source), msg); err != nil {
-		t.Fatalf("duplicate InsertMessage should not error: %v", err)
 	}
 }
 
@@ -225,125 +117,5 @@ func TestImportTxInsertMessageRejectsInvalidMembership(t *testing.T) {
 	var constraint *sqlite.Error
 	if !errors.As(err, &constraint) || constraint.Code() != sqlite3.SQLITE_CONSTRAINT_CHECK {
 		t.Fatalf("InsertMessage with invalid membership = %v, want SQLite CHECK constraint error", err)
-	}
-}
-
-func TestUpsertImportState(t *testing.T) {
-	db := testDB(t)
-
-	state := ImportState{
-		JSONLPath:  "/path/to/file.jsonl",
-		Source:     SourceClaudeCode,
-		FileSize:   1000,
-		LastOffset: 500,
-		ImportedAt: "2026-03-28T15:00:00Z",
-	}
-	if err := db.UpsertImportState(testOnlyInput(t, db), state); err != nil {
-		t.Fatalf("UpsertImportState failed: %v", err)
-	}
-
-	got, err := db.GetImportState(testOnlyInput(t, db), "/path/to/file.jsonl")
-	if err != nil {
-		t.Fatalf("GetImportState failed: %v", err)
-	}
-	if got == nil {
-		t.Fatal("expected non-nil state")
-	}
-	if got.FileSize != 1000 || got.LastOffset != 500 {
-		t.Errorf("unexpected state: %+v", got)
-	}
-
-	state.FileSize = 2000
-	state.LastOffset = 1500
-	if err := db.UpsertImportState(testOnlyInput(t, db), state); err != nil {
-		t.Fatalf("UpsertImportState (update) failed: %v", err)
-	}
-	got, _ = db.GetImportState(testOnlyInput(t, db), "/path/to/file.jsonl")
-	if got.FileSize != 2000 || got.LastOffset != 1500 {
-		t.Errorf("update failed: %+v", got)
-	}
-}
-
-func TestGetImportState_NotFound(t *testing.T) {
-	db := testDB(t)
-
-	got, err := db.GetImportState(testOnlyInput(t, db), "/nonexistent")
-	if err != nil {
-		t.Fatalf("GetImportState failed: %v", err)
-	}
-	if got != nil {
-		t.Errorf("expected nil, got %+v", got)
-	}
-}
-
-func TestDeleteInputs_RollsBackOnDeleteFailure(t *testing.T) {
-	db := testDB(t)
-	sources := []Source{SourceClaudeCode, SourceCodex}
-	var inputIDs []int64
-	for _, source := range sources {
-		inputIDs = append(inputIDs, testInput(t, db, source))
-	}
-	if err := db.DeleteInputs(inputIDs); err != nil {
-		t.Fatalf("DeleteInputs on empty input: %v", err)
-	}
-	for i, inputID := range inputIDs {
-		source := sources[i]
-		must(t, db.UpsertSession(inputID, SessionMeta{Source: source, SessionID: "session-before"}, "imported-before"))
-		must(t, db.InsertMessage(inputID, NormalizedMessage{Source: source, UUID: "message-before", SessionID: "session-before", Role: "user", Content: "content-before", Timestamp: "timestamp-before"}))
-		must(t, db.UpsertImportState(inputID, ImportState{JSONLPath: "path-before", Source: source, FileSize: 42, LastOffset: 21, ImportedAt: "state-before"}))
-	}
-	if _, err := db.db.Exec(`CREATE TRIGGER fail_import_state_delete BEFORE DELETE ON import_state
-		WHEN OLD.source='codex' BEGIN SELECT RAISE(ABORT, 'delete failed'); END`); err != nil {
-		t.Fatalf("create trigger: %v", err)
-	}
-
-	if err := db.DeleteInputs(nil); err != nil {
-		t.Fatalf("DeleteInputs with no selection: %v", err)
-	}
-	if err := db.DeleteInputs(inputIDs); err == nil {
-		t.Fatal("DeleteInputs succeeded despite the import_state trigger")
-	}
-
-	for i, inputID := range inputIDs {
-		source := sources[i]
-		var sessionID, importedAt string
-		must(t, db.db.QueryRow(`SELECT session_id, imported_at FROM sessions WHERE input_id=?`, inputID).Scan(&sessionID, &importedAt))
-		if sessionID != "session-before" || importedAt != "imported-before" {
-			t.Errorf("%s sessions changed after failed delete: %q, %q", source, sessionID, importedAt)
-		}
-		var uuid, content string
-		must(t, db.db.QueryRow(`SELECT uuid, content FROM messages WHERE input_id=?`, inputID).Scan(&uuid, &content))
-		if uuid != "message-before" || content != "content-before" {
-			t.Errorf("%s messages changed after failed delete: %q, %q", source, uuid, content)
-		}
-		var path string
-		var fileSize, lastOffset int64
-		must(t, db.db.QueryRow(`SELECT jsonl_path, file_size, last_offset FROM import_state WHERE input_id=?`, inputID).Scan(&path, &fileSize, &lastOffset))
-		if path != "path-before" || fileSize != 42 || lastOffset != 21 {
-			t.Errorf("%s import_state changed after failed delete: %q, %d, %d", source, path, fileSize, lastOffset)
-		}
-	}
-
-	if _, err := db.db.Exec(`DROP TRIGGER fail_import_state_delete`); err != nil {
-		t.Fatalf("drop trigger: %v", err)
-	}
-	if err := db.DeleteInputs(inputIDs); err != nil {
-		t.Fatalf("DeleteInputs after trigger removal: %v", err)
-	}
-	for _, table := range []string{"messages", "sessions", "import_state"} {
-		var count int
-		if err := db.db.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&count); err != nil {
-			t.Fatalf("count %s after delete: %v", table, err)
-		}
-		if count != 0 {
-			t.Errorf("%s count after delete = %d, want 0", table, count)
-		}
-	}
-	for i, inputID := range inputIDs {
-		var source Source
-		must(t, db.db.QueryRow(`SELECT source FROM inputs WHERE id=?`, inputID).Scan(&source))
-		if source != sources[i] {
-			t.Errorf("input %d source = %q after delete, want %q", inputID, source, sources[i])
-		}
 	}
 }

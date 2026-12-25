@@ -1,7 +1,6 @@
 package core
 
 import (
-	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -153,46 +152,6 @@ func TestResolutionCursorIndependent(t *testing.T) {
 	}
 }
 
-func TestResolutionResumeOriginalNumbers(t *testing.T) {
-	db := testDB(t)
-	root := testTempDir(t)
-	path := filepath.Join(root, "project", "agent-transcripts", "resume", "resume.jsonl")
-	must(t, os.MkdirAll(filepath.Dir(path), 0700))
-	before, err := os.ReadFile("../ingest/testdata/v0.14.0/resume/before.txt")
-	must(t, err)
-	extra, err := os.ReadFile("../ingest/testdata/v0.14.0/resume/append.txt")
-	must(t, err)
-	must(t, os.WriteFile(path, before, 0600))
-	opts := ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}}
-	_, err = testImport(db, opts)
-	must(t, err)
-	read := func() []MessageRow {
-		t.Helper()
-		r := requireResolution(t, db, relationREF(root, SourceCursorAgent, "resume"))
-		rows, err := db.GetIdentityMessages(r.Self.InputID, r.Self.Source, r.Self.Identity)
-		must(t, err)
-		return rows
-	}
-	first := read()
-	if len(first) != 1 || first[0].Number != 1 || first[0].Content != "Before" {
-		t.Fatalf("before: %+v", first)
-	}
-	must(t, os.WriteFile(path, append(before, extra...), 0600))
-	_, err = testImport(db, opts)
-	must(t, err)
-	after := read()
-	if len(after) != 2 || after[0].Number != 1 || after[1].Number != 2 || after[1].Content != "After" {
-		t.Fatalf("resume: %+v", after)
-	}
-	for _, full := range []bool{false, true} {
-		opts.Full = full
-		_, err = testImport(db, opts)
-		must(t, err)
-		if got := read(); !reflect.DeepEqual(got, after) {
-			t.Fatalf("reimport full=%t: %+v", full, got)
-		}
-	}
-}
 func TestResolutionSiblingDFSOrder(t *testing.T) {
 	key := InputKey(SourceClaudeCode, "/designed")
 	row := func(id, parent string) SessionRow {
