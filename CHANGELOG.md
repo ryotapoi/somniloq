@@ -2,6 +2,18 @@
 
 English · [日本語](CHANGELOG.ja.md)
 
+## v0.16.6 — 2026-12-26
+
+### Fixed
+
+- One missing saved Codex log made every incremental import parse all Codex logs again. Unchanged logs are now skipped, and saved history from missing logs is still kept. As a result, a conflict between unchanged logs is no longer reported with exit 1 only while an unrelated log is missing.
+- Every flag that takes a value now rejects an empty one with exit 2. `config init --output=` used to create a configuration file at the default location.
+- Every CLI diagnostic, including unknown commands and flag errors, now escapes control characters and stays on one line.
+
+### Changed
+
+- The READMEs now cover only purpose, setup, and a quick start. See `somniloq <command> --help` for flags and output formats.
+
 ## v0.16.5 — 2026-12-17
 
 ### Changed
