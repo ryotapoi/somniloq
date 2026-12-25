@@ -10,12 +10,6 @@ import (
 
 const readBufferSize = 64 * 1024
 
-type readSeekCloser interface {
-	io.Reader
-	io.Seeker
-	io.Closer
-}
-
 const MaxUnparsedDiagnostics = 5
 
 type LineOutcome int
@@ -42,19 +36,13 @@ type FileHandler interface {
 }
 
 func ProcessJSONL(newTransaction NewImportTransaction, source Source, handler FileHandler, path string, offset int64) (ProcessResult, error) {
-	return processJSONL(newTransaction, source, handler, path, offset, func(path string) (readSeekCloser, error) {
-		return os.Open(path)
-	})
-}
-
-func processJSONL(newTransaction NewImportTransaction, source Source, handler FileHandler, path string, offset int64, openFile func(string) (readSeekCloser, error)) (ProcessResult, error) {
 	var result ProcessResult
 
 	if err := handler.Begin(path, offset); err != nil {
 		return result, err
 	}
 
-	f, err := openFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return result, err
 	}
@@ -74,7 +62,7 @@ func processJSONL(newTransaction NewImportTransaction, source Source, handler Fi
 
 	hasBody := offset > 0
 	var unparsedTailBytes int64
-	consumed, err := ForEachLine(f, -1, func(line []byte) error {
+	consumed, err := ForEachLine(f, func(line []byte) error {
 		lineResult, herr := handler.HandleLine(tx, line)
 		if herr != nil {
 			return herr
@@ -82,9 +70,6 @@ func processJSONL(newTransaction NewImportTransaction, source Source, handler Fi
 		switch lineResult.Outcome {
 		case LineWroteBody:
 			hasBody = true
-			if lineResult.Diagnostic != nil && len(result.UnparsedDiagnostics) < MaxUnparsedDiagnostics {
-				result.UnparsedDiagnostics = append(result.UnparsedDiagnostics, lineResult.Diagnostic)
-			}
 		case LineUnparsed:
 			if line[len(line)-1] != '\n' {
 				unparsedTailBytes = int64(len(line))
@@ -122,10 +107,10 @@ func processJSONL(newTransaction NewImportTransaction, source Source, handler Fi
 
 var ErrDrainRemainingLines = errors.New("drain remaining lines")
 
-func ForEachLine(r io.Reader, limit int64, fn func(line []byte) error) (int64, error) {
+func ForEachLine(r io.Reader, fn func(line []byte) error) (int64, error) {
 	reader := bufio.NewReaderSize(r, readBufferSize)
 	var consumed int64
-	for limit < 0 || consumed < limit {
+	for {
 		line, err := reader.ReadBytes('\n')
 		if len(line) > 0 {
 			consumed += int64(len(line))
@@ -147,5 +132,4 @@ func ForEachLine(r io.Reader, limit int64, fn func(line []byte) error) (int64, e
 			return consumed, err
 		}
 	}
-	return consumed, nil
 }

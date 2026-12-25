@@ -1,7 +1,6 @@
 package core
 
 import (
-	"fmt"
 	"sort"
 
 	"github.com/ryotapoi/somniloq/internal/ingest"
@@ -9,7 +8,6 @@ import (
 
 type SessionResolution struct {
 	Self              SessionRow
-	Parent            *SessionRow
 	Root              *SessionRow
 	GroupKey          string
 	RepresentativeREF string
@@ -37,12 +35,11 @@ func (d *Snapshot) NewSessionResolver() *SessionResolver {
 }
 
 func (r *SessionResolver) Resolve(ref string, descendants bool) (*SessionResolution, error) {
-	self, err := r.snapshot.lookupSessionREF(ref, sessionMetadataSelect)
+	self, err := r.snapshot.lookupSession(ref)
 	if err != nil || self == nil {
 		return nil, err
 	}
 	if self.Source.ParentRelation() == ingest.ParentUnsupported {
-		self.ParentREF, self.RootREF = "", ""
 		result := &SessionResolution{Self: *self, GroupKey: ref, RepresentativeREF: ref, Members: []SessionRow{*self}}
 		if descendants {
 			result.Descendants = []SessionRow{*self}
@@ -52,11 +49,7 @@ func (r *SessionResolver) Resolve(ref string, descendants bool) (*SessionResolut
 	namespace := sessionNamespace{inputID: self.InputID, source: self.Source}
 	g := r.namespaces[namespace]
 	if g == nil {
-		rows, err := r.snapshot.tx.Query(sessionMetadataSelect+` WHERE s.input_id=? AND s.source=? GROUP BY s.input_id,s.source,s.identity`, self.InputID, self.Source)
-		if err != nil {
-			return nil, fmt.Errorf("resolve sessions: %w", err)
-		}
-		sessions, err := scanSessionRows(rows, "resolve sessions")
+		sessions, err := r.snapshot.sessionsInNamespace(namespace)
 		if err != nil {
 			return nil, err
 		}
@@ -94,7 +87,6 @@ func buildSessionRelations(sessions []SessionRow) *sessionRelations {
 			g.groupKeys[id] = group
 		}
 		group := g.groupKeys[id]
-		s.ParentREF, s.RootREF = "", ""
 		if p, ok := g.byID[g.parents[id]]; ok {
 			s.ParentREF = p.REF
 		}
@@ -166,9 +158,6 @@ func (g *sessionRelations) cacheParentGroups() {
 func (g *sessionRelations) resolve(self SessionRow, descendants bool) *SessionResolution {
 	group := g.groupKeys[self.Identity]
 	result := &SessionResolution{Self: g.byID[self.Identity], GroupKey: IdentityREF(self.InputKey, self.Source, group), Members: g.groups[group], Diagnostics: g.diagnostics}
-	if p, ok := g.byID[g.parents[self.Identity]]; ok {
-		result.Parent = &p
-	}
 	if r, ok := g.byID[group]; ok {
 		result.Root = &r
 		result.RepresentativeREF = r.REF

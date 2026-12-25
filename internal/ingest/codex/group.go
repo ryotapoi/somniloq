@@ -117,7 +117,7 @@ func readImportOwner(path string) (string, error) {
 
 func importOwner(r io.Reader) (string, error) {
 	var id string
-	_, err := ingest.ForEachLine(r, -1, func(line []byte) error {
+	_, err := ingest.ForEachLine(r, func(line []byte) error {
 		rec, err := ParseRecord(line)
 		if err != nil || rec.Type != "session_meta" {
 			return nil

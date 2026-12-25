@@ -55,7 +55,7 @@ func TestAdapter_RejectsEmptySessionIDsAcrossRollouts(t *testing.T) {
 		if len(g.Reports) != 1 || g.Reports[0].Failures.Count != 1 {
 			t.Fatalf("payload %s: reports=%+v", payload, g.Reports)
 		}
-		if got, want := g.Reports[0].Failures.First.Error(), path+":2: session_meta payload.id is missing or empty"; got != want {
+		if got, want := g.Reports[0].Failures.Diagnostics.UnparsedDiagnostics[0].Error(), path+":2: session_meta payload.id is missing or empty"; got != want {
 			t.Errorf("diagnostic = %q, want %q", got, want)
 		}
 		if g.Session.SessionID != "" || len(g.Messages) != 0 {
@@ -116,10 +116,9 @@ func TestFileHandler_HandleLineReportsMalformedPayloads(t *testing.T) {
 			if message != nil || !malformed {
 				t.Errorf("HandleLine = (%+v, %t), want no message and malformed", message, malformed)
 			}
-			if failures.First == nil {
-				t.Error("first diagnostic = nil, want malformed payload diagnostic")
-			} else if !strings.HasPrefix(failures.First.Error(), h.path+":1:") {
-				t.Errorf("first diagnostic = %q, want path and physical line prefix", failures.First)
+			diagnostics := failures.Diagnostics.UnparsedDiagnostics
+			if len(diagnostics) != 1 || !strings.HasPrefix(diagnostics[0].Error(), h.path+":1:") {
+				t.Errorf("diagnostics = %v, want one with path and physical line prefix", diagnostics)
 			}
 		})
 	}

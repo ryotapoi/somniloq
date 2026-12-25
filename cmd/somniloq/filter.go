@@ -7,57 +7,46 @@ import (
 	"github.com/ryotapoi/somniloq/internal/core"
 )
 
-func buildSessionFilter(since, until string, boundary dayBoundary) (core.SessionFilter, error) {
-	return buildSessionFilterAt(time.Now().UTC(), since, until, boundary)
-}
-
-func buildSessionFilterAt(now time.Time, since, until string, boundary dayBoundary) (core.SessionFilter, error) {
+func buildSessionFilter(now time.Time, since, until string) (core.SessionFilter, error) {
 	var filter core.SessionFilter
+	var err error
 	if since != "" {
-		s, err := resolveTimeFlag(since, now, false, time.Local, boundary)
+		filter.Since, err = resolveTimeFlag(since, now, false, time.Local)
 		if err != nil {
 			return filter, err
 		}
-		filter.Since = s
 	}
 	if until != "" {
-		u, err := resolveTimeFlag(until, now, true, time.Local, boundary)
+		filter.Until, err = resolveTimeFlag(until, now, true, time.Local)
 		if err != nil {
 			return filter, err
-		}
-		filter.Until = u
-	}
-	if filter.Since != "" && filter.Until != "" {
-		sinceTime, err := time.Parse(time.RFC3339Nano, filter.Since)
-		if err != nil {
-			return filter, err
-		}
-		untilTime, err := time.Parse(time.RFC3339Nano, filter.Until)
-		if err != nil {
-			return filter, err
-		}
-		if !sinceTime.Before(untilTime) {
-			return filter, fmt.Errorf("--since must be before --until")
 		}
 	}
-	return filter, nil
+	return filter, checkFilterRange(filter)
 }
 
-func resolveTimeFlag(value string, now time.Time, isUntil bool, loc *time.Location, boundary dayBoundary) (string, error) {
+func checkFilterRange(filter core.SessionFilter) error {
+	if filter.Since == "" || filter.Until == "" {
+		return nil
+	}
+	since, _ := time.Parse(time.RFC3339Nano, filter.Since)
+	until, _ := time.Parse(time.RFC3339Nano, filter.Until)
+	if !since.Before(until) {
+		return fmt.Errorf("--since must be before --until")
+	}
+	return nil
+}
+
+func resolveTimeFlag(value string, now time.Time, isUntil bool, loc *time.Location) (string, error) {
 	t, dateOnly, err := core.ParseTimeRef(value, now, loc)
 	if err != nil {
 		return "", err
 	}
 	if dateOnly {
-		t, err = time.Parse("2006-01-02", value)
+		t, err = parseShowTime(value, isUntil, dayBoundary{}, loc)
 		if err != nil {
 			return "", err
 		}
-		dayOffset := 0
-		if isUntil {
-			dayOffset = 1
-		}
-		t = boundary.onDate(t, dayOffset, loc)
 	}
 	return formatFilterTime(value, t)
 }

@@ -123,17 +123,8 @@ func testCodexOwnerRolloutRecovery(t *testing.T, metadata, originalA, brokenA st
 	}
 	assertBody := func(want ...string) {
 		t.Helper()
-		db, err := core.OpenDB(cfg.DB)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer db.Close()
-		messages, err := readFixtureMessages(cfg.DB, importedInputID(t, db, core.SourceCodex, root), core.SourceCodex, "owner")
-		if err != nil {
-			t.Fatal(err)
-		}
 		var texts []string
-		for i, message := range messages {
+		for i, message := range readSavedMessages(t, cfg.DB, core.SourceCodex, root, "owner") {
 			texts = append(texts, message.Content)
 			if message.Number != i+1 {
 				t.Errorf("message %q number=%d, want %d", message.Content, message.Number, i+1)

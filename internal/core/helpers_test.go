@@ -34,7 +34,7 @@ func must(t *testing.T, err error) {
 
 func testDB(t *testing.T) *DB {
 	t.Helper()
-	db, err := OpenDB(":memory:")
+	db, err := OpenDB(filepath.Join(t.TempDir(), "history.db"))
 	if err != nil {
 		t.Fatalf("OpenDB failed: %v", err)
 	}

@@ -14,9 +14,7 @@ func TestSourceTraitsGolden(t *testing.T) {
 		fmt.Fprintf(&got, "%s cliName %s\n", source, source.CLIName())
 		fmt.Fprintf(&got, "%s maxIdentityParts %d\n", source, source.traits().maxIdentityParts)
 		fmt.Fprintf(&got, "%s parentRelation %s\n", source, source.ParentRelation())
-		fmt.Fprintf(&got, "%s allowsCyclicParents %t\n", source, source.AllowsCyclicParents())
 		fmt.Fprintf(&got, "%s countsSidechainBody %t\n", source, source.CountsSidechainBody())
-		fmt.Fprintf(&got, "%s hasImportTransactionExtension %t\n", source, source.HasImportTransactionExtension())
 	}
 	testutil.CheckGolden(t, "testdata/source-traits.golden", []byte(got.String()), *updateGolden)
 }

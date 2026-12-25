@@ -95,7 +95,7 @@ func (a Adapter) readNormalizedSnapshot(log LogFile, old *ingest.ImportState, re
 	results := map[toolCallKey][]string{}
 	var offset int64
 	lineNumber := 0
-	_, err = ingest.ForEachLine(bytes.NewReader(data), -1, func(line []byte) error {
+	_, err = ingest.ForEachLine(bytes.NewReader(data), func(line []byte) error {
 		lineNumber++
 		at := offset
 		offset += int64(len(line))

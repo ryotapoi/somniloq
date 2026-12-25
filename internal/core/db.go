@@ -57,8 +57,6 @@ const (
 	upgradeDatabase
 )
 
-func OpenDB(path string) (*DB, error) { return openDatabase(path, writeDatabase) }
-
 func OpenDBRead(path string) (*ReadDB, error) {
 	conn, err := openConnection(path, readDatabase)
 	if err != nil {
@@ -77,12 +75,11 @@ func openDatabase(path string, mode databaseMode) (*DB, error) {
 
 func openConnection(path string, mode databaseMode) (*sql.DB, error) {
 	readOnly := mode == readDatabase
-	dsn := path
 	if readOnly {
 		if _, err := os.Stat(path); err != nil {
 			return nil, err
 		}
-	} else if path != ":memory:" && path != "" {
+	} else {
 		file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil && !os.IsExist(err) {
 			return nil, err
@@ -94,23 +91,19 @@ func openConnection(path string, mode databaseMode) (*sql.DB, error) {
 		}
 	}
 	query := url.Values{"_pragma": {"foreign_keys(1)", "busy_timeout(5000)"}}
-	if path != ":memory:" && path != "" {
-		absolute := path
-		if !filepath.IsAbs(path) {
-			cwd, err := os.Getwd()
-			if err != nil {
-				return nil, err
-			}
-			absolute = cwd + string(filepath.Separator) + path
-		}
-		if readOnly {
-			query.Set("mode", "ro")
-		}
-		dsn = (&url.URL{Scheme: "file", Path: absolute, RawQuery: query.Encode()}).String()
-	} else {
-		dsn += "?" + query.Encode()
+	if readOnly {
+		query.Set("mode", "ro")
 	}
-	db, err := sql.Open("sqlite", dsn)
+	absolute := path
+	if !filepath.IsAbs(path) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return nil, err
+		}
+		absolute = cwd + string(filepath.Separator) + path
+	}
+	dsn := url.URL{Scheme: "file", Path: absolute, RawQuery: query.Encode()}
+	db, err := sql.Open("sqlite", dsn.String())
 	if err != nil {
 		return nil, err
 	}

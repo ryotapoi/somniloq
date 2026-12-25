@@ -8,7 +8,6 @@ import (
 
 type SnapshotFailures struct {
 	Count       int
-	First       error
 	Diagnostics ProcessResult
 	start       int64
 }
@@ -29,18 +28,11 @@ func NewSnapshotFailures(data []byte, old *ImportState) SnapshotFailures {
 
 func (f *SnapshotFailures) Add(offset int64, diagnostic func() error) {
 	f.Count++
-	report := offset >= f.start
-	if report {
-		f.Diagnostics.UnparsedLines++
+	if offset < f.start {
+		return
 	}
-	var err error
-	if f.First == nil || (report && len(f.Diagnostics.UnparsedDiagnostics) < MaxUnparsedDiagnostics) {
-		err = diagnostic()
-	}
-	if f.First == nil {
-		f.First = err
-	}
-	if report && len(f.Diagnostics.UnparsedDiagnostics) < MaxUnparsedDiagnostics {
-		f.Diagnostics.UnparsedDiagnostics = append(f.Diagnostics.UnparsedDiagnostics, err)
+	f.Diagnostics.UnparsedLines++
+	if len(f.Diagnostics.UnparsedDiagnostics) < MaxUnparsedDiagnostics {
+		f.Diagnostics.UnparsedDiagnostics = append(f.Diagnostics.UnparsedDiagnostics, diagnostic())
 	}
 }

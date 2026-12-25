@@ -1167,19 +1167,19 @@ func TestLoadedAliasProjectAggregation(t *testing.T) {
 		name    string
 		aliases string
 		rows    []core.ProjectRow
-		want    []projectDisplayRow
+		want    []projectJSON
 	}{
 		{
 			name:    "same group overlap",
 			aliases: "app = ['/Users/test/app', 'app', '/archive/old']\n",
 			rows:    []core.ProjectRow{{RepoPath: "/Users/test/app", SessionCount: 2}, {RepoPath: "/other/app", SessionCount: 3}, {RepoPath: "/archive/old", SessionCount: 4}},
-			want:    []projectDisplayRow{{Project: "app", SessionCount: 9}},
+			want:    []projectJSON{{Project: "app", SessionCount: 9}},
 		},
 		{
 			name:    "distinct full paths sharing basename",
 			aliases: "'/Users/test/app' = []\nother = ['/other/app']\n",
 			rows:    []core.ProjectRow{{RepoPath: "/Users/test/app", SessionCount: 2}, {RepoPath: "/other/app", SessionCount: 3}, {RepoPath: "/unaliased/app", SessionCount: 4}},
-			want:    []projectDisplayRow{{Project: "/Users/test/app", SessionCount: 2}, {Project: "other", SessionCount: 3}, {Project: "/unaliased/app", SessionCount: 4}},
+			want:    []projectJSON{{Project: "/Users/test/app", SessionCount: 2}, {Project: "other", SessionCount: 3}, {Project: "/unaliased/app", SessionCount: 4}},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

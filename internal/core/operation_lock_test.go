@@ -176,16 +176,16 @@ func TestClaudeOperationLockPreservesLaterSiblingConflict(t *testing.T) {
 				r := requireResolution(t, db, rootREF)
 				c := requireResolution(t, db, childREF)
 				g := requireResolution(t, db, grandREF)
-				if c.Self.RootREF != rootREF || c.GroupKey != r.GroupKey || c.Root == nil || c.Root.REF != rootREF || g.Parent == nil || g.Parent.REF != childREF || !reflect.DeepEqual(refs(c.Descendants), []string{childREF, grandREF}) {
+				if c.Self.RootREF != rootREF || c.GroupKey != r.GroupKey || c.Root == nil || c.Root.REF != rootREF || g.Self.ParentREF != childREF || !reflect.DeepEqual(refs(c.Descendants), []string{childREF, grandREF}) {
 					t.Fatalf("group or grandchild changed: child=%+v grandchild=%+v", c, g)
 				}
 				want := []string{rootREF, childREF, grandREF}
 				if conflicted {
 					want = []string{rootREF}
-					if c.Self.ParentREF != "" || c.Parent != nil || len(r.Members) != 4 {
+					if c.Self.ParentREF != "" || len(r.Members) != 4 {
 						t.Fatalf("conflict restored parent or lost grouping: %+v", c)
 					}
-				} else if c.Self.ParentREF != rootREF || c.Parent == nil || c.Parent.REF != rootREF {
+				} else if c.Self.ParentREF != rootREF {
 					t.Fatalf("initial parent: %+v", c)
 				}
 				if !reflect.DeepEqual(refs(r.Descendants), want) {

@@ -42,7 +42,7 @@ func readRollout(path string, prefixSize int64, old *ingest.ImportState) (rollou
 			prefixMatches = hex.EncodeToString(digest.Sum(nil)) == old.ContentHash
 		}
 	}
-	size, err := ingest.ForEachLine(reader, -1, func(line []byte) error {
+	size, err := ingest.ForEachLine(reader, func(line []byte) error {
 		raw := line
 		if old != nil {
 			prefixBytes := old.FileSize - offset
@@ -88,15 +88,12 @@ func readRollout(path string, prefixSize int64, old *ingest.ImportState) (rollou
 	}
 	failures := afterCursor
 	failures.Count += beforeCursor.Count
-	if beforeCursor.Count > 0 {
-		failures.First = beforeCursor.First
-		if !prefixMatches {
-			failures.Diagnostics.UnparsedLines = failures.Count
-			historical := beforeCursor.Diagnostics.UnparsedDiagnostics
-			recent := afterCursor.Diagnostics.UnparsedDiagnostics
-			remaining := ingest.MaxUnparsedDiagnostics - len(historical)
-			failures.Diagnostics.UnparsedDiagnostics = append(historical, recent[:min(remaining, len(recent))]...)
-		}
+	if beforeCursor.Count > 0 && !prefixMatches {
+		failures.Diagnostics.UnparsedLines = failures.Count
+		historical := beforeCursor.Diagnostics.UnparsedDiagnostics
+		recent := afterCursor.Diagnostics.UnparsedDiagnostics
+		remaining := ingest.MaxUnparsedDiagnostics - len(historical)
+		failures.Diagnostics.UnparsedDiagnostics = append(historical, recent[:min(remaining, len(recent))]...)
 	}
 	return snapshot, FileReport{Path: path, Failures: failures, AwaitingTail: awaitingTail}, version, nil
 }

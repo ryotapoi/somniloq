@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -75,9 +76,9 @@ func newSearchFlagSet() (*flag.FlagSet, searchFlags) {
 	f.patterns = new([]string)
 	f.inputs = new([]string)
 	f.sources = new([]string)
-	fs.Func("e", "append a regexp pattern", func(v string) error { *f.patterns = append(*f.patterns, v); return nil })
-	fs.Func("input", "candidate input root (repeatable)", func(v string) error { *f.inputs = append(*f.inputs, v); return nil })
-	fs.Func("source", "candidate source: "+strings.Join(sourceCLINames(), ", ")+" (repeatable)", func(v string) error { *f.sources = append(*f.sources, v); return nil })
+	appendingFlag(fs, f.patterns, "e", "append a regexp pattern")
+	appendingFlag(fs, f.inputs, "input", "candidate input root (repeatable)")
+	appendingFlag(fs, f.sources, "source", "candidate source: "+strings.Join(sourceCLINames(), ", ")+" (repeatable)")
 	return fs, f
 }
 func searchCandidateFilter(f searchFlags, cfg config) (core.SearchCandidates, error) {
@@ -109,6 +110,45 @@ func searchCandidateFilter(f searchFlags, cfg config) (core.SearchCandidates, er
 	return c, nil
 }
 
+type searchRequest struct {
+	matcher    *core.PatternMatcher
+	filter     core.SessionFilter
+	mode       core.SearchTimeMode
+	candidates core.SearchCandidates
+	limit      *int
+}
+
+func newSearchRequest(fs *flag.FlagSet, f searchFlags, cfg config, detail bool) (searchRequest, error) {
+	var request searchRequest
+	var err error
+	patterns := slices.Concat(fs.Args(), *f.patterns)
+	if detail || len(patterns) > 0 {
+		request.matcher, err = core.CompilePatterns(patterns, *f.fixed)
+		if err != nil {
+			return request, err
+		}
+	}
+	if *f.limit < 0 || *f.offset < 0 {
+		return request, fmt.Errorf("limit and offset must be at least 0")
+	}
+	if flagWasProvided(fs, "limit") {
+		request.limit = f.limit
+	}
+	if err = validateFormat(*f.format, "tsv", "json"); err != nil {
+		return request, err
+	}
+	boundary, err := resolveDayBoundary(*f.dayBoundary, cfg)
+	if err != nil {
+		return request, err
+	}
+	request.filter, request.mode, err = buildSearchFilter(fs, f, boundary, detail)
+	if err != nil {
+		return request, err
+	}
+	request.candidates, err = searchCandidateFilter(f, cfg)
+	return request, err
+}
+
 type searchGroupJSON = page[core.SearchGroup]
 
 func searchCmd(args []string, openDB func() (*core.ReadDB, error), cfg config, out, errOut io.Writer) (int, error) {
@@ -125,33 +165,7 @@ func searchCmd(args []string, openDB func() (*core.ReadDB, error), cfg config, o
 	if flagWasProvided(fs, "session") {
 		return searchDetailCmd(fs, f, openDB, cfg, out, errOut)
 	}
-	patterns := append([]string(nil), *f.patterns...)
-	if fs.NArg() > 0 {
-		patterns = append([]string{fs.Arg(0)}, patterns...)
-	}
-	var matcher *core.PatternMatcher
-	var err error
-	if len(patterns) > 0 {
-		matcher, err = core.CompilePatterns(patterns, *f.fixed)
-		if err != nil {
-			return 2, err
-		}
-	}
-	if *f.limit < 0 || *f.offset < 0 {
-		return 2, fmt.Errorf("limit and offset must be at least 0")
-	}
-	if err = validateFormat(*f.format, "tsv", "json"); err != nil {
-		return 2, err
-	}
-	boundary, err := resolveDayBoundary(*f.dayBoundary, cfg)
-	if err != nil {
-		return 2, err
-	}
-	filter, mode, err := buildSearchFilter(fs, f, boundary, false)
-	if err != nil {
-		return 2, err
-	}
-	candidates, err := searchCandidateFilter(f, cfg)
+	request, err := newSearchRequest(fs, f, cfg, false)
 	if err != nil {
 		return 2, err
 	}
@@ -163,17 +177,13 @@ func searchCmd(args []string, openDB func() (*core.ReadDB, error), cfg config, o
 	var items []core.SearchGroup
 	err = db.ReadSnapshot(func(snapshot *core.Snapshot) error {
 		var e error
-		items, e = snapshot.SearchGroups(candidates, filter, matcher, *f.all, mode)
+		items, e = snapshot.SearchGroups(request.candidates, request.filter, request.matcher, *f.all, request.mode)
 		return e
 	})
 	if err != nil {
 		return 1, err
 	}
-	var limit *int
-	if flagWasProvided(fs, "limit") {
-		limit = f.limit
-	}
-	page := paginate(items, limit, *f.offset)
+	page := paginate(items, request.limit, *f.offset)
 	if *f.format == "json" {
 		err = writeJSON(out, page)
 	} else {
@@ -228,12 +238,5 @@ func buildSearchFilter(fs *flag.FlagSet, f searchFlags, boundary dayBoundary, de
 			return filter, mode, err
 		}
 	}
-	if filter.Since != "" && filter.Until != "" {
-		lower, _ := time.Parse(time.RFC3339Nano, filter.Since)
-		upper, _ := time.Parse(time.RFC3339Nano, filter.Until)
-		if !lower.Before(upper) {
-			return filter, mode, fmt.Errorf("--since must be before --until")
-		}
-	}
-	return filter, mode, nil
+	return filter, mode, checkFilterRange(filter)
 }

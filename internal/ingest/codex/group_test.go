@@ -106,8 +106,7 @@ func TestAppendDuringRolloutReadKeepsCursorAndBodyTogether(t *testing.T) {
 			}
 		}
 		failures := group.Reports[0].Failures
-		first, ok := failures.First.(*ParseFailure)
-		if failures.Count != 6+diagnostics || !ok || first.Line != 2 ||
+		if failures.Count != 6+diagnostics ||
 			failures.Diagnostics.UnparsedLines != diagnostics || len(failures.Diagnostics.UnparsedDiagnostics) != diagnostics {
 			t.Fatalf("failures=%+v want %d new diagnostics", failures, diagnostics)
 		}

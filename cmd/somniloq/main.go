@@ -151,10 +151,6 @@ func extractCommandConfig(command string, args []string, value *string) ([]strin
 
 func isHelpRequest(command string, args []string) bool {
 	fs := configCommandFlagSet(command)
-	if fs == nil {
-		return false
-	}
-
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if arg == "--" {
@@ -253,13 +249,7 @@ var configSubcommands = map[string]func([]string, io.Writer, io.Writer) (int, er
 }
 
 func configCommandFlagSet(command string) *flag.FlagSet {
-	if entry, ok := configuredCommands[command]; ok {
-		if entry.flags != nil {
-			return entry.flags()
-		}
-		return flag.NewFlagSet(command, flag.ContinueOnError)
-	}
-	return nil
+	return configuredCommands[command].flags()
 }
 
 func flagConsumesValue(f *flag.Flag) bool {

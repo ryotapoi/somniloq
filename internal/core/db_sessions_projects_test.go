@@ -1,11 +1,10 @@
 package core
 
 import (
-	"fmt"
 	"testing"
 )
 
-func TestListSessionsAndProjectsOrderByInstant(t *testing.T) {
+func TestListProjectsOrderByInstant(t *testing.T) {
 	db := testDB(t)
 	for _, session := range []SessionMeta{
 		{Source: SourceClaudeCode, SessionID: "repo-a-early-utc-offset", RepoPath: "/instant/RepoA", StartedAt: "2026-03-28T10:00:00+02:00"},
@@ -15,20 +14,6 @@ func TestListSessionsAndProjectsOrderByInstant(t *testing.T) {
 		{Source: SourceClaudeCode, SessionID: "repo-d", RepoPath: "/instant/RepoD", StartedAt: "2026-03-28T09:30:00Z"},
 	} {
 		must(t, db.UpsertSession(testInput(t, db, session.Source), session, "2026-03-28T15:00:00Z"))
-	}
-
-	sessions, err := db.ListSessions(SessionFilter{})
-	if err != nil {
-		t.Fatalf("ListSessions: %v", err)
-	}
-	wantSessions := []string{"repo-d", "repo-a-latest-utc-offset", "repo-b", "repo-c-fractional-second", "repo-a-early-utc-offset"}
-	if len(sessions) != len(wantSessions) {
-		t.Fatalf("ListSessions rows = %d, want %d", len(sessions), len(wantSessions))
-	}
-	for i, id := range wantSessions {
-		if sessions[i].SessionID != id {
-			t.Errorf("ListSessions[%d].SessionID = %q, want %q", i, sessions[i].SessionID, id)
-		}
 	}
 
 	projects, err := db.ListProjects(SessionFilter{})
@@ -49,28 +34,6 @@ func TestListSessionsAndProjectsOrderByInstant(t *testing.T) {
 	}
 }
 
-func TestListSessions_TimeFilterExcludesUnknownTimestamp(t *testing.T) {
-	db := testDB(t)
-	must(t, db.UpsertSession(testInput(t, db, SourceClaudeCode), SessionMeta{Source: SourceClaudeCode, SessionID: "known", StartedAt: "2026-03-28T10:00:00Z"}, "2026-03-28T15:00:00Z"))
-	must(t, db.UpsertSession(testInput(t, db, SourceCursorAgent), SessionMeta{Source: SourceCursorAgent, SessionID: "unknown"}, "2026-03-28T15:00:00Z"))
-
-	rows, err := db.ListSessions(SessionFilter{})
-	if err != nil {
-		t.Fatalf("ListSessions without filter: %v", err)
-	}
-	if len(rows) != 2 {
-		t.Fatalf("unfiltered rows = %d, want 2", len(rows))
-	}
-
-	rows, err = db.ListSessions(SessionFilter{Until: "2026-03-29T00:00:00.000Z"})
-	if err != nil {
-		t.Fatalf("ListSessions with until filter: %v", err)
-	}
-	if len(rows) != 1 || rows[0].SessionID != "known" {
-		t.Fatalf("filtered rows = %+v, want only known timestamp", rows)
-	}
-}
-
 func TestTimeFilters_CompareVariableFractionalSecondsAsInstants(t *testing.T) {
 	db := testDB(t)
 	must(t, db.UpsertSession(testInput(t, db, SourceClaudeCode), SessionMeta{Source: SourceClaudeCode, SessionID: "fractional", RepoPath: "/project/fractional", StartedAt: "2026-03-28T14:10:45.123Z"}, "2026-03-28T15:00:00Z"))
@@ -86,14 +49,6 @@ func TestTimeFilters_CompareVariableFractionalSecondsAsInstants(t *testing.T) {
 		{"until equal excludes", SessionFilter{Until: "2026-03-28T14:10:45.123Z"}, 0},
 	} {
 		t.Run(filter.name, func(t *testing.T) {
-			rows, err := db.ListSessions(filter.filter)
-			if err != nil {
-				t.Fatalf("ListSessions: %v", err)
-			}
-			if len(rows) != filter.want {
-				t.Fatalf("ListSessions rows = %d, want %d", len(rows), filter.want)
-			}
-
 			projects, err := db.ListProjects(filter.filter)
 			if err != nil {
 				t.Fatalf("ListProjects: %v", err)
@@ -103,266 +58,6 @@ func TestTimeFilters_CompareVariableFractionalSecondsAsInstants(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestListSessions_ProjectFilterExcludesUnknownRepoPath(t *testing.T) {
-	db := testDB(t)
-	must(t, db.UpsertSession(testInput(t, db, SourceClaudeCode), SessionMeta{Source: SourceClaudeCode, SessionID: "known", RepoPath: "/Users/test/project", StartedAt: "2026-03-28T10:00:00Z"}, "2026-03-28T15:00:00Z"))
-	must(t, db.UpsertSession(testInput(t, db, SourceCursorAgent), SessionMeta{Source: SourceCursorAgent, SessionID: "unknown", StartedAt: "2026-03-28T10:00:00Z"}, "2026-03-28T15:00:00Z"))
-
-	rows, err := db.ListSessions(SessionFilter{Projects: []string{"project"}})
-	if err != nil {
-		t.Fatalf("ListSessions: %v", err)
-	}
-	if len(rows) != 1 || rows[0].SessionID != "known" {
-		t.Fatalf("project filter rows = %+v, want only known repo path", rows)
-	}
-}
-
-func TestListSessions_ProjectFilter_LiteralMetacharacters(t *testing.T) {
-	db := testDB(t)
-	for _, session := range []SessionMeta{
-		{Source: SourceClaudeCode, SessionID: "percent", RepoPath: "/Users/test/rate_100%", StartedAt: "2026-03-28T10:00:00Z"},
-		{Source: SourceClaudeCode, SessionID: "escape", RepoPath: `/Users/test/path\segment`, StartedAt: "2026-03-28T10:01:00Z"},
-		{Source: SourceClaudeCode, SessionID: "combined", RepoPath: `/Users/test/mix%_\`, StartedAt: "2026-03-28T10:02:00Z"},
-		{Source: SourceClaudeCode, SessionID: "false", RepoPath: "/Users/test/rateX100anything", StartedAt: "2026-03-28T10:03:00Z"},
-		{Source: SourceClaudeCode, SessionID: "underscore", RepoPath: "/Users/test/rateX100%", StartedAt: "2026-03-28T10:04:00Z"},
-	} {
-		must(t, db.UpsertSession(testInput(t, db, session.Source), session, "2026-03-28T15:00:00Z"))
-	}
-	for _, tt := range []struct {
-		project string
-		want    string
-	}{
-		{"rate_100%", "percent"},
-		{`path\segment`, "escape"},
-		{`mix%_\`, "combined"},
-	} {
-		t.Run(tt.project, func(t *testing.T) {
-			rows, err := db.ListSessions(SessionFilter{Projects: []string{tt.project}})
-			if err != nil {
-				t.Fatalf("ListSessions: %v", err)
-			}
-			if len(rows) != 1 || rows[0].SessionID != tt.want {
-				t.Fatalf("ListSessions(%q) = %+v, want only %q", tt.project, rows, tt.want)
-			}
-		})
-	}
-}
-
-func TestListSessions_ProjectFilter_SlashSpan(t *testing.T) {
-	db := testDB(t)
-
-	must(t, db.UpsertSession(testInput(t, db, SourceClaudeCode), SessionMeta{
-		Source:    SourceClaudeCode,
-		SessionID: "s1",
-		RepoPath:  "/Users/ryota/Sources/ryotapoi/somniloq",
-		StartedAt: "2026-03-28T10:00:00Z",
-	}, "2026-03-28T15:00:00Z"))
-
-	rows, err := db.ListSessions(SessionFilter{Projects: []string{"Sources/ryot"}})
-	if err != nil {
-		t.Fatalf("ListSessions failed: %v", err)
-	}
-	if len(rows) != 1 {
-		t.Fatalf("expected 1 row matching slash-span, got %d", len(rows))
-	}
-	if rows[0].SessionID != "s1" {
-		t.Errorf("expected s1, got %s", rows[0].SessionID)
-	}
-}
-
-func TestListSessions_MultipleProjectsMatchAny(t *testing.T) {
-	db := testDB(t)
-
-	for i, repoPath := range []string{"/Users/test/somniloq", "/Users/test/Brimday", "/Users/test/other"} {
-		must(t, db.UpsertSession(testInput(t, db, SourceClaudeCode), SessionMeta{
-			Source:    SourceClaudeCode,
-			SessionID: fmt.Sprintf("s%d", i+1),
-			RepoPath:  repoPath,
-			StartedAt: "2026-03-28T10:00:00Z",
-		}, "2026-03-28T15:00:00Z"))
-	}
-
-	rows, err := db.ListSessions(SessionFilter{Projects: []string{"somniloq", "Brimday"}})
-	if err != nil {
-		t.Fatalf("ListSessions failed: %v", err)
-	}
-	if len(rows) != 2 {
-		t.Fatalf("expected 2 rows (either project matches), got %d", len(rows))
-	}
-	for _, r := range rows {
-		if r.SessionID == "s3" {
-			t.Errorf("s3 (other) must not match")
-		}
-	}
-}
-
-func TestListSessions_CombinedFilter(t *testing.T) {
-	db := testDB(t)
-
-	must(t, db.UpsertSession(testInput(t, db, SourceClaudeCode), SessionMeta{Source: SourceClaudeCode, SessionID: "old-brim", RepoPath: "/Users/test/Brimday", StartedAt: "2026-03-27T10:00:00Z"}, "2026-03-28T15:00:00Z"))
-	must(t, db.UpsertSession(testInput(t, db, SourceClaudeCode), SessionMeta{Source: SourceClaudeCode, SessionID: "new-brim", RepoPath: "/Users/test/Brimday", StartedAt: "2026-03-28T14:00:00Z"}, "2026-03-28T15:00:00Z"))
-	must(t, db.UpsertSession(testInput(t, db, SourceClaudeCode), SessionMeta{Source: SourceClaudeCode, SessionID: "new-somniloq", RepoPath: "/Users/test/somniloq", StartedAt: "2026-03-28T14:00:00Z"}, "2026-03-28T15:00:00Z"))
-
-	rows, err := db.ListSessions(SessionFilter{Since: "2026-03-28T00:00:00Z", Projects: []string{"Brimday"}})
-	if err != nil {
-		t.Fatalf("ListSessions failed: %v", err)
-	}
-	if len(rows) != 1 {
-		t.Fatalf("expected 1 row, got %d", len(rows))
-	}
-	if rows[0].SessionID != "new-brim" {
-		t.Errorf("expected new-brim, got %s", rows[0].SessionID)
-	}
-}
-
-func TestListSessions_SinceAndUntilFilter(t *testing.T) {
-	db := testDB(t)
-
-	must(t, db.UpsertSession(testInput(t, db, SourceClaudeCode), SessionMeta{Source: SourceClaudeCode, SessionID: "s1", StartedAt: "2026-03-28T10:00:00Z"}, "2026-03-28T15:00:00Z"))
-	must(t, db.UpsertSession(testInput(t, db, SourceClaudeCode), SessionMeta{Source: SourceClaudeCode, SessionID: "s2", StartedAt: "2026-03-28T12:00:00Z"}, "2026-03-28T15:00:00Z"))
-	must(t, db.UpsertSession(testInput(t, db, SourceClaudeCode), SessionMeta{Source: SourceClaudeCode, SessionID: "s3", StartedAt: "2026-03-28T14:00:00Z"}, "2026-03-28T15:00:00Z"))
-
-	rows, err := db.ListSessions(SessionFilter{Since: "2026-03-28T11:00:00.000Z", Until: "2026-03-28T13:00:00.000Z"})
-	if err != nil {
-		t.Fatalf("ListSessions failed: %v", err)
-	}
-	if len(rows) != 1 {
-		t.Fatalf("expected 1 row, got %d", len(rows))
-	}
-	if rows[0].SessionID != "s2" {
-		t.Errorf("expected 's2', got %s", rows[0].SessionID)
-	}
-}
-
-func TestListSessions_BodySizeCountsBytesIncludingOwnerSidechain(t *testing.T) {
-	db := testDB(t)
-
-	must(t, db.UpsertSession(testInput(t, db, SourceClaudeCode), SessionMeta{Source: SourceClaudeCode, SessionID: "s1", StartedAt: "2026-03-28T10:00:00Z"}, "2026-03-28T15:00:00Z"))
-	must(t, db.InsertMessage(testInput(t, db, SourceClaudeCode), NormalizedMessage{Source: SourceClaudeCode, UUID: "m1", SessionID: "s1", Role: "user", Content: "héllo", Timestamp: "2026-03-28T10:00:00Z"}))
-	must(t, db.InsertMessage(testInput(t, db, SourceClaudeCode), NormalizedMessage{Source: SourceClaudeCode, UUID: "m2", SessionID: "s1", Role: "assistant", Content: "abcd", Timestamp: "2026-03-28T10:01:00Z"}))
-	must(t, db.InsertMessage(testInput(t, db, SourceClaudeCode), NormalizedMessage{Source: SourceClaudeCode, UUID: "m3", SessionID: "s1", Role: "assistant", Content: "sidechain", Timestamp: "2026-03-28T10:02:00Z", IsSidechain: true}))
-
-	rows, err := db.ListSessions(SessionFilter{})
-	if err != nil {
-		t.Fatalf("ListSessions failed: %v", err)
-	}
-	if len(rows) != 1 {
-		t.Fatalf("expected 1 row, got %d", len(rows))
-	}
-	if rows[0].BodySize != 19 {
-		t.Errorf("BodySize: got %d, want 19 (6 + 4 + 9 bytes)", rows[0].BodySize)
-	}
-	if rows[0].MessageCount != 3 {
-		t.Errorf("MessageCount: got %d, want 3 (sidechain still counted)", rows[0].MessageCount)
-	}
-}
-
-func TestListSessions_ExcludesCursorAgentSidechainFromBodyAggregates(t *testing.T) {
-	db := testDB(t)
-	inputID := testInput(t, db, SourceCursorAgent)
-	must(t, db.UpsertSession(inputID, SessionMeta{Source: SourceCursorAgent, SessionID: "s1"}, "2026-03-28T15:00:00Z"))
-	must(t, db.InsertMessage(inputID, NormalizedMessage{Source: SourceCursorAgent, UUID: "m1", SessionID: "s1", Role: "user", Content: "hello"}))
-	must(t, db.InsertMessage(inputID, NormalizedMessage{Source: SourceCursorAgent, UUID: "m2", SessionID: "s1", Role: "assistant", Content: "sidechain", IsSidechain: true}))
-
-	rows, err := db.ListSessions(SessionFilter{})
-	must(t, err)
-	if len(rows) != 1 {
-		t.Fatalf("ListSessions returned %d rows, want 1", len(rows))
-	}
-	if rows[0].MessageCount != 1 || rows[0].BodySize != len("hello") {
-		t.Errorf("MessageCount = %d, BodySize = %d, want 1 and %d", rows[0].MessageCount, rows[0].BodySize, len("hello"))
-	}
-}
-
-func TestGetSession_NotFound(t *testing.T) {
-	db := testDB(t)
-
-	got, err := db.GetSession(testInput(t, db, SourceClaudeCode), SourceClaudeCode, "nonexistent")
-	if err != nil {
-		t.Fatalf("GetSession failed: %v", err)
-	}
-	if got != nil {
-		t.Errorf("expected nil, got %+v", got)
-	}
-}
-
-func TestSessionRowQueryPaths_ReturnAllFields(t *testing.T) {
-	db := testDB(t)
-
-	want := SessionRow{
-		Identity:     rootIdentity("s1"),
-		Source:       SourceClaudeCode,
-		SessionID:    "s1",
-		CWD:          "/Users/test/project/worktree",
-		RepoPath:     "/Users/test/project",
-		StartedAt:    "2026-03-28T10:00:00Z",
-		EndedAt:      "2026-03-28T10:30:00Z",
-		CustomTitle:  "session title",
-		MessageCount: 1,
-		BodySize:     7,
-	}
-	must(t, db.UpsertSession(testInput(t, db, want.Source), SessionMeta{
-		Source:    want.Source,
-		SessionID: want.SessionID,
-		CWD:       want.CWD,
-		RepoPath:  want.RepoPath,
-		StartedAt: want.StartedAt,
-		EndedAt:   want.EndedAt,
-	}, "2026-03-28T15:00:00Z"))
-	if _, err := db.db.Exec(`UPDATE sessions SET custom_title = ? WHERE input_id = ? AND identity = ?`,
-		want.CustomTitle, testInput(t, db, want.Source), want.Identity); err != nil {
-		t.Fatalf("set fixture title: %v", err)
-	}
-	must(t, db.InsertMessage(testInput(t, db, want.Source), NormalizedMessage{
-		Source:    want.Source,
-		UUID:      "m1",
-		SessionID: want.SessionID,
-		Role:      "user",
-		Content:   "visible",
-		Timestamp: want.StartedAt,
-	}))
-
-	want.InputID = testInput(t, db, want.Source)
-	want.InputKey = InputKey(want.Source, "/test-input/"+string(want.Source))
-	want.REF = RootREF(want.InputKey, want.Source, want.SessionID)
-	rows, err := db.ListSessions(SessionFilter{})
-	if err != nil {
-		t.Fatalf("ListSessions failed: %v", err)
-	}
-	if len(rows) != 1 || rows[0] != want {
-		t.Fatalf("ListSessions result: got %+v, want %+v", rows, want)
-	}
-
-	got, err := db.GetSession(testInput(t, db, want.Source), want.Source, want.SessionID)
-	if err != nil {
-		t.Fatalf("GetSession failed: %v", err)
-	}
-	if got == nil || *got != want {
-		t.Fatalf("GetSession result: got %+v, want %+v", got, want)
-	}
-
-	t.Run("null fields and no messages", func(t *testing.T) {
-		const sessionID = "null-fields"
-		if _, err := db.db.Exec(`INSERT INTO sessions (input_id, identity, source, session_id, imported_at) VALUES (?, ?, ?, ?, ?)`,
-			testInput(t, db, SourceClaudeCode), rootIdentity(sessionID), string(SourceClaudeCode), sessionID, "2026-03-28T15:00:00Z"); err != nil {
-			t.Fatalf("insert null-field session: %v", err)
-		}
-		wantNull := SessionRow{Identity: rootIdentity("null-fields"), InputID: want.InputID, InputKey: want.InputKey, REF: RootREF(want.InputKey, SourceClaudeCode, sessionID), Source: SourceClaudeCode, SessionID: sessionID}
-
-		listed, err := db.ListSessions(SessionFilter{})
-		if err != nil {
-			t.Fatalf("ListSessions: %v", err)
-		}
-		if len(listed) != 2 || listed[1] != wantNull {
-			t.Fatalf("ListSessions null row = %+v, want %+v", listed, wantNull)
-		}
-		got, err := db.GetSession(testInput(t, db, SourceClaudeCode), SourceClaudeCode, sessionID)
-		if err != nil || got == nil || *got != wantNull {
-			t.Fatalf("GetSession null row = %+v, err = %v, want %+v", got, err, wantNull)
-		}
-	})
 }
 
 func TestListProjects_SinceAndUntilFilter(t *testing.T) {
@@ -434,14 +129,13 @@ func TestListProjects_NullStartedAt(t *testing.T) {
 		t.Errorf("second row: got %s, want /Users/test/titleonly", rows[1].RepoPath)
 	}
 
-	rows, err = db.ListProjects(SessionFilter{Since: "2026-03-28T00:00:00.000Z"})
-	if err != nil {
-		t.Fatalf("ListProjects with Since failed: %v", err)
-	}
-	if len(rows) != 1 {
-		t.Fatalf("expected 1 row with Since filter, got %d", len(rows))
-	}
-	if rows[0].RepoPath != "/Users/test/normal" {
-		t.Errorf("expected /Users/test/normal, got %s", rows[0].RepoPath)
+	for _, filter := range []SessionFilter{{Since: "2026-03-28T00:00:00.000Z"}, {Until: "2026-03-29T00:00:00.000Z"}} {
+		rows, err = db.ListProjects(filter)
+		if err != nil {
+			t.Fatalf("ListProjects(%+v): %v", filter, err)
+		}
+		if len(rows) != 1 || rows[0].RepoPath != "/Users/test/normal" {
+			t.Errorf("ListProjects(%+v) = %+v, want only the project with a known start", filter, rows)
+		}
 	}
 }

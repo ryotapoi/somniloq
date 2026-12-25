@@ -69,7 +69,7 @@ func TestCodexFullPreservesInputWhenIndexedOwnerDisappears(t *testing.T) {
 				id, err := db.EnsureInput(Input{Source: SourceCodex, Root: root})
 				must(t, err)
 				oldMessages := map[string][]MessageRow{}
-				oldSessions := map[string]*SessionRow{}
+				oldSessions := map[string]*savedSession{}
 				for _, owner := range []string{"child", "root"} {
 					oldMessages[owner], err = db.GetMessages(id, SourceCodex, owner)
 					must(t, err)

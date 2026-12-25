@@ -84,7 +84,7 @@ func importCodexGroups(writer importWriter, inputID int64, root string, adapter 
 			result.FilesFailed += len(paths)
 			continue
 		}
-		if codexReplacementParseFailure(loaded, expected) != nil {
+		if codexReplacementLosesSavedRollout(loaded, expected) {
 			result.Errors = append(result.Errors, fmt.Errorf("%s: cannot replace owner with an unparsed rollout", index.ID()))
 			result.FilesFailed += len(paths)
 			for _, g := range loaded {
@@ -186,9 +186,8 @@ func writeCodexOwner(writer importWriter, inputID int64, root string, g *codex.G
 	return t.Commit(), nil
 }
 
-func codexReplacementParseFailure(groups []codex.Group, expected map[string]*ImportState) error {
-	var failure error
-	hasReplacement := false
+func codexReplacementLosesSavedRollout(groups []codex.Group, expected map[string]*ImportState) bool {
+	unparsed, hasReplacement := false, false
 	for _, g := range groups {
 		if g.Err != nil {
 			continue
@@ -198,15 +197,12 @@ func codexReplacementParseFailure(groups []codex.Group, expected map[string]*Imp
 			continue
 		}
 		for _, report := range g.Reports {
-			if failure == nil && expected[report.Path] != nil {
-				failure = report.Failures.First
+			if report.Failures.Count > 0 && expected[report.Path] != nil {
+				unparsed = true
 			}
 		}
 	}
-	if hasReplacement {
-		return failure
-	}
-	return nil
+	return hasReplacement && unparsed
 }
 
 func hasCodexSnapshot(g codex.Group) bool {

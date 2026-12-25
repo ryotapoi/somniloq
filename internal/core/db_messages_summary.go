@@ -135,10 +135,10 @@ func getSessionMessagesFiltered(e execer, session SessionRow, filter MessageFilt
 	if err != nil {
 		return nil, fmt.Errorf("get messages: query: %w", err)
 	}
-	return scanMessages(rows, "get messages")
+	return scanMessages(rows)
 }
 
-func scanMessages(rows *sql.Rows, operation string) ([]MessageRow, error) {
+func scanMessages(rows *sql.Rows) ([]MessageRow, error) {
 	defer rows.Close()
 
 	result := []MessageRow{}
@@ -146,15 +146,15 @@ func scanMessages(rows *sql.Rows, operation string) ([]MessageRow, error) {
 		var m MessageRow
 		var blocksJSON string
 		if err := rows.Scan(&m.UUID, &m.Role, &m.Content, &m.Timestamp, &blocksJSON, &m.Number, &m.OriginPath, &m.OriginLine, &m.PayloadID); err != nil {
-			return nil, fmt.Errorf("%s: scan row: %w", operation, err)
+			return nil, fmt.Errorf("get messages: scan row: %w", err)
 		}
 		if err := json.Unmarshal([]byte(blocksJSON), &m.Blocks); err != nil {
-			return nil, fmt.Errorf("%s: decode blocks: %w", operation, err)
+			return nil, fmt.Errorf("get messages: decode blocks: %w", err)
 		}
 		result = append(result, m)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%s: iterate rows: %w", operation, err)
+		return nil, fmt.Errorf("get messages: iterate rows: %w", err)
 	}
 	return result, nil
 }

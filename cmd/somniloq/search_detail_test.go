@@ -182,22 +182,22 @@ func TestSearchDetailFixture(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	var sessions []core.SessionRow
+	var groups []core.SearchGroup
 	e = db.ReadSnapshot(func(snapshot *core.Snapshot) error {
 		var err error
-		sessions, err = snapshot.ListSessions(core.SessionFilter{})
+		groups, err = snapshot.SearchGroups(core.SearchCandidates{Sources: []core.Source{core.SourceCursorAgent}}, core.SessionFilter{}, nil, false, core.SearchTimeActive)
 		return err
 	})
 	if e != nil {
 		t.Fatal(e)
 	}
 	db.Close()
-	for _, session := range sessions {
-		if session.Source != core.SourceCursorAgent {
-			continue
-		}
+	if len(groups) == 0 {
+		t.Fatal("no Cursor Agent group")
+	}
+	for _, group := range groups {
 		var out, diag bytes.Buffer
-		code, e := searchCmd([]string{"--session", session.REF, "--format", "json", "^"}, open, config{}, &out, &diag)
+		code, e := searchCmd([]string{"--session", group.REF, "--format", "json", "^"}, open, config{}, &out, &diag)
 		if code != 0 || e != nil {
 			t.Fatal(code, e)
 		}

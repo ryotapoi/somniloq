@@ -62,7 +62,7 @@ Examples:
 
 type importFlags struct {
 	full, yes *bool
-	inputs    *stringListFlag
+	inputs    *[]string
 	source    *string
 }
 
@@ -71,10 +71,10 @@ func newImportFlagSet() (*flag.FlagSet, importFlags) {
 	f := importFlags{
 		full:   fs.Bool("full", false, "rebuild only selected inputs"),
 		yes:    fs.Bool("yes", false, "skip confirmation prompt"),
-		inputs: new(stringListFlag),
+		inputs: new([]string),
 		source: fs.String("source", string(core.ImportSourceAll), "source to import: "+importSourceCommaList()),
 	}
-	fs.Var(f.inputs, "input", "input root path to import (repeatable; OR, intersected with --source)")
+	appendingFlag(fs, f.inputs, "input", "input root path to import (repeatable; OR, intersected with --source)")
 	return fs, f
 }
 

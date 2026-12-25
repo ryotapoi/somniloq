@@ -8,101 +8,53 @@ import (
 )
 
 type SessionRow struct {
-	InputID         int64
-	InputKey        string
-	REF             string
-	Source          Source
-	Identity        string
-	RootIdentity    string
-	RootREF         string
-	SessionID       string
-	ParentSessionID string
-	ParentIdentity  string
-	ParentREF       string
-	CWD             string
-	RepoPath        string
-	StartedAt       string
-	EndedAt         string
-	CustomTitle     string
-	MessageCount    int
-	BodySize        int
+	InputID        int64
+	InputKey       string
+	REF            string
+	Source         Source
+	Identity       string
+	RootIdentity   string
+	RootREF        string
+	ParentIdentity string
+	ParentREF      string
 }
 
 type SessionFilter struct {
-	Since    string
-	Until    string
-	Projects []string
+	Since string
+	Until string
 }
 
-const sessionMetadataColumns = `
- SELECT s.input_id, i.input_key, s.source, s.session_id, s.identity, s.root_identity, s.parent_session_id, s.parent_identity,
- COALESCE(p.identity, ''), COALESCE(r.identity, ''), COALESCE(s.cwd, ''), COALESCE(s.repo_path, ''),
- COALESCE(s.started_at, ''), COALESCE(s.ended_at, ''), COALESCE(s.custom_title, '')`
-
-const sessionMetadataFrom = `
+const sessionSelect = `
+ SELECT s.input_id, i.input_key, s.source, s.identity, s.root_identity, s.parent_identity
  FROM sessions s
- JOIN inputs i ON s.input_id=i.id
- LEFT JOIN sessions p ON p.input_id=s.input_id AND p.source=s.source AND p.identity=s.parent_identity
- LEFT JOIN sessions r ON r.input_id=s.input_id AND r.source=s.source AND r.identity=s.root_identity`
+ JOIN inputs i ON s.input_id=i.id`
 
-const sessionMetadataSelect = sessionMetadataColumns + `, 0, 0` + sessionMetadataFrom
-
-var sessionRowSelect = sessionMetadataColumns + `,
- COUNT(m.uuid) FILTER (WHERE ` + ownerBodyCondition + `),
- COALESCE(SUM(OCTET_LENGTH(m.content)) FILTER (WHERE ` + ownerBodyCondition + `), 0)` + sessionMetadataFrom + `
- LEFT JOIN messages m ON s.input_id=m.input_id AND s.source=m.source AND s.identity=m.identity`
-
-type rowScanner interface {
-	Scan(dest ...any) error
-}
-
-func scanSessionRow(row rowScanner) (SessionRow, error) {
+func scanSession(scan func(dest ...any) error) (SessionRow, error) {
 	var r SessionRow
-	var parentIdentity, rootID string
-	if err := row.Scan(
-		&r.InputID,
-		&r.InputKey,
-		storedSource{&r.Source},
-		&r.SessionID,
-		&r.Identity,
-		&r.RootIdentity,
-		&r.ParentSessionID,
-		&r.ParentIdentity,
-		&parentIdentity,
-		&rootID,
-		&r.CWD,
-		&r.RepoPath,
-		&r.StartedAt,
-		&r.EndedAt,
-		&r.CustomTitle,
-		&r.MessageCount,
-		&r.BodySize,
-	); err != nil {
+	if err := scan(&r.InputID, &r.InputKey, storedSource{&r.Source}, &r.Identity, &r.RootIdentity, &r.ParentIdentity); err != nil {
 		return SessionRow{}, err
 	}
 	r.REF = IdentityREF(r.InputKey, r.Source, r.Identity)
-	if parentIdentity != "" {
-		r.ParentREF = IdentityREF(r.InputKey, r.Source, parentIdentity)
-	}
-	if rootID != "" {
-		r.RootREF = IdentityREF(r.InputKey, r.Source, rootID)
-	}
 	return r, nil
 }
 
-func scanSessionRows(rows *sql.Rows, operation string) ([]SessionRow, error) {
+func (d *Snapshot) sessionsInNamespace(namespace sessionNamespace) ([]SessionRow, error) {
+	rows, err := d.tx.Query(sessionSelect+` WHERE s.input_id=? AND s.source=?`, namespace.inputID, namespace.source)
+	if err != nil {
+		return nil, fmt.Errorf("resolve sessions: %w", err)
+	}
 	defer rows.Close()
 
 	result := []SessionRow{}
 	for rows.Next() {
-		r, err := scanSessionRow(rows)
+		r, err := scanSession(rows.Scan)
 		if err != nil {
-			return nil, fmt.Errorf("%s: scan row: %w", operation, err)
+			return nil, fmt.Errorf("resolve sessions: scan row: %w", err)
 		}
 		result = append(result, r)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("%s: iterate rows: %w", operation, err)
+		return nil, fmt.Errorf("resolve sessions: iterate rows: %w", err)
 	}
 	return result, nil
 }
@@ -129,48 +81,6 @@ func timeFilterConditions(filter SessionFilter, column timestampColumn) (conditi
 		args = append(args, filter.Until)
 	}
 	return conditions, args
-}
-
-func escapeLikeLiteral(value string) string {
-	return strings.NewReplacer("\\", "\\\\", "%", "\\%", "_", "\\_").Replace(value)
-}
-
-func projectsCondition(projects []string) (condition string, args []any) {
-	if len(projects) == 0 {
-		return "", nil
-	}
-	likes := make([]string, len(projects))
-	for i, p := range projects {
-		likes[i] = "s.repo_path LIKE '%' || ? || '%' ESCAPE '\\'"
-		args = append(args, escapeLikeLiteral(p))
-	}
-	return "s.repo_path <> '' AND (" + strings.Join(likes, " OR ") + ")", args
-}
-
-func sessionFilterConditions(filter SessionFilter, column timestampColumn) (conditions []string, args []any) {
-	conditions, args = timeFilterConditions(filter, column)
-	if cond, condArgs := projectsCondition(filter.Projects); cond != "" {
-		conditions = append(conditions, cond)
-		args = append(args, condArgs...)
-	}
-	return conditions, args
-}
-
-func (d *Snapshot) ListSessions(filter SessionFilter) ([]SessionRow, error) {
-	query := sessionRowSelect
-
-	conditions, args := sessionFilterConditions(filter, sessionStartedAtColumn)
-	if len(conditions) > 0 {
-		query += " WHERE " + strings.Join(conditions, " AND ")
-	}
-
-	query += " GROUP BY s.input_id, s.source, s.identity ORDER BY rfc3339_utc_nanos(s.started_at) DESC"
-
-	rows, err := d.tx.Query(query, args...)
-	if err != nil {
-		return nil, fmt.Errorf("list sessions: query: %w", err)
-	}
-	return scanSessionRows(rows, "list sessions")
 }
 
 type ProjectRow struct {
@@ -209,33 +119,12 @@ func (d *Snapshot) ListProjects(filter SessionFilter) ([]ProjectRow, error) {
 	return result, nil
 }
 
-func (d *Snapshot) GetSession(inputID int64, source Source, sessionID string) (*SessionRow, error) {
-	row := d.tx.QueryRow(sessionRowSelect+`
-		WHERE s.input_id = ? AND s.source = ? AND s.identity = ?
-		GROUP BY s.input_id, s.source, s.identity`,
-		inputID, string(source), rootIdentity(sessionID),
-	)
-	r, err := scanSessionRow(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("get session: scan row: %w", err)
-	}
-	return &r, nil
-}
-
-func (d *Snapshot) LookupSessionREF(ref string) (*SessionRow, error) {
-	return d.lookupSessionREF(ref, sessionRowSelect)
-}
-
-func (d *Snapshot) lookupSessionREF(ref, sessionSelect string) (*SessionRow, error) {
+func (d *Snapshot) lookupSession(ref string) (*SessionRow, error) {
 	key, source, id, err := parseREF(ref)
 	if err != nil {
 		return nil, err
 	}
-	row := d.tx.QueryRow(sessionSelect+` WHERE i.input_key=? AND s.source=? AND s.identity=? GROUP BY s.input_id,s.source,s.identity`, key, source, id)
-	r, err := scanSessionRow(row)
+	r, err := scanSession(d.tx.QueryRow(sessionSelect+` WHERE i.input_key=? AND s.source=? AND s.identity=?`, key, source, id).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

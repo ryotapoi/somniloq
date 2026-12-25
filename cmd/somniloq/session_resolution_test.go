@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -45,12 +46,12 @@ func TestResolveSessionREFAcceptsCrossSourceRefs(t *testing.T) {
 	err = db.ReadSnapshot(func(snapshot *core.Snapshot) error {
 		for _, source := range []core.Source{core.SourceClaudeCode, core.SourceCodex} {
 			ref := testRootREF(source, "same-id")
-			resolved, code, err := resolveSessionREF(snapshot, ref, nil)
+			resolved, code, err := resolveSessionREF(snapshot, ref, io.Discard)
 			if code != 0 || err != nil || resolved == nil || resolved.Self.REF != ref {
 				t.Fatalf("resolve: %d %v", code, err)
 			}
 		}
-		_, code, err := resolveSessionREF(snapshot, fixtureREF(core.SourceCodex, "absent"), nil)
+		_, code, err := resolveSessionREF(snapshot, fixtureREF(core.SourceCodex, "absent"), io.Discard)
 		if code != 2 || err == nil {
 			t.Fatalf("missing REF: %d %v", code, err)
 		}

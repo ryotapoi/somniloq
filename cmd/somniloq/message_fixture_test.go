@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"path/filepath"
 	"testing"
@@ -50,30 +51,26 @@ func newOutlineTestDB(t *testing.T) *fixtureDB {
 
 type fixtureDB struct {
 	path   string
-	writer *core.DB
+	writer *sql.DB
 }
 
 func newFixtureDB(t *testing.T) *fixtureDB {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "history.db")
-	db, err := core.OpenDB(path)
+	if _, err := importTestLogs(path, core.ImportOptions{Full: true}); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close() })
-	return &fixtureDB{path: path, writer: db}
+	t.Cleanup(func() { writer.Close() })
+	return &fixtureDB{path: path, writer: writer}
 }
 
 func (db *fixtureDB) exec(query string, args ...any) error {
-	tx, err := db.writer.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(query, args...); err != nil {
-		return err
-	}
-	return tx.Commit()
+	_, err := db.writer.Exec(query, args...)
+	return err
 }
 
 func (db *fixtureDB) insertSession(inputID int64, meta core.SessionMeta, importedAt string) error {
@@ -104,32 +101,41 @@ func readTestDB(path string) func() (*core.ReadDB, error) {
 	return func() (*core.ReadDB, error) { return core.OpenDBRead(path) }
 }
 
-func readFixtureSnapshot[T any](path string, read func(*core.Snapshot) (T, error)) (T, error) {
-	var result T
+func readSnapshot(t *testing.T, path string, read func(*core.Snapshot) error) {
+	t.Helper()
 	db, err := core.OpenDBRead(path)
 	if err != nil {
-		return result, err
+		t.Fatal(err)
 	}
 	defer db.Close()
-	err = db.ReadSnapshot(func(snapshot *core.Snapshot) error {
-		var err error
-		result, err = read(snapshot)
+	if err := db.ReadSnapshot(read); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readSavedMessages(t *testing.T, path string, source core.Source, root, id string) []core.MessageRow {
+	t.Helper()
+	var messages []core.MessageRow
+	readSnapshot(t, path, func(s *core.Snapshot) error {
+		resolved, err := s.ResolveSession(rootREF(source, canonicalTestPath(t, root), id))
+		if err != nil || resolved == nil {
+			return err
+		}
+		messages, err = s.GetSessionMessagesFiltered(resolved.Self, core.MessageFilter{}, nil, 0)
 		return err
 	})
-	return result, err
+	return messages
 }
 
-func readFixtureSession(path string, inputID int64, source core.Source, id string) (*core.SessionRow, error) {
-	return readFixtureSnapshot(path, func(s *core.Snapshot) (*core.SessionRow, error) {
-		return s.GetSession(inputID, source, id)
+func readSavedGroups(t *testing.T, path string) []core.SearchGroup {
+	t.Helper()
+	var groups []core.SearchGroup
+	readSnapshot(t, path, func(s *core.Snapshot) error {
+		var err error
+		groups, err = s.SearchGroups(core.SearchCandidates{}, core.SessionFilter{}, nil, false, core.SearchTimeActive)
+		return err
 	})
-}
-
-func readFixtureMessages(path string, inputID int64, source core.Source, id string) ([]core.MessageRow, error) {
-	return readFixtureSnapshot(path, func(s *core.Snapshot) ([]core.MessageRow, error) {
-		session := core.SessionRow{InputID: inputID, Source: source, Identity: fixtureIdentity(id)}
-		return s.GetSessionMessagesFiltered(session, core.MessageFilter{}, nil, 0)
-	})
+	return groups
 }
 
 func importTestLogs(path string, opts core.ImportOptions) (*core.ImportResult, error) {

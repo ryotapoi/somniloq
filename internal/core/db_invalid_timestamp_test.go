@@ -28,10 +28,10 @@ func TestInvalidSavedTimestampsRemainReadable(t *testing.T) {
 	db, err = OpenDB(path)
 	must(t, err)
 	defer db.Close()
-	sessions, err := db.ListSessions(SessionFilter{})
+	invalid, err := db.GetSession(testInput(t, db, SourceClaudeCode), SourceClaudeCode, "invalid")
 	must(t, err)
-	if len(sessions) != 2 || sessions[0].SessionID != "valid" || sessions[1].StartedAt != "bad-start" || sessions[1].EndedAt != "bad-end" {
-		t.Fatalf("sessions = %+v", sessions)
+	if invalid.StartedAt != "bad-start" || invalid.EndedAt != "bad-end" {
+		t.Fatalf("invalid session = %+v", invalid)
 	}
 	projects, err := db.ListProjects(SessionFilter{})
 	must(t, err)
@@ -50,8 +50,6 @@ func TestInvalidSavedTimestampsRemainReadable(t *testing.T) {
 	}
 	matcher, err := CompilePatterns([]string{"needle"}, false)
 	must(t, err)
-	invalid, err := db.GetSession(testInput(t, db, SourceClaudeCode), SourceClaudeCode, "invalid")
-	must(t, err)
 	hits, _ := readTestOccurrenceSearch(t, db, invalid.REF, SessionFilter{}).Match(matcher, false, nil, 0)
 	if len(hits) != 3 || hits[0].Timestamp == nil || *hits[0].Timestamp != "bad-message" {
 		t.Fatalf("unfiltered occurrences = %+v", hits)
@@ -61,11 +59,6 @@ func TestInvalidSavedTimestampsRemainReadable(t *testing.T) {
 		{Until: "2026-03-28T09:00:00.500000001Z"},
 		{Since: "2026-03-28T09:00:00.500000000Z", Until: "2026-03-28T09:00:00.500000001Z"},
 	} {
-		sessions, err = db.ListSessions(filter)
-		must(t, err)
-		if len(sessions) != 1 || sessions[0].SessionID != "valid" {
-			t.Fatalf("filter %+v sessions = %+v", filter, sessions)
-		}
 		projects, err = db.ListProjects(filter)
 		must(t, err)
 		if !reflect.DeepEqual(projects, []ProjectRow{{RepoPath: "/valid", SessionCount: 1}}) {

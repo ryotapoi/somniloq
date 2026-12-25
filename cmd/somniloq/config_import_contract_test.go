@@ -61,7 +61,7 @@ new-repo = [%q]
 		t.Fatalf("stored repo and timestamps = %q %q %q %q; want original repo %q and timestamp %q despite configured alias and day boundary",
 			repo, started, ended, timestamp, rawRepo, rawTimestamp)
 	}
-	ref := core.RootREF(core.InputKey(core.SourceClaudeCode, filepath.Join(dir, "logs")), core.SourceClaudeCode, "owner")
+	ref := rootREF(core.SourceClaudeCode, filepath.Join(dir, "logs"), "owner")
 	got := run("show", ref, "--format", "json", "--since", "2026-03-27", "--until", "2026-03-27")
 	if !strings.Contains(got, `"text": "`+text+`"`) {
 		t.Fatalf("show JSON must preserve literal <, >, and & in the original text: %s", got)

@@ -2,11 +2,10 @@ package ingest
 
 import (
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -87,25 +86,17 @@ func TestProcessJSONL_BeginErrorKeepsOffsetWithoutStartingTransaction(t *testing
 	}
 }
 
-func TestProcessJSONL_ReadErrorAfterBodyKeepsOffsetAndRollsBack(t *testing.T) {
-	const line = "body\\n"
-	wantErr := errors.New("read failed")
-	reader := &errorAfterReader{data: strings.NewReader(line), err: wantErr}
+func TestProcessJSONL_ReadErrorKeepsOffsetAndRollsBack(t *testing.T) {
+	const savedOffset = 1
 	tx := &processRecordingTx{}
-	handler := &bodyHandler{}
-	_, err := processJSONL(
+	_, err := ProcessJSONL(
 		func() (ImportTransaction, error) { return tx, nil },
 		SourceClaudeCode,
-		handler,
-		"session.jsonl",
-		0,
-		func(string) (readSeekCloser, error) { return reader, nil },
-	)
-	if !errors.Is(err, wantErr) {
-		t.Fatalf("processJSONL error = %v, want wrapping %v", err, wantErr)
-	}
-	if handler.lines != 1 {
-		t.Errorf("HandleLine calls = %d, want 1", handler.lines)
+		ignoredHandler{},
+		t.TempDir(),
+		savedOffset)
+	if !errors.Is(err, syscall.EISDIR) {
+		t.Fatalf("ProcessJSONL error = %v, want wrapping %v", err, syscall.EISDIR)
 	}
 	if tx.importStateWrites != 0 {
 		t.Errorf("UpsertImportState calls = %d, want 0", tx.importStateWrites)
@@ -115,9 +106,6 @@ func TestProcessJSONL_ReadErrorAfterBodyKeepsOffsetAndRollsBack(t *testing.T) {
 	}
 	if tx.rollbacks != 1 {
 		t.Errorf("Rollback calls = %d, want 1", tx.rollbacks)
-	}
-	if !reader.closed {
-		t.Error("reader Close was not called")
 	}
 }
 
@@ -146,41 +134,12 @@ func (beginErrorHandler) HandleLine(ImportTransaction, []byte) (LineResult, erro
 	return LineResult{Outcome: LineIgnored}, nil
 }
 
-type bodyHandler struct{ lines int }
+type bodyHandler struct{}
 
-func (*bodyHandler) Begin(string, int64) error { return nil }
+func (bodyHandler) Begin(string, int64) error { return nil }
 
-func (h *bodyHandler) HandleLine(ImportTransaction, []byte) (LineResult, error) {
-	h.lines++
+func (bodyHandler) HandleLine(ImportTransaction, []byte) (LineResult, error) {
 	return LineResult{Outcome: LineWroteBody}, nil
-}
-
-type errorAfterReader struct {
-	data   *strings.Reader
-	err    error
-	failed bool
-	closed bool
-}
-
-func (r *errorAfterReader) Read(p []byte) (int, error) {
-	if r.failed {
-		return 0, r.err
-	}
-	n, err := r.data.Read(p)
-	if err == io.EOF {
-		r.failed = true
-		return n, nil
-	}
-	return n, err
-}
-
-func (r *errorAfterReader) Seek(offset int64, whence int) (int64, error) {
-	return r.data.Seek(offset, whence)
-}
-
-func (r *errorAfterReader) Close() error {
-	r.closed = true
-	return nil
 }
 
 func TestProcessJSONL_HandlerErrorDiscardsOutcomeAndRollsBack(t *testing.T) {
@@ -348,14 +307,13 @@ func TestProcessJSONL_PersistenceFailureKeepsOffsetAndRollsBack(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			wantErr := errors.New(tt.name + " failed")
-			handler := &bodyHandler{}
 			tx := &processRecordingTx{}
 			tt.configure(tx, wantErr)
 
 			_, err := ProcessJSONL(
 				func() (ImportTransaction, error) { return tx, nil },
 				SourceClaudeCode,
-				handler,
+				bodyHandler{},
 				path,
 				offset)
 

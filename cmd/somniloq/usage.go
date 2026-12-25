@@ -85,3 +85,10 @@ func flagWasProvided(fs *flag.FlagSet, name string) bool {
 	})
 	return provided
 }
+
+func appendingFlag(fs *flag.FlagSet, values *[]string, name, usage string) {
+	fs.Func(name, usage, func(value string) error {
+		*values = append(*values, value)
+		return nil
+	})
+}

@@ -72,7 +72,7 @@ func TestImportUpgradesSavedHistoryForAllSources(t *testing.T) {
 		}
 	}
 	oldREF := "slq1:legacy:" + digest + ":codex:c2hhcmVk"
-	normalREF := core.RootREF(key, core.SourceCodex, "shared")
+	normalREF := core.IdentityREF(key, core.SourceCodex, fixtureIdentity("shared"))
 	run := func(want int, diagnostic string, args ...string) string {
 		t.Helper()
 		var out, diag bytes.Buffer

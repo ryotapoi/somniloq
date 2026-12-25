@@ -21,9 +21,7 @@ func resolveSessionREF(db *core.Snapshot, ref string, diagnostics io.Writer) (*c
 		return nil, 2, fmt.Errorf("session not found: %s", ref)
 	}
 	for _, diagnostic := range resolved.Diagnostics {
-		if diagnostics != nil {
-			fmt.Fprintln(diagnostics, diagnostic)
-		}
+		fmt.Fprintln(diagnostics, diagnostic)
 	}
 	return resolved, 0, nil
 }

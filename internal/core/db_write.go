@@ -2,7 +2,6 @@ package core
 
 import (
 	"encoding/json"
-	"fmt"
 
 	"github.com/ryotapoi/somniloq/internal/ingest"
 )
@@ -76,24 +75,6 @@ func upsertSession(e execer, inputID int64, meta SessionMeta, importedAt string)
 	parentIdentity := meta.ParentIdentity
 	if parentIdentity == "" && meta.ParentSessionID != "" {
 		parentIdentity = rootIdentity(meta.ParentSessionID)
-	}
-	if parentIdentity != "" && !meta.Source.AllowsCyclicParents() {
-		if parentIdentity == identity {
-			return fmt.Errorf("session %q cannot parent itself", meta.SessionID)
-		}
-		var cycle bool
-		err := e.QueryRow(`WITH RECURSIVE ancestors(identity) AS (
-			SELECT ?
-			UNION
-			SELECT s.parent_identity FROM sessions s JOIN ancestors a ON s.identity=a.identity
-			WHERE s.input_id=? AND s.parent_identity<>''
-		) SELECT EXISTS(SELECT 1 FROM ancestors WHERE identity=?)`, parentIdentity, inputID, identity).Scan(&cycle)
-		if err != nil {
-			return err
-		}
-		if cycle {
-			return fmt.Errorf("session %q parent relation would create a cycle", meta.SessionID)
-		}
 	}
 	_, err := e.Exec(`
 		INSERT INTO sessions (input_id, identity, source, session_id, parent_session_id, parent_identity, root_identity, cwd, repo_path, git_branch, version, started_at, ended_at, imported_at)

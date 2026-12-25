@@ -106,3 +106,17 @@ func TestGetMessages_IncludesOwnerSidechain(t *testing.T) {
 		t.Errorf("expected m1, m2 and m3 (owner sidechain included), got %s and %s", msgs[0].UUID, msgs[1].UUID)
 	}
 }
+
+func TestGetMessages_ExcludesCursorAgentSidechain(t *testing.T) {
+	db := testDB(t)
+	inputID := testInput(t, db, SourceCursorAgent)
+	must(t, db.UpsertSession(inputID, SessionMeta{Source: SourceCursorAgent, SessionID: "s1"}, "2026-03-28T15:00:00Z"))
+	must(t, db.InsertMessage(inputID, NormalizedMessage{Source: SourceCursorAgent, UUID: "m1", SessionID: "s1", Role: "user", Content: "hello"}))
+	must(t, db.InsertMessage(inputID, NormalizedMessage{Source: SourceCursorAgent, UUID: "m2", SessionID: "s1", Role: "assistant", Content: "sidechain", IsSidechain: true}))
+
+	messages, err := db.GetMessages(inputID, SourceCursorAgent, "s1")
+	must(t, err)
+	if len(messages) != 1 || messages[0].UUID != "m1" {
+		t.Fatalf("messages = %+v, want only m1", messages)
+	}
+}

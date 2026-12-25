@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,7 +46,7 @@ func TestImportWithAdapter_StatFailureContinues(t *testing.T) {
 	adapter := &failingFileAdapter{files: []string{missingPath, successPath}}
 
 	result := &ImportResult{FilesScanned: len(adapter.files)}
-	importFiles(importWriter{db: db, importedAt: "2026-03-28T15:00:00Z"}, testInput(t, db, SourceClaudeCode), adapter, adapter.files, result)
+	importChangedCursorFiles(importWriter{db: db, importedAt: "2026-03-28T15:00:00Z"}, testInput(t, db, SourceClaudeCode), adapter, adapter.files, result)
 	if result.FilesScanned != 2 || result.FilesFailed != 1 || result.FilesImported != 1 {
 		t.Errorf("counts: got scanned=%d failed=%d imported=%d, want 2, 1, 1", result.FilesScanned, result.FilesFailed, result.FilesImported)
 	}
@@ -74,7 +75,7 @@ func TestImportWithAdapter_ProcessFileFailureContinues(t *testing.T) {
 	adapter := &failingFileAdapter{files: []string{failPath, successPath}, failPath: failPath, failErr: processErr}
 
 	result := &ImportResult{FilesScanned: len(adapter.files)}
-	importFiles(importWriter{db: db, importedAt: "2026-03-28T15:00:00Z"}, testInput(t, db, SourceClaudeCode), adapter, adapter.files, result)
+	importChangedCursorFiles(importWriter{db: db, importedAt: "2026-03-28T15:00:00Z"}, testInput(t, db, SourceClaudeCode), adapter, adapter.files, result)
 	if result.FilesScanned != 2 || result.FilesFailed != 1 || result.FilesImported != 1 {
 		t.Errorf("counts: got scanned=%d failed=%d imported=%d, want 2, 1, 1", result.FilesScanned, result.FilesFailed, result.FilesImported)
 	}
@@ -622,7 +623,7 @@ func testImportLinkedWorktreeProjects(t *testing.T, mainName, linkedName string)
 	if result.FilesImported != 6 || len(result.Errors) != 0 || result.UnparsedLines != 0 {
 		t.Fatalf("Import: %+v", result)
 	}
-	stored, err := db.ListSessions(SessionFilter{})
+	stored, err := db.ListSessions()
 	if err != nil || len(stored) != 6 {
 		t.Fatalf("stored sessions: %+v, %v", stored, err)
 	}
@@ -643,16 +644,16 @@ func testImportLinkedWorktreeProjects(t *testing.T, mainName, linkedName string)
 	if err != nil || result.FilesSkipped != 6 {
 		t.Fatalf("unchanged import: %+v, %v", result, err)
 	}
-	old, err := db.ListSessions(SessionFilter{Projects: []string{foreignRepo}})
-	if err != nil || len(old) != 2 {
-		t.Fatalf("old identities: %+v, %v", old, err)
+	projects, err := db.ListProjects(SessionFilter{})
+	if err != nil || !slices.Contains(projects, ProjectRow{RepoPath: foreignRepo, SessionCount: 2}) {
+		t.Fatalf("old projects: %+v, %v", projects, err)
 	}
 	opts.Full = true
 	result, err = testImport(db, opts)
 	if err != nil || result.FilesImported != 6 {
 		t.Fatalf("full import: %+v, %v", result, err)
 	}
-	projects, err := db.ListProjects(SessionFilter{})
+	projects, err = db.ListProjects(SessionFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -663,35 +664,16 @@ func testImportLinkedWorktreeProjects(t *testing.T, mainName, linkedName string)
 	if !reflect.DeepEqual(counts, map[string]int{repo: 4, other: 2}) {
 		t.Fatalf("projects = %v", counts)
 	}
-	sessions, err := db.ListSessions(SessionFilter{Projects: []string{repo}})
+	stored, err = db.ListSessions()
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids := map[string]bool{}
-	for _, session := range sessions {
-		if session.RepoPath != repo {
-			t.Errorf("%s repo_path = %q", session.SessionID, session.RepoPath)
-		}
-		ids[session.SessionID] = true
+	repos := map[string]string{}
+	for _, session := range stored {
+		repos[session.SessionID] = session.RepoPath
 	}
-	if !reflect.DeepEqual(ids, map[string]bool{"claude-0": true, "claude-1": true, "codex-0": true, "codex-1": true}) {
-		t.Fatalf("filtered sessions = %v", ids)
-	}
-	for project, want := range map[string]map[string]bool{
-		other:       {"claude-2": true, "codex-2": true},
-		foreignRepo: {},
-	} {
-		sessions, err := db.ListSessions(SessionFilter{Projects: []string{project}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		ids := map[string]bool{}
-		for _, session := range sessions {
-			ids[session.SessionID] = true
-		}
-		if !reflect.DeepEqual(ids, want) {
-			t.Errorf("project %q sessions = %v, want %v", project, ids, want)
-		}
+	if !reflect.DeepEqual(repos, map[string]string{"claude-0": repo, "claude-1": repo, "claude-2": other, "codex-0": repo, "codex-1": repo, "codex-2": other}) {
+		t.Fatalf("session repositories = %v", repos)
 	}
 }
 

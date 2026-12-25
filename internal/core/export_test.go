@@ -1,5 +1,22 @@
 package core
 
+func OpenDB(path string) (*DB, error) { return openDatabase(path, writeDatabase) }
+
+func RootREF(inputKey string, source Source, sessionID string) string {
+	return IdentityREF(inputKey, source, rootIdentity(sessionID))
+}
+
+type savedSession struct {
+	SessionRow
+	SessionID       string
+	ParentSessionID string
+	CWD             string
+	RepoPath        string
+	StartedAt       string
+	EndedAt         string
+	CustomTitle     string
+}
+
 func (d *DB) UpsertSession(inputID int64, meta SessionMeta, importedAt string) error {
 	return upsertSession(d.db, inputID, meta, importedAt)
 }
@@ -63,10 +80,22 @@ func (d *DB) GetSessionMessagesFiltered(session SessionRow, filter MessageFilter
 	})
 }
 
-func (d *DB) ListSessions(filter SessionFilter) ([]SessionRow, error) {
-	return snapshotResult(d, func(s *Snapshot) ([]SessionRow, error) {
-		return s.ListSessions(filter)
-	})
+func (d *DB) ListSessions() ([]savedSession, error) {
+	groups, err := d.SearchGroups(SearchCandidates{}, SessionFilter{}, nil, false, SearchTimeActive)
+	if err != nil {
+		return nil, err
+	}
+	var sessions []savedSession
+	for _, group := range groups {
+		for _, ref := range group.Members {
+			session, err := d.LookupSessionREF(ref)
+			if err != nil {
+				return nil, err
+			}
+			sessions = append(sessions, *session)
+		}
+	}
+	return sessions, nil
 }
 
 func (d *DB) ListProjects(filter SessionFilter) ([]ProjectRow, error) {
@@ -75,16 +104,26 @@ func (d *DB) ListProjects(filter SessionFilter) ([]ProjectRow, error) {
 	})
 }
 
-func (d *DB) GetSession(inputID int64, source Source, sessionID string) (*SessionRow, error) {
-	return snapshotResult(d, func(s *Snapshot) (*SessionRow, error) {
-		return s.GetSession(inputID, source, sessionID)
-	})
+func (d *DB) GetSession(inputID int64, source Source, sessionID string) (*savedSession, error) {
+	var key string
+	if err := d.db.QueryRow(`SELECT input_key FROM inputs WHERE id=?`, inputID).Scan(&key); err != nil {
+		return nil, err
+	}
+	return d.LookupSessionREF(RootREF(key, source, sessionID))
 }
 
-func (d *DB) LookupSessionREF(ref string) (*SessionRow, error) {
-	return snapshotResult(d, func(s *Snapshot) (*SessionRow, error) {
-		return s.LookupSessionREF(ref)
-	})
+func (d *DB) LookupSessionREF(ref string) (*savedSession, error) {
+	resolved, err := d.ResolveSession(ref)
+	if err != nil || resolved == nil {
+		return nil, err
+	}
+	session := &savedSession{SessionRow: resolved.Self}
+	err = d.db.QueryRow(`SELECT session_id, parent_session_id, COALESCE(cwd, ''), COALESCE(repo_path, ''),
+		COALESCE(started_at, ''), COALESCE(ended_at, ''), COALESCE(custom_title, '')
+		FROM sessions WHERE input_id=? AND identity=?`, session.InputID, session.Identity).Scan(
+		&session.SessionID, &session.ParentSessionID, &session.CWD, &session.RepoPath,
+		&session.StartedAt, &session.EndedAt, &session.CustomTitle)
+	return session, err
 }
 
 func (d *DB) ResolveSession(ref string) (*SessionResolution, error) {

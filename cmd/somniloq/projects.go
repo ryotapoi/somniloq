@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/ryotapoi/somniloq/internal/core"
 )
@@ -49,7 +50,7 @@ func projectsCmd(args []string, openDB func() (*core.ReadDB, error), cfg config,
 		return 1, nil
 	}
 
-	filter, err := buildSessionFilter(*flags.since, *flags.until, dayBoundary{})
+	filter, err := buildSessionFilter(time.Now().UTC(), *flags.since, *flags.until)
 	if err != nil {
 		return 1, err
 	}
@@ -72,11 +73,7 @@ func projectsCmd(args []string, openDB func() (*core.ReadDB, error), cfg config,
 	displayRows := projectDisplayRows(rows, *flags.short, cfg)
 
 	if *flags.format == "json" {
-		entries := make([]projectJSON, len(displayRows))
-		for i, r := range displayRows {
-			entries[i] = projectJSON(r)
-		}
-		if err := writeJSON(out, entries); err != nil {
+		if err := writeJSON(out, displayRows); err != nil {
 			return 1, err
 		}
 		return 0, nil
@@ -105,13 +102,8 @@ func newProjectsFlagSet() (*flag.FlagSet, projectsFlags) {
 	}
 }
 
-type projectDisplayRow struct {
-	Project      string
-	SessionCount int
-}
-
-func projectDisplayRows(rows []core.ProjectRow, short bool, cfg config) []projectDisplayRow {
-	result := []projectDisplayRow{}
+func projectDisplayRows(rows []core.ProjectRow, short bool, cfg config) []projectJSON {
+	result := []projectJSON{}
 	indexByKey := map[string]int{}
 	for _, row := range rows {
 		project := resolveDisplayName(row.RepoPath, short)
@@ -125,7 +117,7 @@ func projectDisplayRows(rows []core.ProjectRow, short bool, cfg config) []projec
 			continue
 		}
 		indexByKey[key] = len(result)
-		result = append(result, projectDisplayRow{Project: project, SessionCount: row.SessionCount})
+		result = append(result, projectJSON{Project: project, SessionCount: row.SessionCount})
 	}
 	return result
 }

@@ -51,7 +51,7 @@ func TestCodexCyclicParentsRetainBodies(t *testing.T) {
 				}
 				ar, br, lr := requireResolution(t, db, a), requireResolution(t, db, b), requireResolution(t, db, leaf)
 				wantDiagnostics := []string{"unconfirmed cyclic parent: " + a, "unconfirmed cyclic parent: " + b}
-				if !reflect.DeepEqual(ar.Diagnostics, wantDiagnostics) || ar.Parent != nil || br.Parent != nil || ar.GroupKey == br.GroupKey || !reflect.DeepEqual(refs(ar.Descendants), []string{a, leaf}) || !reflect.DeepEqual(refs(br.Descendants), []string{b}) || lr.Parent == nil || lr.Parent.REF != a || lr.GroupKey != ar.GroupKey {
+				if !reflect.DeepEqual(ar.Diagnostics, wantDiagnostics) || ar.Self.ParentREF != "" || br.Self.ParentREF != "" || ar.GroupKey == br.GroupKey || !reflect.DeepEqual(refs(ar.Descendants), []string{a, leaf}) || !reflect.DeepEqual(refs(br.Descendants), []string{b}) || lr.Self.ParentREF != a || lr.GroupKey != ar.GroupKey {
 					t.Fatalf("relations A=%+v B=%+v leaf=%+v", ar, br, lr)
 				}
 				return bodies

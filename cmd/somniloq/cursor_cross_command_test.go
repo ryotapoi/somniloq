@@ -47,7 +47,7 @@ func newCursorCrossCommandDB(t *testing.T, addAmbiguousSource bool) (*fixtureDB,
 			}
 		}
 	}
-	ref := core.RootREF(core.InputKey(core.SourceCursorAgent, root), core.SourceCursorAgent, cursorFixtureSessionID)
+	ref := rootREF(core.SourceCursorAgent, root, cursorFixtureSessionID)
 	return db, ref
 }
 

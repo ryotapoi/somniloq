@@ -3,6 +3,7 @@ package core
 import (
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 
 	"github.com/ryotapoi/somniloq/internal/ingest"
@@ -10,7 +11,7 @@ import (
 )
 
 type cursorFileAdapter interface {
-	ingest.Adapter
+	ScanFiles(rootDir string) (files []string, errs []error)
 	ProcessFile(newTransaction cursoragent.NewImportTransaction, path string, offset int64) (ingest.ProcessResult, error)
 }
 
@@ -20,6 +21,13 @@ func (t importTx) LastCursorBodyNumber(sessionID string) (int, error) {
 		WHERE input_id=? AND source=? AND identity=? AND membership='body'`,
 		t.inputID, SourceCursorAgent, rootIdentity(sessionID)).Scan(&number)
 	return number, err
+}
+
+func importCursorInput(writer importWriter, inputID int64, root string, adapter cursorFileAdapter, full bool) (*ImportResult, error) {
+	if full {
+		return replaceCursorInput(writer, inputID, root, adapter)
+	}
+	return importCursorFiles(writer, inputID, root, adapter)
 }
 
 func importCursorFiles(writer importWriter, inputID int64, rootDir string, adapter cursorFileAdapter) (*ImportResult, error) {
@@ -35,7 +43,117 @@ func importCursorFiles(writer importWriter, inputID int64, rootDir string, adapt
 	result.FilesFailed = len(transcripts.blocked)
 	result.Errors = append(result.Errors, conflicts...)
 	files = slices.DeleteFunc(files, func(path string) bool { return transcripts.blocked[path] })
-	importFiles(writer, inputID, adapter, files, result)
+	importChangedCursorFiles(writer, inputID, adapter, files, result)
+	return result, nil
+}
+
+func importChangedCursorFiles(writer importWriter, inputID int64, adapter cursorFileAdapter, files []string, result *ImportResult) {
+	for _, path := range files {
+		state, err := writer.db.GetImportState(inputID, path)
+		if err != nil {
+			result.FilesFailed++
+			result.Errors = append(result.Errors, fmt.Errorf("%s: get state: %w", path, err))
+			continue
+		}
+
+		fi, err := os.Stat(path)
+		if err != nil {
+			result.FilesFailed++
+			result.Errors = append(result.Errors, fmt.Errorf("%s: stat: %w", path, err))
+			continue
+		}
+
+		var offset int64
+		if state != nil {
+			switch {
+			case state.FileSize == fi.Size():
+				result.FilesSkipped++
+				continue
+			case state.FileSize < fi.Size():
+				offset = state.LastOffset
+			default:
+				offset = 0
+			}
+		}
+
+		newTransaction := func() (cursoragent.ImportTransaction, error) {
+			tx, err := writer.begin(inputID)
+			if err != nil {
+				return nil, err
+			}
+			current, err := getImportState(tx.tx, inputID, path)
+			if err != nil {
+				tx.Rollback()
+				return nil, err
+			}
+			if (state == nil) != (current == nil) || (state != nil && current != nil && *state != *current) {
+				tx.Rollback()
+				return nil, fmt.Errorf("import state changed during import")
+			}
+			return tx, nil
+		}
+		pr, perr := adapter.ProcessFile(newTransaction, path, offset)
+		if perr != nil {
+			result.FilesFailed++
+			result.Errors = append(result.Errors, fmt.Errorf("%s: %w", path, perr))
+			continue
+		}
+		result.UnparsedLines += pr.UnparsedLines
+		result.addUnparsedDiagnostics(pr.UnparsedDiagnostics)
+		result.FilesImported++
+	}
+}
+
+type cursorFullTx struct{ importTx }
+
+func (cursorFullTx) Commit() error   { return nil }
+func (cursorFullTx) Rollback() error { return nil }
+
+func replaceCursorInput(writer importWriter, inputID int64, rootDir string, adapter cursorFileAdapter) (*ImportResult, error) {
+	files, scanErrs := adapter.ScanFiles(rootDir)
+	transcripts, pathErrs := collectCursorTranscripts(files)
+	result := &ImportResult{FilesScanned: len(files), Errors: append(scanErrs, pathErrs...)}
+	if len(scanErrs) > 0 {
+		result.FilesFailed = len(files)
+		return result, nil
+	}
+	tx, err := writer.begin(inputID)
+	if err != nil {
+		return result, fmt.Errorf("%s: begin: %w", rootDir, err)
+	}
+	defer tx.Rollback()
+	fail := func(err error) (*ImportResult, error) {
+		result.FilesFailed = len(files)
+		result.Errors = append(result.Errors, err)
+		return result, nil
+	}
+	conflicts, err := transcripts.checkConflicts(tx.tx, inputID, true)
+	if err != nil {
+		return fail(err)
+	}
+	result.Errors = append(result.Errors, conflicts...)
+	if len(result.Errors) > 0 {
+		result.FilesFailed = len(files)
+		return result, nil
+	}
+	if err := deleteInputData(tx.tx, inputID); err != nil {
+		return fail(fmt.Errorf("%s: delete: %w", rootDir, err))
+	}
+	newTransaction := func() (cursoragent.ImportTransaction, error) {
+		return cursorFullTx{tx}, nil
+	}
+	for _, path := range files {
+		pr, err := adapter.ProcessFile(newTransaction, path, 0)
+		if err != nil {
+			return fail(fmt.Errorf("%s: %w", path, err))
+		}
+		result.UnparsedLines += pr.UnparsedLines
+		result.addUnparsedDiagnostics(pr.UnparsedDiagnostics)
+	}
+	if err := tx.Commit(); err != nil {
+		return fail(fmt.Errorf("%s: commit: %w", rootDir, err))
+	}
+	result.FilesImported = len(files)
 	return result, nil
 }
 

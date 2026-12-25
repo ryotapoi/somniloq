@@ -65,10 +65,6 @@ type NewImportTransaction func() (ImportTransaction, error)
 
 type RepoResolver func(cwd string) string
 
-type Adapter interface {
-	ScanFiles(rootDir string) (files []string, errs []error)
-}
-
 func Identity(parts ...string) string {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)

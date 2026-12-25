@@ -125,15 +125,15 @@ func TestClaudeImportsProjectNamedSubagents(t *testing.T) {
 	}
 	rootREF := claudeREF(root, "r")
 	for _, want := range []struct {
-		ref, rootREF, path, text string
+		ref, rootIdentity, path, text string
 	}{
 		{rootREF, "", rootLog, "root body"},
-		{claudeREF(root, "r", "child"), rootREF, childLog, "child body"},
+		{claudeREF(root, "r", "child"), rootIdentity("r"), childLog, "child body"},
 	} {
 		session, err := db.LookupSessionREF(want.ref)
 		must(t, err)
-		if session == nil || session.RootREF != want.rootREF {
-			t.Fatalf("%s session=%+v, want root REF %q", want.path, session, want.rootREF)
+		if session == nil || session.RootIdentity != want.rootIdentity {
+			t.Fatalf("%s session=%+v, want root identity %q", want.path, session, want.rootIdentity)
 		}
 		messages, err := db.GetIdentityMessages(session.InputID, session.Source, session.Identity)
 		must(t, err)
@@ -153,7 +153,7 @@ func TestClaudeKeepsConfirmedParentAfterParentLogDeletion(t *testing.T) {
 	writeClaude(t, root, childLog, child)
 	importClaudeTest(t, db, root)
 	parentREF, childREF := claudeREF(root, "r"), claudeREF(root, "r", "child")
-	assertParent := func(t *testing.T) *SessionRow {
+	assertParent := func(t *testing.T) *savedSession {
 		t.Helper()
 		session, err := db.LookupSessionREF(childREF)
 		must(t, err)
@@ -567,7 +567,7 @@ func TestClaudeIncompleteSnapshotRetainsOwnerAndCursors(t *testing.T) {
 	importClaudeTest(t, db, root)
 	inputID, err := db.EnsureInput(Input{Source: SourceClaudeCode, Root: root})
 	must(t, err)
-	sessions, err := db.ListSessions(SessionFilter{})
+	sessions, err := db.ListSessions()
 	must(t, err)
 	messages, err := db.GetMessages(inputID, SourceClaudeCode, "r")
 	must(t, err)
@@ -600,7 +600,7 @@ func TestClaudeIncompleteSnapshotRetainsOwnerAndCursors(t *testing.T) {
 		if !reflect.DeepEqual(messages, after) {
 			t.Fatalf("full=%t lost owner originals: %+v", full, after)
 		}
-		afterSessions, err := db.ListSessions(SessionFilter{})
+		afterSessions, err := db.ListSessions()
 		must(t, err)
 		if !reflect.DeepEqual(sessions, afterSessions) {
 			t.Fatalf("full=%t changed owner metadata or relations: %+v", full, afterSessions)
@@ -689,7 +689,7 @@ func TestClaudeAppendRetainsMissingFileMessages(t *testing.T) {
 		after[2].UUID != "appended" || after[2].Content != "appended message" || after[2].Number != 4 || after[2].OriginPath != firstPath || after[2].OriginLine != 2 {
 		t.Fatalf("after deletion and append, messages=%+v", after)
 	}
-	show, err := db.GetSessionMessagesFiltered(*session, MessageFilter{MinNumber: 2, MaxNumber: 2}, nil, 0)
+	show, err := db.GetSessionMessagesFiltered(session.SessionRow, MessageFilter{MinNumber: 2, MaxNumber: 2}, nil, 0)
 	must(t, err)
 	if !reflect.DeepEqual(show, before[1:2]) {
 		t.Fatalf("show #2=%+v", show)

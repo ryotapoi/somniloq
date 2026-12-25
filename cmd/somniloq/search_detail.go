@@ -14,29 +14,7 @@ import (
 type searchDetailJSON = page[core.SearchOccurrence]
 
 func searchDetailCmd(fs *flag.FlagSet, f searchFlags, openDB func() (*core.ReadDB, error), cfg config, out, errOut io.Writer) (int, error) {
-	patterns := append([]string(nil), *f.patterns...)
-	if fs.NArg() > 0 {
-		patterns = append([]string{fs.Arg(0)}, patterns...)
-	}
-	matcher, err := core.CompilePatterns(patterns, *f.fixed)
-	if err != nil {
-		return 2, err
-	}
-	if *f.limit < 0 || *f.offset < 0 {
-		return 2, fmt.Errorf("limit and offset must be at least 0")
-	}
-	if err := validateFormat(*f.format, "tsv", "json"); err != nil {
-		return 2, err
-	}
-	boundary, err := resolveDayBoundary(*f.dayBoundary, cfg)
-	if err != nil {
-		return 2, err
-	}
-	filter, _, err := buildSearchFilter(fs, f, boundary, true)
-	if err != nil {
-		return 2, err
-	}
-	candidates, err := searchCandidateFilter(f, cfg)
+	request, err := newSearchRequest(fs, f, cfg, true)
 	if err != nil {
 		return 2, err
 	}
@@ -53,7 +31,7 @@ func searchDetailCmd(fs *flag.FlagSet, f searchFlags, openDB func() (*core.ReadD
 			code = c
 			return e
 		}
-		search, e = snapshot.ReadOccurrenceSearch(resolved, filter, candidates)
+		search, e = snapshot.ReadOccurrenceSearch(resolved, request.filter, request.candidates)
 		return e
 	})
 	if code != 0 {
@@ -62,12 +40,8 @@ func searchDetailCmd(fs *flag.FlagSet, f searchFlags, openDB func() (*core.ReadD
 	if err != nil {
 		return 1, err
 	}
-	var limit *int
-	if flagWasProvided(fs, "limit") {
-		limit = f.limit
-	}
-	items, total := search.Match(matcher, *f.all, limit, *f.offset)
-	page := searchDetailJSON{Items: items, pageMetadata: newPageMetadata(total, len(items), limit, *f.offset)}
+	items, total := search.Match(request.matcher, *f.all, request.limit, *f.offset)
+	page := searchDetailJSON{Items: items, pageMetadata: newPageMetadata(total, len(items), request.limit, *f.offset)}
 	if *f.format == "json" {
 		err = writeSearchDetailJSON(out, page)
 	} else {

@@ -73,53 +73,29 @@ func (c SearchCandidates) accepts(s searchOwner) bool {
 			return false
 		}
 	}
-	if len(c.Inputs) > 0 {
-		found := false
-		for _, p := range c.Inputs {
-			if s.input != nil && *s.input == p {
-				found = true
-			}
-		}
-		if !found {
-			return false
-		}
+	if len(c.Inputs) > 0 && (s.input == nil || !slices.Contains(c.Inputs, *s.input)) {
+		return false
 	}
-	if len(c.Sources) > 0 {
-		found := false
-		for _, source := range c.Sources {
-			if s.Source == source {
-				found = true
-			}
-		}
-		if !found {
-			return false
-		}
+	if len(c.Sources) > 0 && !slices.Contains(c.Sources, s.Source) {
+		return false
 	}
-	if len(c.Projects) > 0 || len(c.ProjectPaths) > 0 {
-		found := false
-		if s.project != nil && *s.project != "" {
-			for _, p := range c.ProjectPaths {
-				if *s.project == p {
-					found = true
-				}
-			}
-			name := filepath.Base(*s.project)
-			for _, p := range c.Projects {
-				if strings.Contains(name, p) {
-					found = true
-				}
-			}
-		}
-		if !found {
-			return false
-		}
+	return c.acceptsProject(s.project)
+}
+
+func (c SearchCandidates) acceptsProject(project *string) bool {
+	if len(c.Projects) == 0 && len(c.ProjectPaths) == 0 {
+		return true
 	}
-	return true
+	if project == nil || *project == "" {
+		return false
+	}
+	name := filepath.Base(*project)
+	return slices.Contains(c.ProjectPaths, *project) ||
+		slices.ContainsFunc(c.Projects, func(p string) bool { return strings.Contains(name, p) })
 }
 
 func (d *Snapshot) searchOwners() ([]searchOwner, error) {
-	rows, err := d.tx.Query(`SELECT s.input_id,i.input_key,s.source,s.identity,s.session_id,s.parent_identity,s.root_identity,i.root,s.repo_path,s.custom_title,s.imported_at FROM sessions s JOIN inputs i ON i.id=s.input_id
-`)
+	rows, err := d.tx.Query(`SELECT s.input_id,i.input_key,s.source,s.identity,s.parent_identity,s.root_identity,i.root,s.repo_path,s.custom_title,s.imported_at FROM sessions s JOIN inputs i ON i.id=s.input_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -127,15 +103,12 @@ func (d *Snapshot) searchOwners() ([]searchOwner, error) {
 	owners := []searchOwner{}
 	for rows.Next() {
 		var s searchOwner
-		if err := rows.Scan(&s.InputID, &s.InputKey, storedSource{&s.Source}, &s.Identity, &s.SessionID, &s.ParentIdentity, &s.RootIdentity, &s.input, &s.project, &s.title, &s.imported); err != nil {
+		if err := rows.Scan(&s.InputID, &s.InputKey, storedSource{&s.Source}, &s.Identity, &s.ParentIdentity, &s.RootIdentity, &s.input, &s.project, &s.title, &s.imported); err != nil {
 			return nil, err
 		}
 		s.REF = IdentityREF(s.InputKey, s.Source, s.Identity)
 		if s.input != nil && *s.input == savedHistoryRoot {
 			s.input = nil
-		}
-		if s.project != nil {
-			s.RepoPath = *s.project
 		}
 		owners = append(owners, s)
 	}

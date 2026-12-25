@@ -13,7 +13,7 @@ func TestCanonicalStorageParentAndBodyBoundary(t *testing.T) {
 	child := SessionMeta{Source: SourceCodex, SessionID: "child", ParentSessionID: "root"}
 	must(t, db.UpsertSession(inputA, child, "imported"))
 	must(t, db.UpsertSession(inputB, SessionMeta{Source: SourceCodex, SessionID: "root"}, "imported"))
-	readChild := func() SessionRow {
+	readChild := func() savedSession {
 		t.Helper()
 		row, err := db.GetSession(inputA, SourceCodex, "child")
 		must(t, err)
@@ -42,11 +42,13 @@ func TestCanonicalStorageParentAndBodyBoundary(t *testing.T) {
 	}
 	rows, err := db.GetMessages(inputA, SourceCodex, "child")
 	must(t, err)
-	if len(rows) != 2 || rows[0].UUID != "first" || rows[1].UUID != "second" || !reflect.DeepEqual(rows[1].Blocks, []string{" a ", " b "}) || rows[1].OriginPath != "later.jsonl" || rows[1].OriginLine != 7 || rows[1].PayloadID != "id-2" {
+	if len(rows) != 2 || rows[0].UUID != "first" || rows[0].Content != "first" || rows[1].UUID != "second" || rows[1].Content != " a \n\n b " || !reflect.DeepEqual(rows[1].Blocks, []string{" a ", " b "}) || rows[1].OriginPath != "later.jsonl" || rows[1].OriginLine != 7 || rows[1].PayloadID != "id-2" {
 		t.Fatalf("body/read order or provenance: %+v", rows)
 	}
-	if got := readChild(); got.MessageCount != 2 || got.BodySize != len("first")+len(" a \n\n b ") {
-		t.Fatalf("body summary: %+v", got)
+	count, err := db.CountSessionMessages(readChild().SessionRow, MessageFilter{})
+	must(t, err)
+	if count != 2 {
+		t.Fatalf("body count = %d, want 2", count)
 	}
 	matcher, err := CompilePatterns([]string{"inherited"}, false)
 	must(t, err)

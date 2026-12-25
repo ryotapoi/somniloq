@@ -39,8 +39,5 @@ func ScanFilesRecursive(rootDir string, allow func(path string, isDir bool) bool
 		}
 		return nil, []error{fmt.Errorf("scan %s: %w", rootDir, walkErr)}
 	}
-	if len(files) == 0 && len(errs) == 0 {
-		return nil, nil
-	}
 	return files, errs
 }

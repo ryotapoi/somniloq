@@ -19,12 +19,10 @@ const (
 )
 
 type sourceTraits struct {
-	source                        Source
-	maxIdentityParts              int
-	parentRelation                ParentRelation
-	allowsCyclicParents           bool
-	countsSidechainBody           bool
-	hasImportTransactionExtension bool
+	source              Source
+	maxIdentityParts    int
+	parentRelation      ParentRelation
+	countsSidechainBody bool
 }
 
 var sources = [...]sourceTraits{
@@ -38,14 +36,12 @@ var sources = [...]sourceTraits{
 		source:              SourceCodex,
 		maxIdentityParts:    1,
 		parentRelation:      ParentExplicitLinks,
-		allowsCyclicParents: true,
 		countsSidechainBody: true,
 	},
 	{
-		source:                        SourceCursorAgent,
-		maxIdentityParts:              1,
-		parentRelation:                ParentUnsupported,
-		hasImportTransactionExtension: true,
+		source:           SourceCursorAgent,
+		maxIdentityParts: 1,
+		parentRelation:   ParentUnsupported,
 	},
 }
 
@@ -96,14 +92,6 @@ func (s Source) ParentRelation() ParentRelation {
 	return s.traits().parentRelation
 }
 
-func (s Source) AllowsCyclicParents() bool {
-	return s.traits().allowsCyclicParents
-}
-
 func (s Source) CountsSidechainBody() bool {
 	return s.traits().countsSidechainBody
-}
-
-func (s Source) HasImportTransactionExtension() bool {
-	return s.traits().hasImportTransactionExtension
 }

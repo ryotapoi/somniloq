@@ -38,8 +38,8 @@
 | Claude Code・Codex・Cursor Agent の本番 adapter は共有 ingest で物理行を読む | `.golangci.yml` の型情報を使う forbidigo |
 | 製品 module の依存情報を import と揃え、cgo 無効で CLI をビルドする | `scripts/verify.sh` の `go mod tidy -diff` と `CGO_ENABLED=0 go build` |
 | `search`・`show` の TSV の各列は、同じ名前の JSON field と同じ値を持つ | `cmd/somniloq/tsv_json_parity_test.go` |
-| project の絞り込みは文字列をそのまま含むかで判定し、`%`・`_`・`\` を LIKE の記号として扱わない | `internal/core/db_sessions_projects_test.go` の `TestListSessions_ProjectFilter_LiteralMetacharacters` |
-| 時刻条件の SQL 列は内部の型で表し、session metadata と発言時刻を区別する。選択した metadata 列を scanner と揃える | 型（`timestampColumn`）、`TestTimeFilters_CompareVariableFractionalSecondsAsInstants`、`TestSessionRowQueryPaths_ReturnAllFields` |
+| project の絞り込みは文字列をそのまま含むかで判定し、`%`・`_`・`\` を LIKE の記号として扱わない | `internal/core/search_groups_test.go` の `TestSearchCandidatesProjectLiteralMetacharacters` |
+| 時刻条件の SQL 列は内部の型で表し、session metadata と発言時刻を区別する。選択した metadata 列を scanner と揃える | 型（`timestampColumn`）、`TestTimeFilters_CompareVariableFractionalSecondsAsInstants`、`TestResolutionClaudeGroupingVersusDescendants` |
 | repository 解決で先頭がハイフンの相対 cwd を扱い、Git の stderr を CLI に漏らさない | `TestResolveRepoPath_HyphenPrefixedRelativeCWD`、`TestResolveRepoPath_DoesNotForwardGitStderr` |
 | day boundary は時 00〜23・分 00〜59 だけを受け付ける | `cmd/somniloq/search_test.go`、`cmd/somniloq/show_filters_test.go` の拒否の表 |
 | `search --input` の相対 path は設定ファイルの directory を基準にする | `cmd/somniloq/search_test.go` の `TestSearchInputPathIsRelativeToConfigDirectory` |

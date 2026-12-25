@@ -2,11 +2,13 @@ package main
 
 import (
 	"bytes"
+	"database/sql"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -132,38 +134,21 @@ func TestImportConfiguredCmd_FullConfirmation(t *testing.T) {
 				t.Errorf("openDB calls = %d, want %d", openCalls, wantOpenCalls)
 			}
 
-			db, err := core.OpenDB(dbPath)
-			if err != nil {
-				t.Fatalf("reopen DB: %v", err)
-			}
-			defer func() {
-				if err := db.Close(); err != nil {
-					t.Errorf("Close DB: %v", err)
+			sessions := 0
+			for _, group := range readSavedGroups(t, dbPath) {
+				if slices.Contains(group.Members, rootREF(core.SourceClaudeCode, canonicalTestPath(t, projectsDir), "old")) {
+					sessions++
 				}
-			}()
-			oldSession, err := readFixtureSession(dbPath, importedInputID(t, db, core.SourceClaudeCode, projectsDir), core.SourceClaudeCode, "old")
-			if err != nil {
-				t.Fatalf("GetSession(old): %v", err)
 			}
-			wantOldPresent := !tt.wantFull
-			if (oldSession != nil) != wantOldPresent {
-				t.Errorf("old session = %v, want present = %t", oldSession, wantOldPresent)
-			}
-			oldMessages, err := readFixtureMessages(dbPath, importedInputID(t, db, core.SourceClaudeCode, projectsDir), core.SourceClaudeCode, "old")
-			if err != nil {
-				t.Fatalf("GetMessages(old): %v", err)
-			}
+			oldMessages := readSavedMessages(t, dbPath, core.SourceClaudeCode, projectsDir, "old")
 			wantOld := 1
 			if tt.wantFull {
 				wantOld = 0
 			}
-			if len(oldMessages) != wantOld {
-				t.Errorf("old messages = %v, want %d", oldMessages, wantOld)
+			if sessions != wantOld || len(oldMessages) != wantOld {
+				t.Errorf("old sessions = %d, messages = %v, want %d of each", sessions, oldMessages, wantOld)
 			}
-			keptMessages, err := readFixtureMessages(dbPath, importedInputID(t, db, core.SourceClaudeCode, projectsDir), core.SourceClaudeCode, "kept")
-			if err != nil {
-				t.Fatalf("GetMessages(kept): %v", err)
-			}
+			keptMessages := readSavedMessages(t, dbPath, core.SourceClaudeCode, projectsDir, "kept")
 			if len(keptMessages) != 1 || keptMessages[0].Content != "kept content" {
 				t.Errorf("kept messages = %v, want one with original content", keptMessages)
 			}
@@ -351,35 +336,42 @@ func TestImportConfiguredCmd_FullRootFileAndMissingRoot(t *testing.T) {
 				}
 				return code
 			}
-			readHistory := func() (*core.SessionRow, []core.MessageRow, *core.ImportState) {
+			type savedState struct {
+				size, offset int64
+				hash         string
+			}
+			readHistory := func() ([]core.SearchGroup, []core.MessageRow, []savedState) {
 				t.Helper()
-				db, err := core.OpenDB(dbPath)
+				db, err := sql.Open("sqlite", dbPath)
 				if err != nil {
 					t.Fatal(err)
 				}
 				defer db.Close()
-				id := importedInputID(t, db, fixture.source, root)
-				session, err := readFixtureSession(dbPath, id, fixture.source, fixture.sessionID)
+				rows, err := db.Query(`SELECT file_size, last_offset, content_hash FROM import_state WHERE jsonl_path=?`, path)
 				if err != nil {
 					t.Fatal(err)
 				}
-				messages, err := readFixtureMessages(dbPath, id, fixture.source, fixture.sessionID)
-				if err != nil {
+				defer rows.Close()
+				var states []savedState
+				for rows.Next() {
+					var state savedState
+					if err := rows.Scan(&state.size, &state.offset, &state.hash); err != nil {
+						t.Fatal(err)
+					}
+					states = append(states, state)
+				}
+				if err := rows.Err(); err != nil {
 					t.Fatal(err)
 				}
-				state, err := db.GetImportState(id, path)
-				if err != nil {
-					t.Fatal(err)
-				}
-				return session, messages, state
+				return readSavedGroups(t, dbPath), readSavedMessages(t, dbPath, fixture.source, root, fixture.sessionID), states
 			}
 
 			if code := runImport(); code != 0 {
 				t.Fatalf("seed import exit = %d, stdout = %q, stderr = %q", code, out.String(), errOut.String())
 			}
-			wantSession, wantMessages, wantState := readHistory()
-			if wantSession == nil || len(wantMessages) == 0 || wantState == nil {
-				t.Fatalf("seed history = %v, %v, %v", wantSession, wantMessages, wantState)
+			wantGroups, wantMessages, wantStates := readHistory()
+			if len(wantGroups) != 1 || len(wantMessages) == 0 || len(wantStates) != 1 {
+				t.Fatalf("seed history = %v, %v, %v", wantGroups, wantMessages, wantStates)
 			}
 
 			if err := os.Rename(root, filepath.Join(dir, "original")); err != nil {
@@ -391,9 +383,9 @@ func TestImportConfiguredCmd_FullRootFileAndMissingRoot(t *testing.T) {
 			if code := runImport("--full", "--yes"); code != 1 || !strings.Contains(errOut.String(), "error: scan "+root+":") {
 				t.Errorf("file root exit = %d, stdout = %q, stderr = %q; want exit 1 and root scan error", code, out.String(), errOut.String())
 			}
-			session, messages, state := readHistory()
-			if !reflect.DeepEqual(session, wantSession) || !reflect.DeepEqual(messages, wantMessages) || !reflect.DeepEqual(state, wantState) {
-				t.Fatalf("history after scan error = %+v, %+v, %+v; want %+v, %+v, %+v", session, messages, state, wantSession, wantMessages, wantState)
+			groups, messages, states := readHistory()
+			if !reflect.DeepEqual(groups, wantGroups) || !reflect.DeepEqual(messages, wantMessages) || !reflect.DeepEqual(states, wantStates) {
+				t.Fatalf("history after scan error = %+v, %+v, %+v; want %+v, %+v, %+v", groups, messages, states, wantGroups, wantMessages, wantStates)
 			}
 
 			if err := os.Remove(root); err != nil {
@@ -402,9 +394,9 @@ func TestImportConfiguredCmd_FullRootFileAndMissingRoot(t *testing.T) {
 			if code := runImport("--full", "--yes"); code != 0 || errOut.Len() != 0 {
 				t.Errorf("missing root exit = %d, stdout = %q, stderr = %q; want exit 0 and no diagnostic", code, out.String(), errOut.String())
 			}
-			session, messages, state = readHistory()
-			if session != nil || len(messages) != 0 || state != nil {
-				t.Errorf("history after missing root = %+v, %+v, %+v; want empty", session, messages, state)
+			groups, messages, states = readHistory()
+			if len(groups) != 0 || len(messages) != 0 || len(states) != 0 {
+				t.Errorf("history after missing root = %+v, %+v, %+v; want empty", groups, messages, states)
 			}
 		})
 	}

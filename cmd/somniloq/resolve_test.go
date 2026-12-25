@@ -31,7 +31,7 @@ func TestResolveTimeFlag(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := resolveTimeFlag(tt.value, now, tt.isUntil, tt.loc, dayBoundary{})
+			got, err := resolveTimeFlag(tt.value, now, tt.isUntil, tt.loc)
 			if err != nil {
 				t.Fatalf("resolveTimeFlag(%q, _, %v) error: %v", tt.value, tt.isUntil, err)
 			}
@@ -42,8 +42,7 @@ func TestResolveTimeFlag(t *testing.T) {
 	}
 }
 
-func TestResolveTimeFlag_DayBoundaryAppliesOnlyToDateOnly(t *testing.T) {
-	now := time.Date(2026, 3, 29, 12, 0, 0, 0, time.UTC)
+func TestParseShowTime_DayBoundaryAppliesOnlyToDateOnly(t *testing.T) {
 	jst := time.FixedZone("JST", 9*60*60)
 	boundary := dayBoundary{offset: 4 * time.Hour}
 
@@ -55,39 +54,37 @@ func TestResolveTimeFlag_DayBoundaryAppliesOnlyToDateOnly(t *testing.T) {
 	}{
 		{"date since starts at boundary", "2026-03-28", false, "2026-03-27T19:00:00Z"},
 		{"date until ends at next boundary", "2026-03-28", true, "2026-03-28T19:00:00Z"},
-		{"datetime ignores boundary", "2026-03-28T15:00", false, "2026-03-28T06:00:00Z"},
-		{"relative ignores boundary", "2h", false, "2026-03-29T10:00:00Z"},
 		{"RFC3339 ignores boundary", "2026-03-29T00:00:37+09:00", false, "2026-03-28T15:00:37Z"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := resolveTimeFlag(tt.value, now, tt.isUntil, jst, boundary)
+			got, err := parseShowTime(tt.value, tt.isUntil, boundary, jst)
 			if err != nil {
-				t.Fatalf("resolveTimeFlag(%q): %v", tt.value, err)
+				t.Fatalf("parseShowTime(%q): %v", tt.value, err)
 			}
-			if got != tt.want {
-				t.Errorf("resolveTimeFlag(%q) = %q, want %q", tt.value, got, tt.want)
+			if got := got.UTC().Format(time.RFC3339Nano); got != tt.want {
+				t.Errorf("parseShowTime(%q) = %q, want %q", tt.value, got, tt.want)
 			}
 		})
 	}
 }
 
 func TestBuildSessionFilter_SinceAfterUntil(t *testing.T) {
-	_, err := buildSessionFilter("2027-01-01", "2026-01-01", dayBoundary{})
+	_, err := buildSessionFilter(time.Time{}, "2027-01-01", "2026-01-01")
 	if err == nil {
 		t.Error("expected error for since >= until, got nil")
 	}
 }
 
 func TestBuildSessionFilter_OrdersFractionalSecondsByInstant(t *testing.T) {
-	_, err := buildSessionFilterAt(time.Date(2026, 3, 29, 12, 0, 0, 0, time.UTC), "2026-03-28T10:00:37.1231Z", "2026-03-28T10:00:37.1235Z", dayBoundary{})
+	_, err := buildSessionFilter(time.Time{}, "2026-03-28T10:00:37.1231Z", "2026-03-28T10:00:37.1235Z")
 	if err != nil {
 		t.Fatalf("ordered fractional-second range: %v", err)
 	}
 
 	for _, until := range []string{"2026-03-28T10:00:37.1230Z", "2026-03-28T10:00:37.1231Z", "2026-03-28T19:00:37.1231+09:00"} {
-		_, err := buildSessionFilterAt(time.Date(2026, 3, 29, 12, 0, 0, 0, time.UTC), "2026-03-28T10:00:37.1231Z", until, dayBoundary{})
+		_, err := buildSessionFilter(time.Time{}, "2026-03-28T10:00:37.1231Z", until)
 		if err == nil {
 			t.Errorf("non-increasing range ending at %q was accepted", until)
 		}
@@ -117,11 +114,11 @@ func TestDayBoundaryDST(t *testing.T) {
 				{tt.previousDay, true, tt.boundaryInstant},
 				{tt.day, true, tt.nextBoundary},
 			} {
-				got, err := resolveTimeFlag(filter.day, time.Time{}, filter.until, loc, boundary)
+				got, err := parseShowTime(filter.day, filter.until, boundary, loc)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got != filter.want {
+				if got := got.UTC().Format(time.RFC3339Nano); got != filter.want {
 					t.Errorf("date %s until=%v: got %s, want %s", filter.day, filter.until, got, filter.want)
 				}
 			}
@@ -156,11 +153,11 @@ func TestDayBoundaryDSTTransitionTimeSharesInstant(t *testing.T) {
 				day   string
 				until bool
 			}{{tt.day, false}, {tt.previousDay, true}} {
-				got, err := resolveTimeFlag(filter.day, time.Time{}, filter.until, loc, boundary)
+				got, err := parseShowTime(filter.day, filter.until, boundary, loc)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got != wantInstant {
+				if got := got.UTC().Format(time.RFC3339Nano); got != wantInstant {
 					t.Errorf("date %s until=%v: got %s, want shared instant %s", filter.day, filter.until, got, wantInstant)
 				}
 			}

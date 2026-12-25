@@ -350,10 +350,30 @@ func TestSearchCandidatesProjectPaths(t *testing.T) {
 		{"ordinary substring", SearchCandidates{Projects: []string{"repo"}}, "/else/my-repo", true},
 		{"unaliased path stays substring", SearchCandidates{Projects: []string{"/old/repo"}}, "/old/repo", false},
 		{"empty saved path", SearchCandidates{ProjectPaths: []string{"/old/repo"}}, "", false},
+		{"empty saved path has no basename", SearchCandidates{Projects: []string{"."}}, "", false},
+		{"any of several projects", SearchCandidates{Projects: []string{"somniloq", "Brimday"}}, "/work/Brimday", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := tc.c.accepts(searchOwner{project: &tc.path}); got != tc.want {
 				t.Fatalf("accepts(%q) = %v, want %v", tc.path, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSearchCandidatesProjectLiteralMetacharacters(t *testing.T) {
+	paths := []string{"/work/rate_100%", `/work/path\segment`, `/work/mix%_\`, "/work/rateX100anything", "/work/rateX100%"}
+	for _, tc := range []struct{ project, want string }{
+		{"rate_100%", "/work/rate_100%"},
+		{`path\segment`, `/work/path\segment`},
+		{`mix%_\`, `/work/mix%_\`},
+	} {
+		t.Run(tc.project, func(t *testing.T) {
+			for _, path := range paths {
+				got := SearchCandidates{Projects: []string{tc.project}}.accepts(searchOwner{project: &path})
+				if got != (path == tc.want) {
+					t.Errorf("project %q accepts %q = %t", tc.project, path, got)
+				}
 			}
 		})
 	}

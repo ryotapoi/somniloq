@@ -70,7 +70,7 @@ func TestSnapshotFailuresReportsNewErrorsAfterHistoricalCap(t *testing.T) {
 	for i := 0; i < 7; i++ {
 		summary.Add(int64(i*4), func() error { return fmt.Errorf("line %d", i+1) })
 	}
-	if summary.Count != 7 || summary.First.Error() != "line 1" || summary.Diagnostics.UnparsedLines != 1 || len(summary.Diagnostics.UnparsedDiagnostics) != 1 || summary.Diagnostics.UnparsedDiagnostics[0].Error() != "line 7" {
+	if summary.Count != 7 || summary.Diagnostics.UnparsedLines != 1 || len(summary.Diagnostics.UnparsedDiagnostics) != 1 || summary.Diagnostics.UnparsedDiagnostics[0].Error() != "line 7" {
 		t.Fatalf("failures = %+v", summary)
 	}
 }
@@ -92,7 +92,6 @@ func TestSnapshotFailuresAllocateOnlyForRetainedDiagnostics(t *testing.T) {
 			got := summary.Diagnostics
 			if summary.Count != candidates || got.UnparsedLines != candidates ||
 				len(got.UnparsedDiagnostics) != MaxUnparsedDiagnostics ||
-				summary.First.Error() != "failure at line 1" ||
 				got.UnparsedDiagnostics[MaxUnparsedDiagnostics-1].Error() != "failure at line 5" {
 				t.Fatalf("failures = %+v", summary)
 			}

@@ -210,8 +210,13 @@ func TestCodexMetadataFromBodylessRolloutWithUnfinishedTail(t *testing.T) {
 					}
 					return
 				}
-				if len(result.Errors) != 0 || result.UnparsedLines != 1 || session == nil || session.CWD != "/preferred" || session.ParentSessionID != "parent-a" || session.MessageCount != 1 {
+				if len(result.Errors) != 0 || result.UnparsedLines != 1 || session == nil || session.CWD != "/preferred" || session.ParentSessionID != "parent-a" {
 					t.Fatalf("preferred metadata result=%+v session=%+v", result, session)
+				}
+				messages, err := db.GetMessages(id, SourceCodex, "owner")
+				must(t, err)
+				if len(messages) != 1 {
+					t.Fatalf("messages = %+v, want one", messages)
 				}
 				state, err := db.GetImportState(id, pending)
 				must(t, err)
@@ -464,8 +469,9 @@ func TestCodexChildFirstParentLaterInputIsolationAndUnresolved(t *testing.T) {
 		t.Fatal("unresolved original not preserved")
 	}
 	unknown, _ := db.GetSession(id, SourceCodex, "unknown-owner")
-	if unknown.StartedAt != "" || unknown.MessageCount != 0 {
-		t.Fatalf("unresolved activity %+v", unknown)
+	unknownBody, err := db.GetMessages(id, SourceCodex, "unknown-owner")
+	if err != nil || unknown.StartedAt != "" || len(unknownBody) != 0 {
+		t.Fatalf("unresolved activity %+v %+v %v", unknown, unknownBody, err)
 	}
 	copyCodexFixture(t, a, "root.jsonl")
 	runCodexImport(t, db, a, false)

@@ -42,7 +42,7 @@ func TestResolutionCodexParentArrivalAndScope(t *testing.T) {
 	grand := relationREF(root, SourceCodex, "grandchild")
 	parent := relationREF(root, SourceCodex, "root")
 	r := requireResolution(t, db, child)
-	if r.Root != nil || r.Parent != nil || r.GroupKey != parent || r.RepresentativeREF != child || !reflect.DeepEqual(refs(r.Descendants), []string{child, grand}) || len(r.Members) != 2 {
+	if r.Root != nil || r.Self.ParentREF != "" || r.GroupKey != parent || r.RepresentativeREF != child || !reflect.DeepEqual(refs(r.Descendants), []string{child, grand}) || len(r.Members) != 2 {
 		t.Fatalf("missing parent: %+v", r)
 	}
 	before, err := db.GetIdentityMessages(r.Self.InputID, r.Self.Source, r.Self.Identity)
@@ -55,7 +55,7 @@ func TestResolutionCodexParentArrivalAndScope(t *testing.T) {
 	copyCodexFixture(t, root, "root.jsonl")
 	runCodexImport(t, db, root, false)
 	r = requireResolution(t, db, child)
-	if r.Root == nil || r.Root.REF != parent || r.Parent == nil || r.RepresentativeREF != parent || len(r.Members) != 3 {
+	if r.Root == nil || r.Root.REF != parent || r.Self.ParentREF != parent || r.RepresentativeREF != parent || len(r.Members) != 3 {
 		t.Fatalf("arrival: %+v", r)
 	}
 	for _, full := range []bool{false, true} {
@@ -82,7 +82,7 @@ func TestResolutionCodexParentArrivalAndScope(t *testing.T) {
 	_, err = db.db.Exec(`UPDATE sessions SET parent_identity='["grandchild"]' WHERE input_id=? AND identity='["root"]'`, r.Self.InputID)
 	must(t, err)
 	r = requireResolution(t, db, child)
-	if len(r.Diagnostics) != 3 || r.Parent != nil || len(r.Descendants) != 1 || len(r.Members) != 1 {
+	if len(r.Diagnostics) != 3 || r.Self.ParentREF != "" || len(r.Descendants) != 1 || len(r.Members) != 1 {
 		t.Fatalf("cycle: %+v", r)
 	}
 }
@@ -109,13 +109,13 @@ func TestResolutionCodexChildrenOfCyclicParents(t *testing.T) {
 		r := g.resolve(tc.child, true)
 		wantMembers := []string{tc.child.REF, tc.parent.REF}
 		sort.Strings(wantMembers)
-		if r.Parent == nil || r.Parent.REF != tc.parent.REF || r.Root == nil || r.Root.REF != tc.parent.REF ||
+		if r.Self.ParentREF != tc.parent.REF || r.Root == nil || r.Root.REF != tc.parent.REF ||
 			r.GroupKey != tc.parent.REF || r.RepresentativeREF != tc.parent.REF ||
 			!reflect.DeepEqual(refs(r.Members), wantMembers) || !reflect.DeepEqual(r.Diagnostics, wantDiagnostics) {
 			t.Fatalf("child of cyclic parent: %+v", r)
 		}
 		r = g.resolve(tc.parent, true)
-		if r.Parent != nil || !reflect.DeepEqual(refs(r.Descendants), []string{tc.parent.REF, tc.child.REF}) {
+		if r.Self.ParentREF != "" || !reflect.DeepEqual(refs(r.Descendants), []string{tc.parent.REF, tc.child.REF}) {
 			t.Fatalf("cyclic parent: %+v", r)
 		}
 	}
@@ -133,7 +133,7 @@ func TestResolutionClaudeGroupingVersusDescendants(t *testing.T) {
 		t.Fatalf("claude child: %+v", r)
 	}
 	unresolved := requireResolution(t, db, claudeREF(root, "cc-root", "unresolved"))
-	if unresolved.Parent != nil || len(unresolved.Descendants) != 1 || unresolved.GroupKey != r.GroupKey {
+	if unresolved.Self.ParentREF != "" || len(unresolved.Descendants) != 1 || unresolved.GroupKey != r.GroupKey {
 		t.Fatalf("root-only: %+v", unresolved)
 	}
 	parent := requireResolution(t, db, claudeREF(root, "cc-root"))
@@ -148,7 +148,7 @@ func TestResolutionCursorIndependent(t *testing.T) {
 	_, err = testImport(db, ImportOptions{Inputs: []Input{{Source: SourceCursorAgent, Root: root}}})
 	must(t, err)
 	r := requireResolution(t, db, relationREF(root, SourceCursorAgent, "cursor-root"))
-	if r.Parent != nil || r.Root != nil || len(r.Members) != 1 || len(r.Descendants) != 1 {
+	if r.Self.ParentREF != "" || r.Root != nil || len(r.Members) != 1 || len(r.Descendants) != 1 {
 		t.Fatalf("cursor: %+v", r)
 	}
 }
@@ -246,66 +246,14 @@ func TestSessionResolverNamespacesAndNextSnapshot(t *testing.T) {
 		resolver := snapshot.NewSessionResolver()
 		got, err := resolver.Resolve(selected[0], false)
 		must(t, err)
-		if got.Parent == nil || got.Root == nil {
+		if got.Self.ParentREF == "" || got.Root == nil {
 			t.Fatalf("next snapshot missed parent: %+v", got)
 		}
 		other, err := resolver.Resolve(selected[2], false)
 		must(t, err)
-		if other.Parent != nil || other.Root != nil {
+		if other.Self.ParentREF != "" || other.Root != nil {
 			t.Fatalf("mixed inputs: %+v", other)
 		}
 		return nil
 	}))
-}
-
-func TestSessionResolverOmitsBodyAggregates(t *testing.T) {
-	db := testDB(t)
-	root := testTempDir(t)
-	for _, name := range []string{"root.jsonl", "child.jsonl", "grandchild.jsonl"} {
-		copyCodexFixture(t, root, name)
-	}
-	runCodexImport(t, db, root, false)
-	cursorRoot := testTempDir(t)
-	cursorInput, err := db.EnsureInput(Input{Source: SourceCursorAgent, Root: cursorRoot})
-	must(t, err)
-	const cursorBody = "cursor 本文"
-	must(t, db.UpsertSession(cursorInput, SessionMeta{Source: SourceCursorAgent, SessionID: "cursor"}, "now"))
-	must(t, db.InsertMessage(cursorInput, NormalizedMessage{Source: SourceCursorAgent, SessionID: "cursor", UUID: "cursor-body", Role: "user", Content: cursorBody}))
-
-	for _, tc := range []struct {
-		ref       string
-		bodyCount int
-		bodySize  int
-	}{
-		{relationREF(root, SourceCodex, "child"), 2, len("Child answer") + len("Child follow-up")},
-		{relationREF(cursorRoot, SourceCursorAgent, "cursor"), 1, len(cursorBody)},
-	} {
-		t.Run(tc.ref, func(t *testing.T) {
-			row, err := db.LookupSessionREF(tc.ref)
-			must(t, err)
-			if row == nil || row.MessageCount != tc.bodyCount || row.BodySize != tc.bodySize {
-				t.Fatalf("lookup row = %+v, want count %d and size %d", row, tc.bodyCount, tc.bodySize)
-			}
-			resolved := requireResolution(t, db, tc.ref)
-			check := func(row SessionRow) {
-				t.Helper()
-				if row.MessageCount != 0 || row.BodySize != 0 {
-					t.Errorf("%s: resolved count=%d size=%d, want zero", row.REF, row.MessageCount, row.BodySize)
-				}
-			}
-			check(resolved.Self)
-			if resolved.Parent != nil {
-				check(*resolved.Parent)
-			}
-			if resolved.Root != nil {
-				check(*resolved.Root)
-			}
-			for _, member := range resolved.Members {
-				check(member)
-			}
-			for _, descendant := range resolved.Descendants {
-				check(descendant)
-			}
-		})
-	}
 }
