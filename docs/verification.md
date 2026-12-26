@@ -13,6 +13,10 @@
 | `specs/import-concurrency/` | commit 前に `bash scripts/verify-formal.sh` を通す。変更の有無にかかわらず検査する手順は [並行 import の形式検証](../.agents/skills/verify-formal-import-concurrency/SKILL.md) に従う。 |
 | SQLite schema、DELETE を伴う処理 | 一般 schema 管理では対象の旧形式 DB と空 DB、再実行性を確認する。DELETE を伴う処理では対象あり・なしを確認する。確認を伴う処理では TTY での承認・拒否、`--yes`、非対話時の拒否について、データ、stdout、stderr、終了コードを確認する。 |
 
+## 外から見える面
+
+外から見える面は、各パッケージの `testdata/*.golden` で固定する。
+
 ## SQL と集約のレビュー
 
 SQL を変えるときは、[要件](requirements.md) の「SQL と公開境界」を満たすか確認する。
