@@ -13,6 +13,7 @@
 - [ライセンス通知](#ライセンス通知)に従って、通知を実際の依存関係・Go version に合わせる。
 - `CHANGELOG.md` と `CHANGELOG.ja.md` に、未記載の各版を個別の見出しで追記する。
 - [検証手順](verification.md)の共通 gate と、変更条件に応じた確認を通す。
+- 1.0 を切る変更で、`docs/principles/compatibility.md` を、正式リリース後のものに書き換える。
 
 ## 公開
 

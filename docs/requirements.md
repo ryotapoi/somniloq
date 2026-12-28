@@ -1,6 +1,6 @@
 # 要件と制約
 
-somniloq は Claude Code、Codex、Cursor Agent の JSONL セッションログを SQLite に保存し、source・入力・セッションをまたいで CLI から検索・原文参照できるようにする。Daily Note 等から過去の作業と指定日の実発言へ戻れることを目的とする。
+目的は [プロダクトの原則](principles/product.md)。
 
 リアルタイム監視、ストリーミング、Web UI、GUI、LLM による要約は対象外とする。本文の類似性や近い時刻から、別の起動・直接親・欠けた履歴をつながない。互換性維持だけの shim、deprecated、fallback 分岐を増やさない。
 

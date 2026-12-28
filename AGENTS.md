@@ -1,12 +1,13 @@
 # somniloq
 
-somniloq は複数の coding agent のセッションログ（JSONL）を SQLite に保存・検索する CLI。目的と非目標は [要件](docs/requirements.md) に置く。
+somniloq は複数の coding agent のセッションログ（JSONL）を SQLite に保存・検索する CLI。目的は `docs/principles/product.md`、非目標は `docs/requirements.md` に置く。
 
 ## タスク別の入口
 
 作業開始時に [開発時の取り決め](docs/development.md) を読む。その他はタスクに必要な文書だけを読み、判断に影響する実体を推測で済ませない。
 
-- 目的、非目標、保持制約: `docs/requirements.md`
+- プロジェクトの原則（要件に答えがなく、どうするか判断するとき）: `docs/principles/`
+- 非目標、保持制約: `docs/requirements.md`
 - JSONL の版別の観測: `cache/`。時点を確認する
 - 開発時の言語・操作: `docs/development.md`
 - 検証方法と必須 gate: `docs/verification.md`
